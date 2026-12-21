@@ -95,6 +95,10 @@
     var s = {
       type: '', sourceSel: [], sexSel: [], noPenOnly: false, productionOnly: false,
     };
+    if (req && req.kind === 'sale') {
+      s.sourceSel = ['sale'];
+      return { state: s, onlyRealNewborn: false, onlyCounted: false };
+    }
     if (req && req.kind === 'newborn') {
       // 'sale' مع 'born' حتى لا تُستبعد مولودة معدّة للبيع من عدد بطاقة المواليد
       s.sourceSel = ['born', 'sale'];

@@ -126,3 +126,10 @@ test('مقارنة الإصدارات كاملة لا الرقم الأخير ف
   assert.equal(updater.isNewerVersion('1.1.0', '1.0.999'), true);
   assert.equal(updater.compareVersions('1.0.5', '1.0.5'), 0);
 });
+
+test('طلب بطاقة معد للبيع يصفّر الفلاتر ويختار للبيع فقط', () => {
+  const r = L.applyPendingAnimalRequest(null, { kind: 'sale' });
+  assert.deepEqual(r.state.sourceSel, ['sale']);
+  assert.equal(r.state.type, '');
+  assert.deepEqual(r.state.sexSel, []);
+});

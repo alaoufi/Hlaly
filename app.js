@@ -918,6 +918,7 @@ function screenHome() {
   const pres = C.animals.filter(a => a.status === 'present');
   const present = pres.filter(inHerdCount).length;   // لا يُحتسب المولود أصغر من عمر الاحتساب لنوعه
   const sold = C.animals.filter(a => a.status === 'sold').length;
+  const forSale = pres.filter(a => MrahiLogic.isForSale(a)).length;
   const dead = C.animals.filter(a => a.status === 'dead').length;
   const born = pres.filter(a => a.source === 'born' && !inHerdCount(a));   // مواليد حقيقيون فقط (لسّه يتبعون أمّهم ولم يُحتسبوا في الحظيرة بعد)
   const bornM = born.filter(a => a.sex === 'male').length, bornF = born.filter(a => a.sex === 'female').length;
@@ -940,7 +941,8 @@ function screenHome() {
       <div class="stat" data-born="female" style="cursor:pointer"><div class="n">${bornF}</div><div class="l">👧 مواليد إناث</div></div>
       <div class="stat" data-born="all" style="cursor:pointer"><div class="n">${bornM + bornF}</div><div class="l">📦 مجموع المواليد</div></div>
     </div>
-    <div class="stats" style="grid-template-columns:1fr 1fr 1fr">
+    <div class="stats" style="grid-template-columns:1fr 1fr 1fr 1fr">
+      <div class="stat" data-sale="1" style="cursor:pointer"><div class="n">${forSale}</div><div class="l">💰 معدّ للبيع</div></div>
       <div class="stat" data-sfilter="sold" style="cursor:pointer"><div class="n">${sold}</div><div class="l">مباعة</div></div>
       <div class="stat" data-sfilter="dead" style="cursor:pointer"><div class="n">${dead}</div><div class="l">نافقة</div></div>
       <div class="stat" data-go="#/inspect" style="cursor:pointer"><div class="n">📊</div><div class="l">إحصائيات</div></div>
@@ -960,6 +962,7 @@ function screenHome() {
     pendingArchiveStatus = s; setHash('#/archive');
   }));
   // بطاقات المواليد: تفتح المواليد الحقيقيين فقط (لسّه يتبعون أمّهم) مُرشَّحة بالجنس — نفس عدد البطاقة بالضبط
+  view().querySelectorAll('[data-sale]').forEach(c => c.addEventListener('click', () => { pendingSaleOnly = true; setHash('#/animals'); }));
   view().querySelectorAll('[data-born]').forEach(c => c.addEventListener('click', () => { pendingNewbornFilter = c.dataset.born; setHash('#/animals'); }));
   const q = document.getElementById('q');
   if (q) q.addEventListener('input', () => {
@@ -1242,6 +1245,7 @@ let productionOnly = (() => { try { return localStorage.getItem('mrahi_f_prod') 
 let pendingNewbornFilter = null;   // 'male'|'female'|'all'|null
 // طلب لمرة واحدة من بطاقة «في الحظيرة» بالرئيسية: يعرض المحتسَبين فقط (inHerdCount) فيتطابق العدد مع رقم البطاقة تماماً
 let pendingCountedOnly = false;
+let pendingSaleOnly = false;
 // آخر «رقم حظيرة» مُدخَل — يُثبَّت تلقائياً في إضافة البهيمة التالية حتى يُغيَّر (إدخال أسرع للدفعات)
 let lastPen = (() => { try { return localStorage.getItem('mrahi_last_pen') || ''; } catch (e) { return ''; } })();
 // آخر بهيمة مُدخَلة (لِزر «نسخ من آخر إدخال» — تسريع الإدخال المتكرّر)
@@ -1306,13 +1310,13 @@ function screenAnimals() {
   // طلبا بطاقتي الرئيسية يصفّران كل فلتر محفوظ متعارض (نوع/مصدر/جنس/إنتاج/بدون حظيرة)
   // حتى يطابق عدد القائمة رقم البطاقة، ولا تطلع قائمة المواليد فارغة بسبب فلتر قديم
   let onlyRealNewborn = false, onlyCounted = false;
-  if (pendingNewbornFilter !== null || pendingCountedOnly) {
-    const req = pendingNewbornFilter !== null ? { kind: 'newborn', sex: pendingNewbornFilter } : { kind: 'counted' };
+  if (pendingNewbornFilter !== null || pendingCountedOnly || pendingSaleOnly) {
+    const req = pendingSaleOnly ? { kind: 'sale' } : pendingNewbornFilter !== null ? { kind: 'newborn', sex: pendingNewbornFilter } : { kind: 'counted' };
     const applied = MrahiLogic.applyPendingAnimalRequest(null, req);
     animalFilter = applied.state.type; animalSourceSel = applied.state.sourceSel; animalSexSel = applied.state.sexSel;
     noPenOnly = applied.state.noPenOnly; productionOnly = applied.state.productionOnly;
     onlyRealNewborn = applied.onlyRealNewborn; onlyCounted = applied.onlyCounted;
-    pendingNewbornFilter = null; pendingCountedOnly = false;
+    pendingNewbornFilter = null; pendingCountedOnly = false; pendingSaleOnly = false;
     saveAnimalFilters();
   }
   const chips = `<div class="chips"><span class="chip ${!animalFilter ? 'active' : ''}" data-f="">الكل</span>${TYPES.map(t => `<span class="chip ${animalFilter === t.k ? 'active' : ''}" data-f="${t.k}">${t.ar}</span>`).join('')}</div>`;
@@ -3729,11 +3733,15 @@ function screenGuide(arg) {
 }
 
 /* ===== النسخ الاحتياطي (تصدير) ===== */
+const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_show_uncounted'];
 function snapshot() {
+  const settings = {};
+  BACKUP_SETTING_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v != null) settings[k] = v; } catch (e) {} });
   return {
     exportedAt: new Date().toISOString(),
     animals: C.animals, matings: C.matings, pregnancies: C.pregnancies, births: C.births,
     vaccineTypes: C.vaccineTypes, vaccinations: C.vaccinations, treatments: C.treatments,
+    treatmentTypes: C.treatmentTypes, expenses: C.expenses, medstock: C.medstock, settings,
   };
 }
 // حزمة التطبيق الحقيقية (Capacitor appId) — لعرض المسار الفعلي لملفات النسخ الاحتياطية على الجهاز فقط
@@ -3924,7 +3932,7 @@ function fmtDateTime(iso) {
 async function applyRestorePayload(p) {
   return await guard(async () => {
     // حذف الحالي بترتيب يحترم المفاتيح الأجنبية
-    for (const t of ['mrahi_treatments', 'mrahi_vaccinations', 'mrahi_births', 'mrahi_pregnancies', 'mrahi_matings', 'mrahi_vaccine_types']) {
+    for (const t of ['mrahi_treatments', 'mrahi_vaccinations', 'mrahi_births', 'mrahi_pregnancies', 'mrahi_matings', 'mrahi_vaccine_types', 'mrahi_treatment_types', 'mrahi_expenses', 'mrahi_med_stock']) {
       await sb.from(t).delete().neq('id', -1);
     }
     await sb.from('mrahi_animals').delete().neq('id', -1);
@@ -3949,6 +3957,13 @@ async function applyRestorePayload(p) {
     for (const bt of (p.births || [])) await dbInsert('births', remap(stripIds(bt, ['id']), { mother_id: idMap, offspring_id: idMap }));
     for (const vc of (p.vaccinations || [])) await dbInsert('vaccinations', remap(stripIds(vc, ['id']), { animal_id: idMap, type_id: vtMap }));
     for (const tr of (p.treatments || [])) await dbInsert('treatments', remap(stripIds(tr, ['id']), { animal_id: idMap }));
+    for (const tt of (p.treatmentTypes || [])) await dbInsert('treatmentTypes', stripIds(tt, ['id']));
+    for (const ex of (p.expenses || [])) await dbInsert('expenses', remap(stripIds(ex, ['id']), { animal_id: idMap }));
+    for (const ms of (p.medstock || [])) await dbInsert('medstock', stripIds(ms, ['id']));
+    if (p.settings && typeof p.settings === 'object') {
+      BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
+      _terms = null;
+    }
   });
 }
 /* استعادة نسخة داخلية: تتطلب صلاحيات تعديل على الأقسام لإعادة الكتابة */
@@ -4016,7 +4031,7 @@ async function shareOrDownload(filename, text, mime, silent) {
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   if (!silent) toast('تم تنزيل الملف');
 }
-function exportJson() { const data = { exportedAt: new Date().toISOString(), animals: C.animals, matings: C.matings, pregnancies: C.pregnancies, births: C.births, vaccineTypes: C.vaccineTypes, vaccinations: C.vaccinations, treatments: C.treatments }; shareOrDownload('mrahi_backup_' + stamp() + '.json', JSON.stringify(data, null, 2), 'application/json'); }
+function exportJson() { const data = snapshot(); shareOrDownload('mrahi_backup_' + stamp() + '.json', JSON.stringify(data, null, 2), 'application/json'); }
 function exportCsv() {
   const cell = s => { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const head = ['النوع', 'الحظيرة', 'المعرف', 'نوع المعرف', 'الاسم', 'الجنس', 'المصدر', 'تاريخ الميلاد', 'اللون', 'الحالة', 'تاريخ البيع', 'سعر البيع', 'تاريخ النفوق', 'رقم الأم', 'اسم الأب', 'ملاحظات'];
