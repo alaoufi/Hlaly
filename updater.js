@@ -31,6 +31,14 @@
   if (typeof module !== 'undefined' && module.exports) { module.exports = { compareVersions: compareVersions, isNewerVersion: isNewerVersion }; return; }
   function say(msg) { try { if (typeof toast === 'function') toast(msg); } catch (e) {} }
   function currentVersion() { return window.MRAH_VERSION || '0'; }
+  // رقم النسخة الحقيقي من النظام (versionName) — لا من version.js الذي قد يعلّقه كاش WebView
+  // على رقم قديم بعد التحديث فيظهر بوّابة تحديث وهمية. يُستدعى قبل أي فحص.
+  async function syncNativeVersion() {
+    try {
+      var P = plugins();
+      if (P.App && P.App.getInfo) { var info = await P.App.getInfo(); if (info && info.version) window.MRAH_VERSION = String(info.version); }
+    } catch (e) {}
+  }
   function isNewer(meta) { return !!(meta && meta.version) && isNewerVersion(meta.version, currentVersion()); }
   function plugins() { return (window.Capacitor && window.Capacitor.Plugins) || {}; }
 
@@ -175,6 +183,7 @@
     if (!window.MRAH_APK) { say('التحديث متاح في تطبيق الجوال'); return; }
     if (navigator.onLine === false) { say('لا يوجد اتصال بالإنترنت'); return; }
     say('جارٍ البحث عن تحديث…');
+    await syncNativeVersion();
     try {
       var meta = await fetchLatest();
       if (!meta) { say('تعذّر قراءة معلومات التحديث'); return; }
@@ -189,6 +198,7 @@
   // فحص إلزامي: عند الإقلاع وعند عودة التطبيق للواجهة. لا يحجب أبداً بلا إنترنت أو عند فشل الفحص.
   async function forceCheck() {
     if (!window.MRAH_APK || navigator.onLine === false) return;
+    await syncNativeVersion();
     try {
       var meta = await fetchLatest();
       if (isNewer(meta)) {
