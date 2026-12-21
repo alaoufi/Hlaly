@@ -160,6 +160,15 @@ function inHerdCount(a) {
   if (!a.birth) return a.source !== 'born';   // مولود بلا تاريخ ميلاد = حديث الولادة، يتبع أمّه ولا يُحتسب حتى يبلغ عمر الاحتساب
   return ageMonths(a.birth) >= c.age;
 }
+// مولود حقيقي (لسّه صغير يتبع أمّه): مولود بالمزرعة وغير محتسَب، أو عمره أقل من عمر البلوغ لنوعه.
+// شرط العمر ضروري لأن قاعدة الاحتساب قد تُطبَّق على الإناث فقط فيُحتسَب الذكر الصغير فوراً ويختفي من عدّ المواليد.
+function isNewborn(a) {
+  if (!a || a.status !== 'present' || a.source !== 'born') return false;
+  if (!inHerdCount(a)) return true;
+  if (!a.birth) return false;
+  const young = matureAgeFor(a.type);
+  return !!young && ageMonths(a.birth) < young;
+}
 // أطول مدة تحريم لنوع التطعيم (الحليب أو اللحم، مع توافق عمود withdrawal_days القديم)
 const vtWithdrawDays = (t) => Math.max(t.milk_withdrawal_days || 0, t.meat_withdrawal_days || 0, t.withdrawal_days || 0);
 const fmtDate = (d) => d ? String(d).slice(0, 10).replace(/-/g, '/') : '—';
@@ -966,7 +975,7 @@ function screenHome() {
   const sold = C.animals.filter(a => a.status === 'sold').length;
   const forSale = pres.filter(a => MrahiLogic.isForSale(a)).length;
   const dead = C.animals.filter(a => a.status === 'dead').length;
-  const born = pres.filter(a => a.source === 'born' && !inHerdCount(a));   // مواليد حقيقيون فقط (لسّه يتبعون أمّهم ولم يُحتسبوا في الحظيرة بعد)
+  const born = pres.filter(isNewborn);   // مواليد حقيقيون فقط (لسّه صغار يتبعون أمّهم)
   const bornM = born.filter(a => a.sex === 'male').length, bornF = born.filter(a => a.sex === 'female').length;
   const births = upcomingBirths(), vaccs = upcomingVacc(), treats = activeTreatments();
   const hasHerd = can('animals', 'view');
@@ -976,11 +985,8 @@ function screenHome() {
     <div class="muted">أهلاً ${esc(me.full_name || '')} • ${roleLabel}</div>
     ${tipsHomeCards()}
     ${hasHerd ? `<div class="muted" style="font-size:.8rem;margin:2px 0 4px">اضغط أي بطاقة لعرض محتواها</div>
-    <div class="stats">
+    <div class="stats" style="grid-template-columns:1fr">
       <div class="stat green" data-sfilter="present" style="cursor:pointer"><div class="n">${present}</div><div class="l">في الحظيرة</div></div>
-      <div class="stat amber" data-go="#/alerts" style="cursor:pointer"><div class="n">${births.length}</div><div class="l">ولادات قادمة</div></div>
-      <div class="stat blue" data-go="#/alerts" style="cursor:pointer"><div class="n">${vaccs.length}</div><div class="l">تطعيمات قادمة</div></div>
-      <div class="stat red" data-go="#/alerts" style="cursor:pointer"><div class="n">${treats.length}</div><div class="l">علاجات حالية</div></div>
     </div>
     <div class="stats" style="grid-template-columns:1fr 1fr 1fr">
       <div class="stat" data-born="male" style="cursor:pointer"><div class="n">${bornM}</div><div class="l">👦 مواليد ذكور</div></div>
@@ -992,6 +998,11 @@ function screenHome() {
       <div class="stat" data-sfilter="sold" style="cursor:pointer"><div class="n">${sold}</div><div class="l">مباعة</div></div>
       <div class="stat" data-sfilter="dead" style="cursor:pointer"><div class="n">${dead}</div><div class="l">نافقة</div></div>
       <div class="stat" data-go="#/inspect" style="cursor:pointer"><div class="n">📊</div><div class="l">إحصائيات</div></div>
+    </div>
+    <div class="stats" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="stat amber" data-go="#/alerts" style="cursor:pointer"><div class="n">${births.length}</div><div class="l">ولادات قادمة</div></div>
+      <div class="stat blue" data-go="#/alerts" style="cursor:pointer"><div class="n">${vaccs.length}</div><div class="l">تطعيمات قادمة</div></div>
+      <div class="stat red" data-go="#/alerts" style="cursor:pointer"><div class="n">${treats.length}</div><div class="l">علاجات حالية</div></div>
     </div>` : ''}
     ${hasHerd && can('animals', 'edit') && C.animals.length === 0 ? `<div class="card click hl" data-go="#/animal-edit/0"><div class="li-title">➕ أضف أول بهيمة</div><div class="li-sub">ابدأ بإضافة حلالك — تختار النوع (إبل/غنم/ماعز/بقر) داخل النموذج</div></div>` : ''}
     ${hasHerd ? `<div class="search"><input id="q" placeholder="ابحث برقم/وسم/شريحة/اسم البهيمة"></div><div id="qr"></div>` : ''}
@@ -1380,7 +1391,7 @@ function screenAnimals() {
   const list = sortAnimals(MrahiLogic.filterAnimals(C.animals, {
     type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel,
     noPenOnly, productionOnly, onlyRealNewborn, onlyCounted,
-    showUncounted: showUncountedInList(),
+    showUncounted: showUncountedInList(), isNewborn,
   }, inHerdCount));
   const canEdit = can('animals', 'edit');
   // عند خلو الحلال كلياً: حالة ترحيبية بزرّ إضافة واضح. وعند خلو التصنيف فقط: رسالة عادية.

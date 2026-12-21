@@ -77,7 +77,7 @@
     // ملاحظة: لا إخفاء للذكور هنا — «الكل» (مصفوفة فارغة) يعني الكل فعلاً،
     // وخيارا احتساب الذكور/الفحول يؤثران في العدّ (inHerdCount) لا في الظهور.
     var counted = inHerdCount ? !!inHerdCount(a) : true;
-    if (opts.onlyRealNewborn && !(a.source === 'born' && !counted)) return false;
+    if (opts.onlyRealNewborn && !(opts.isNewborn ? opts.isNewborn(a) : (a.source === 'born' && !counted))) return false;
     if (opts.onlyCounted && !counted) return false;
     // طلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة، وإلا طلعت القائمة فارغة
     if (!opts.onlyRealNewborn && opts.showUncounted === false && !counted) return false;
