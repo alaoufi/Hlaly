@@ -942,6 +942,7 @@ function render() {
   if (!me) return;
   const { name, arg } = parseHash();
   const r = ROUTES[name] || ROUTES.home;
+  if (name !== 'animals' && name !== 'animal' && name !== 'animal-edit') animalReq = null;   // العرض المؤقت ينتهي بمغادرة الحلال
   document.getElementById('screenTitle').textContent = r.t;
   document.getElementById('backBtn').classList.toggle('hidden', !r.back);
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.route === '#/' + name));
@@ -1014,7 +1015,7 @@ function screenHome() {
   // (وإلا يظهر للمستخدم رقم مختلف عمّا وعدته البطاقة، مثل مولود غير محتسَب لسّه يتبع أمّه — التباس مُربِك رغم صحّة الرقمين كلٍّ لتعريفه)
   view().querySelectorAll('[data-sfilter]').forEach(c => c.addEventListener('click', () => {
     const s = c.dataset.sfilter;
-    if (s === 'present') { animalFilter = ''; animalSourceSel = ALL_SOURCES.slice(); animalSexSel = ALL_SEXES.slice(); saveAnimalFilters(); pendingCountedOnly = true; setHash('#/animals'); return; }
+    if (s === 'present') { pendingCountedOnly = true; setHash('#/animals'); return; }
     // مباعة/نافقة انتقلتا إلى الأرشيف — لم تعودا تظهران في «🐑 الحلال» إطلاقاً
     pendingArchiveStatus = s; setHash('#/archive');
   }));
@@ -1293,6 +1294,8 @@ let animalRecTab = 'basic';
 let animalFiltersOpen = false;
 const ALL_SOURCES = ['born', 'purchased', 'gift', 'sale'];
 const ALL_SEXES = ['male', 'female'];
+// إصلاح لمرة واحدة: فلاتر علقت من النسخ السابقة (كانت بطاقات الرئيسية تحفظ «مواليد/للبيع» فوق فلاتر المستخدم)
+try { if (!localStorage.getItem('mrahi_f_reset_v1')) { ['mrahi_f_source', 'mrahi_f_sex', 'mrahi_f_nopen', 'mrahi_f_prod'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('mrahi_f_reset_v1', '1'); } } catch (e) {}
 let animalSourceSel = loadFilterArr('mrahi_f_source', ALL_SOURCES.slice());
 let animalSexSel = loadFilterArr('mrahi_f_sex', ALL_SEXES.slice());
 let noPenOnly = (() => { try { return localStorage.getItem('mrahi_f_nopen') === '1'; } catch (e) { return false; } })();
@@ -1303,6 +1306,8 @@ let pendingNewbornFilter = null;   // 'male'|'female'|'all'|null
 // طلب لمرة واحدة من بطاقة «في الحظيرة» بالرئيسية: يعرض المحتسَبين فقط (inHerdCount) فيتطابق العدد مع رقم البطاقة تماماً
 let pendingCountedOnly = false;
 let pendingSaleOnly = false;
+// العرض المؤقت الحالي من بطاقات الرئيسية (لا يُحفظ) — يزول عند مغادرة الحلال أو لمس أي فلتر
+let animalReq = null;
 // آخر «رقم حظيرة» مُدخَل — يُثبَّت تلقائياً في إضافة البهيمة التالية حتى يُغيَّر (إدخال أسرع للدفعات)
 let lastPen = (() => { try { return localStorage.getItem('mrahi_last_pen') || ''; } catch (e) { return ''; } })();
 // آخر بهيمة مُدخَلة (لِزر «نسخ من آخر إدخال» — تسريع الإدخال المتكرّر)
@@ -1366,31 +1371,33 @@ function screenAnimals() {
   // استهلاك طلب «مواليد حقيقيون فقط» لمرة واحدة (من بطاقات الرئيسية) — يزول عند أي تفاعل لاحق مع المرشّحات
   // طلبا بطاقتي الرئيسية يصفّران كل فلتر محفوظ متعارض (نوع/مصدر/جنس/إنتاج/بدون حظيرة)
   // حتى يطابق عدد القائمة رقم البطاقة، ولا تطلع قائمة المواليد فارغة بسبب فلتر قديم
-  let onlyRealNewborn = false, onlyCounted = false;
+  // الطلب عرض مؤقت فقط: لا يُحفظ فوق فلاتر المستخدم (كان يُحفظ فيعلق الفلتر وتختفي البهائم عند فتح «الحلال» لاحقاً)
   if (pendingNewbornFilter !== null || pendingCountedOnly || pendingSaleOnly) {
     const req = pendingSaleOnly ? { kind: 'sale' } : pendingNewbornFilter !== null ? { kind: 'newborn', sex: pendingNewbornFilter } : { kind: 'counted' };
     const applied = MrahiLogic.applyPendingAnimalRequest(null, req);
-    animalFilter = applied.state.type; animalSourceSel = applied.state.sourceSel; animalSexSel = applied.state.sexSel;
-    noPenOnly = applied.state.noPenOnly; productionOnly = applied.state.productionOnly;
-    onlyRealNewborn = applied.onlyRealNewborn; onlyCounted = applied.onlyCounted;
+    const sexAr = req.sex === 'male' ? ' الذكور' : req.sex === 'female' ? ' الإناث' : '';
+    animalReq = Object.assign({ label: req.kind === 'sale' ? '💰 المعدّ للبيع' : req.kind === 'newborn' ? '👶 المواليد' + sexAr : '🏠 المحتسَب في الحظيرة' }, applied);
     pendingNewbornFilter = null; pendingCountedOnly = false; pendingSaleOnly = false;
-    saveAnimalFilters();
   }
-  const chips = `<div class="chips"><span class="chip ${!animalFilter ? 'active' : ''}" data-f="">الكل</span>${TYPES.map(t => `<span class="chip ${animalFilter === t.k ? 'active' : ''}" data-f="${t.k}">${t.ar}</span>`).join('')}</div>`;
+  const RQ = animalReq;
+  const F = RQ ? RQ.state : { type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel, noPenOnly, productionOnly };
+  const onlyRealNewborn = RQ ? RQ.onlyRealNewborn : false, onlyCounted = RQ ? RQ.onlyCounted : false;
+  const reqBar = RQ ? `<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--green-l)"><span class="li-title" style="margin:0">📌 عرض: ${RQ.label}</span><button class="btn sm outline" id="reqClear">✕ عرض الكل</button></div>` : '';
+  const chips = `<div class="chips"><span class="chip ${!F.type ? 'active' : ''}" data-f="">الكل</span>${TYPES.map(t => `<span class="chip ${F.type === t.k ? 'active' : ''}" data-f="${t.k}">${t.ar}</span>`).join('')}</div>`;
   // مرشّحات متعدّدة الاختيار: عدم تحديد أي رقاقة في صفّ = لا قيد على هذا الصفّ (يطابق الكل) — نفس معنى «الكل» في صفّ النوع أعلاه، لا فلتراً صارماً يُخفي كل شيء
   // مربّع اختيار (☐/☑) ليوضّح أنها متعدّدة الاختيار
   const cb = (on) => (on ? '☑' : '☐') + ' ';
   // فلتر سريع ضمن مجموعة «⚙️ فلاتر إضافية» (مع المصدر/الجنس/الحظيرة): مواليد المراح المُضافة فعلاً لعدد الحظيرة
-  const prodChip = `<div class="chips"><span class="chip ${productionOnly ? 'active' : ''}" data-prod="1">${cb(productionOnly)}🌱 الإنتاج (مولود بالمراح ومُضاف للحظيرة)</span></div>`;
+  const prodChip = `<div class="chips"><span class="chip ${F.productionOnly ? 'active' : ''}" data-prod="1">${cb(F.productionOnly)}🌱 الإنتاج (مولود بالمراح ومُضاف للحظيرة)</span></div>`;
   // لا مرشّح حالة هنا إطلاقاً — هذه الشاشة تعرض حلال الحظيرة الحالي فقط (present)؛ ما خرج (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف ولا يظهر هنا أبداً
-  const srcChips = `<div class="chips"><span class="chip ${!animalSourceSel.length ? 'active' : ''}" data-src="">${cb(!animalSourceSel.length)}الكل</span><span class="chip ${animalSourceSel.includes('born') ? 'active' : ''}" data-src="born">${cb(animalSourceSel.includes('born'))}👶 مواليد</span><span class="chip ${animalSourceSel.includes('purchased') ? 'active' : ''}" data-src="purchased">${cb(animalSourceSel.includes('purchased'))}🛒 شراء</span><span class="chip ${animalSourceSel.includes('gift') ? 'active' : ''}" data-src="gift">${cb(animalSourceSel.includes('gift'))}🎁 اهداء</span><span class="chip ${animalSourceSel.includes('sale') ? 'active' : ''}" data-src="sale">${cb(animalSourceSel.includes('sale'))}💰 للبيع (المعدّ للبيع)</span></div>`;
-  const sexChips = `<div class="chips"><span class="chip ${!animalSexSel.length ? 'active' : ''}" data-sex="">${cb(!animalSexSel.length)}الكل</span>${SEX.map(s => `<span class="chip ${animalSexSel.includes(s.k) ? 'active' : ''}" data-sex="${s.k}">${cb(animalSexSel.includes(s.k))}${s.k === 'male' ? '♂ ' : '♀ '}${s.ar}</span>`).join('')}</div>`;
-  const penChip = `<div class="chips"><span class="chip ${noPenOnly ? 'active' : ''}" data-nopen="1">${cb(noPenOnly)}🏠 بدون حظيرة فقط</span></div>`;
+  const srcChips = `<div class="chips"><span class="chip ${!F.sourceSel.length ? 'active' : ''}" data-src="">${cb(!F.sourceSel.length)}الكل</span><span class="chip ${F.sourceSel.includes('born') ? 'active' : ''}" data-src="born">${cb(F.sourceSel.includes('born'))}👶 مواليد</span><span class="chip ${F.sourceSel.includes('purchased') ? 'active' : ''}" data-src="purchased">${cb(F.sourceSel.includes('purchased'))}🛒 شراء</span><span class="chip ${F.sourceSel.includes('gift') ? 'active' : ''}" data-src="gift">${cb(F.sourceSel.includes('gift'))}🎁 اهداء</span><span class="chip ${F.sourceSel.includes('sale') ? 'active' : ''}" data-src="sale">${cb(F.sourceSel.includes('sale'))}💰 للبيع (المعدّ للبيع)</span></div>`;
+  const sexChips = `<div class="chips"><span class="chip ${!F.sexSel.length ? 'active' : ''}" data-sex="">${cb(!F.sexSel.length)}الكل</span>${SEX.map(s => `<span class="chip ${F.sexSel.includes(s.k) ? 'active' : ''}" data-sex="${s.k}">${cb(F.sexSel.includes(s.k))}${s.k === 'male' ? '♂ ' : '♀ '}${s.ar}</span>`).join('')}</div>`;
+  const penChip = `<div class="chips"><span class="chip ${F.noPenOnly ? 'active' : ''}" data-nopen="1">${cb(F.noPenOnly)}🏠 بدون حظيرة فقط</span></div>`;
   // منطق الفلترة النقي في logic.js (مُختبَر آلياً): «الكل» يعني الكل، وإلغاء «للبيع» يخفي المعدّة للبيع،
   // وطلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة
   const list = sortAnimals(MrahiLogic.filterAnimals(C.animals, {
-    type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel,
-    noPenOnly, productionOnly, onlyRealNewborn, onlyCounted,
+    type: F.type, sourceSel: F.sourceSel, sexSel: F.sexSel,
+    noPenOnly: F.noPenOnly, productionOnly: F.productionOnly, onlyRealNewborn, onlyCounted,
     showUncounted: showUncountedInList(), isNewborn,
   }, inHerdCount));
   const canEdit = can('animals', 'edit');
@@ -1407,7 +1414,7 @@ function screenAnimals() {
       ${gapInList > 0 ? `<div class="muted" style="font-size:.8rem;margin-top:2px">منها ${countedInList} محتسَبة ضمن «في الحظيرة» بالرئيسية، و${gapInList} غير محتسَبة (صغار تتبع أمّها أو ذكور/فحول مستبعدون حسب الإعدادات) — <span class="link" id="goSmart" style="color:var(--green);cursor:pointer">🧠 التفاصيل</span></div>` : ''}</div>`;
   // عند عرض «الكل»: تُجمَّع البطاقات حسب النوع (كل نوع مستقلّ بعنوانه)؛ وعند تحديد نوع تُعرض مباشرةً
   let listHtml;
-  if (!animalFilter) {
+  if (!F.type) {
     const known = new Set(TYPES.map(t => t.k));
     listHtml = TYPES.map(t => { const g = list.filter(a => a.type === t.k); return g.length ? `<div class="li-title" style="margin:12px 2px 6px;color:var(--green)">🐑 ${esc(t.ar)} (${g.length})</div>` + g.map(animalCard).join('') : ''; }).join('');
     const other = list.filter(a => !known.has(a.type));
@@ -1418,12 +1425,14 @@ function screenAnimals() {
       <span class="li-title" style="margin:0">⚙️ فلاتر إضافية (المصدر/الإنتاج/الجنس/الحظيرة) — ${animalFiltersOpen ? 'مفتوحة' : 'مغلقة'}</span>
       <span class="acc-arrow ${animalFiltersOpen ? 'open' : ''}">▸</span></div>`;
   const filtersBody = animalFiltersOpen ? (srcChips + prodChip + sexChips + penChip) : '';
-  view().innerHTML = chips + filtersToggle + filtersBody + countRow + (list.length ? listHtml : empty);
-  view().querySelectorAll('[data-f]').forEach(c => c.addEventListener('click', () => { animalFilter = c.dataset.f; screenAnimals(); }));
-  view().querySelectorAll('[data-prod]').forEach(c => c.addEventListener('click', () => { productionOnly = !productionOnly; saveAnimalFilters(); screenAnimals(); }));
-  view().querySelectorAll('[data-src]').forEach(c => c.addEventListener('click', () => { const v = c.dataset.src; if (v === '') animalSourceSel = []; else toggleSel(animalSourceSel, v); saveAnimalFilters(); screenAnimals(); }));
-  view().querySelectorAll('[data-sex]').forEach(c => c.addEventListener('click', () => { const v = c.dataset.sex; if (v === '') animalSexSel = []; else toggleSel(animalSexSel, v); saveAnimalFilters(); screenAnimals(); }));
-  view().querySelectorAll('[data-nopen]').forEach(c => c.addEventListener('click', () => { noPenOnly = !noPenOnly; saveAnimalFilters(); screenAnimals(); }));
+  view().innerHTML = reqBar + chips + filtersToggle + filtersBody + countRow + (list.length ? listHtml : empty);
+  // أي تفاعل مع الفلاتر ينهي العرض المؤقت ويرجع لفلاتر المستخدم المحفوظة
+  { const rc = document.getElementById('reqClear'); if (rc) rc.addEventListener('click', () => { animalReq = null; screenAnimals(); }); }
+  view().querySelectorAll('[data-f]').forEach(c => c.addEventListener('click', () => { animalReq = null; animalFilter = c.dataset.f; screenAnimals(); }));
+  view().querySelectorAll('[data-prod]').forEach(c => c.addEventListener('click', () => { animalReq = null; productionOnly = !productionOnly; saveAnimalFilters(); screenAnimals(); }));
+  view().querySelectorAll('[data-src]').forEach(c => c.addEventListener('click', () => { animalReq = null; const v = c.dataset.src; if (v === '') animalSourceSel = []; else toggleSel(animalSourceSel, v); saveAnimalFilters(); screenAnimals(); }));
+  view().querySelectorAll('[data-sex]').forEach(c => c.addEventListener('click', () => { animalReq = null; const v = c.dataset.sex; if (v === '') animalSexSel = []; else toggleSel(animalSexSel, v); saveAnimalFilters(); screenAnimals(); }));
+  view().querySelectorAll('[data-nopen]').forEach(c => c.addEventListener('click', () => { animalReq = null; noPenOnly = !noPenOnly; saveAnimalFilters(); screenAnimals(); }));
   { const ft = document.getElementById('filtToggle'); if (ft) ft.addEventListener('click', () => { animalFiltersOpen = !animalFiltersOpen; screenAnimals(); }); }
   bindCards(view());
   { const af = document.getElementById('add_first'); if (af) af.addEventListener('click', () => setHash('#/animal-edit/0')); }
@@ -3356,7 +3365,7 @@ function screenNewborns() {
   // فحل مُعيَّن (purpose='sire') بالغ فعلاً لكنه غير محتسَب بسبب إيقاف «احتساب الفحول» من الإعدادات لا يظهر هنا —
   // هذا استبعاد سياسة إعداد، لا صغيراً حقيقياً "لسّه يتبع أمّه"؛ مكانه الوحيد 🐏 الفحول. الفحل الصغير فعلاً (لم يبلغ بعد) يبقى يظهر كالمعتاد.
   const all = C.animals.filter(a => {
-    if (a.status !== 'present' || a.source !== 'born' || inHerdCount(a)) return false;
+    if (!isNewborn(a)) return false;
     if (animalFilter && a.type !== animalFilter) return false;
     if (a.sex === 'male' && a.purpose === 'sire') {
       const m = matureAgeFor(a.type);
@@ -3372,7 +3381,7 @@ function screenNewborns() {
   const cfgAges = TYPES.filter(t => !animalFilter || t.k === animalFilter).map(t => countRuleFor(t.k)).filter(r => r.mode === 'age' && r.age > 0).map(r => r.age);
   const lastCut = cfgAges.length ? Math.max(...cfgAges) : 6;
   const ageBucket = (a) => { if (!a.birth) return 'unknown'; const m = ageMonths(a.birth); if (m < 1) return 'lt1'; if (m < 3) return '1to3'; if (m < lastCut) return '3to6'; return 'gt6'; };
-  const byAge = { lt1: [], '1to3': [], '3to6': [], gt6: [] };
+  const byAge = { all, lt1: [], '1to3': [], '3to6': [], gt6: [] };
   all.forEach(a => { const b = ageBucket(a); if (byAge[b]) byAge[b].push(a); });
   let list = filterBySex(all, newbornSexFilter);
   if (newbornAgeFilter !== 'all') list = list.filter(a => ageBucket(a) === newbornAgeFilter);
@@ -3387,7 +3396,7 @@ function screenNewborns() {
   };
   const sexChip = (k, label, n) => `<span class="chip ${newbornSexFilter === k ? 'active' : ''}" data-nsex="${k}">${label} (${n})</span>`;
   const ageChip = (k, label) => `<span class="chip ${newbornAgeFilter === k ? 'active' : ''}" data-nage="${k}">${label} (${byAge[k] ? byAge[k].length : 0})</span>`;
-  view().innerHTML = typeChipsHtml() + `<div class="muted" style="margin:8px 0">مواليد لسّه يتبعون أمّهم ولم يُحتسبوا بعد في «في الحظيرة»</div>
+  view().innerHTML = typeChipsHtml() + `<div class="muted" style="margin:8px 0">مواليد لسّه صغار يتبعون أمّهم (أصغر من عمر البلوغ لنوعهم)</div>
     <div class="stats" style="grid-template-columns:repeat(3,1fr)">
       <div class="stat"><div class="n">${males.length}</div><div class="l">👦 ذكور</div></div>
       <div class="stat"><div class="n">${females.length}</div><div class="l">👧 إناث</div></div>
@@ -4351,7 +4360,7 @@ function renderInspect() {
     const bM = bornAll.filter(a => a.sex === 'male').length, bF = bornAll.filter(a => a.sex === 'female').length;
     const pM = boughtAll.filter(a => a.sex === 'male').length, pF = boughtAll.filter(a => a.sex === 'female').length;
     const sire = presentT.filter(a => a.sex === 'male' && a.purpose === 'sire').length;
-    const forSale = presentT.filter(a => a.sex === 'male' && a.purpose === 'sale').length;
+    const forSale = presentT.filter(a => MrahiLogic.isForSale(a)).length;
     const pens = {}; presentT.forEach(a => { const p = animalPenName(a) || '— بلا حظيرة'; pens[p] = (pens[p] || 0) + 1; });
     const penList = Object.entries(pens).sort((x, y) => y[1] - x[1]);
     // حظائر رئيسية مقسّمة لفروع (مثلاً حظيرة واحدة مقسّمة حسب الرعاية: ذكور/إناث صغار/حمل) — تُعرض كمربعات بإجمالي كل رئيسية مع فروعها
