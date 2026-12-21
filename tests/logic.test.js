@@ -133,3 +133,11 @@ test('طلب بطاقة معد للبيع يصفّر الفلاتر ويختار
   assert.equal(r.state.type, '');
   assert.deepEqual(r.state.sexSel, []);
 });
+
+test('فلتر المواليد يستخدم تعريف المولود من التطبيق (ذكر صغير محتسَب يظهر)', () => {
+  const male = { id: 1, status: 'present', source: 'born', sex: 'male' };
+  const adult = { id: 2, status: 'present', source: 'born', sex: 'female' };
+  const counted = () => true;   // الكل محتسَب (قاعدة الاحتساب للإناث فقط مثلاً)
+  const r = L.filterAnimals([male, adult], { onlyRealNewborn: true, isNewborn: a => a.id === 1 }, counted);
+  assert.deepEqual(r.map(a => a.id), [1]);
+});
