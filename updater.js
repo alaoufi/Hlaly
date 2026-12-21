@@ -1,9 +1,8 @@
-/* حلالي — التحقّق من وجود تحديث وتثبيته (إلزاميّ — يمنع استخدام التطبيق حتى يُحدَّث).
+/* حلالي — التحقّق من وجود تحديث وتثبيته (اختياري — أُلغي التحديث الإلزامي بقرار المالك).
+   • الفحص التلقائي يُنبّه فقط (نقطة حمراء على ☰ وبطاقة في الإعدادات) ولا يحجب التطبيق.
+   • شاشة التحديث تُفتح فقط عند الضغط على «تحقق من وجود تحديث» أو بطاقة التحديث، وفيها زر «لاحقاً».
    لا يوجد أي تبديل للحزمة داخل التطبيق نفسه (OTA) — التحديث ملف APK كامل موقَّع بنفس مفتاح
    التوقيع الثابت دائماً، فيُثبَّت فوق النسخة القديمة دون حذف ومع حفظ كل بيانات المستخدم.
-   • فحص عند الإقلاع وعند عودة التطبيق للواجهة (إن وُجد إنترنت فقط — لا حجب مطلقاً بلا اتصال).
-   • عند وجود نسخة أحدث: بوّابة كاملة الشاشة لا يمكن تجاوزها (لا زرّ إغلاق، لا نقر خارجها يُغلقها،
-     وزرّ الرجوع في أندرويد لا يفعل شيئاً أثناء ظهورها) — الخروج الوحيد هو تحديث ناجح.
    • «⬇️ تحديث الآن»: يُنزَّل APK داخل مساحة التطبيق الخاصة (لا يعتمد على مدير تنزيلات النظام —
      وهذا بالضبط ما كان يُعلِّق سابقاً على بعض الأجهزة)، ثم يُفتَح مثبّت النظام عليه مباشرة عبر
      FileProvider + نيّة تثبيت أصلية (إضافة كابسيتور محلية: mrahi-updater). زرّ احتياطي
@@ -13,7 +12,6 @@
   var VERSION_JSON = 'https://github.com/alaoufi/Hlaly/releases/download/apk-latest/version.json';
   var APK_URL = 'https://github.com/alaoufi/Hlaly/releases/download/apk-latest/hlaly.apk';   // ثابت (احتياطي)
   var gateOpen = false;
-  var backListenerHandle = null;
 
   // مقارنة إصدار كاملة (1.1.0 أحدث من 1.0.999) — كانت تقارن الرقم الأخير فقط فتضيع ترقيات
   // الرقم الأوسط/الأول. المنطق في logic.js ومُختبَر آلياً، مع بديل محلي إن لم يُحمَّل.
@@ -103,7 +101,7 @@
     await P.Updater.install({ path: path });
   }
 
-  // ===== بوّابة التحديث الإلزامية =====
+  // ===== شاشة التحديث (اختيارية، تُغلق بزر «لاحقاً») =====
   function renderGate(meta) {
     var root = document.getElementById('mrahiForceGate');
     if (!root) {
@@ -115,9 +113,9 @@
     var apkUrl = (meta.url && /^https:\/\//.test(meta.url)) ? meta.url : APK_URL;   // لا تنزيل إلا عبر https
     root.innerHTML = ''
       + '<div style="font-size:2.6rem;line-height:1;margin-bottom:10px">🔄</div>'
-      + '<h2 style="margin:0 0 8px">تحديث مطلوب</h2>'
+      + '<h2 style="margin:0 0 8px">تحديث متاح</h2>'
       + '<div style="opacity:.9;margin-bottom:4px">صدرت نسخة جديدة من حلالي (' + esc(meta.version) + ')</div>'
-      + '<div style="opacity:.75;font-size:.85rem;margin-bottom:18px">نسختك الحالية: ' + esc(currentVersion()) + ' — يجب التحديث للمتابعة</div>'
+      + '<div style="opacity:.75;font-size:.85rem;margin-bottom:18px">نسختك الحالية: ' + esc(currentVersion()) + '</div>'
       + '<button id="fg_go" style="width:100%;max-width:320px;padding:16px;border:none;border-radius:12px;background:#2e8b57;color:#fff;font-size:1.1rem;font-weight:700;cursor:pointer">⬇️ تحديث الآن</button>'
       + '<div id="fg_progress" style="width:100%;max-width:320px;margin-top:10px;display:none">'
       + '  <div style="height:8px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden"><div id="fg_bar" style="height:100%;width:0%;background:#7bd389"></div></div>'
@@ -127,6 +125,7 @@
       + '  <button id="fg_copy" style="width:100%;padding:10px;border:1px solid rgba(255,255,255,.4);border-radius:10px;background:transparent;color:#fff;cursor:pointer">📋 نسخ رابط التنزيل (تحديث يدوي)</button>'
       + '  <div id="fg_copy_status" style="margin-top:6px;font-size:.78rem;opacity:.85;word-break:break-all"></div>'
       + '</div>'
+      + '<button id="fg_later" style="width:100%;max-width:320px;margin-top:14px;padding:10px;border:none;border-radius:10px;background:rgba(255,255,255,.12);color:#fff;cursor:pointer">لاحقاً</button>'
       + '<div style="margin-top:16px;font-size:.75rem;opacity:.65;max-width:320px">إن ظهر تحذير «Play Protect»، اضغط «مزيد من التفاصيل» ثم «التثبيت على أي حال» — التطبيق آمن وموقَّع بمفتاح ثابت.</div>';
 
     var goBtn = document.getElementById('fg_go');
@@ -138,6 +137,7 @@
     copyStatus.textContent = apkUrl;
 
     copyBtn.addEventListener('click', function () { copyLinkFallback(apkUrl, copyStatus); });
+    document.getElementById('fg_later').addEventListener('click', closeGate);
 
     goBtn.addEventListener('click', async function () {
       goBtn.disabled = true; goBtn.style.opacity = '.6';
@@ -167,15 +167,13 @@
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
-  async function showGate(meta) {
-    if (gateOpen) { renderGate(meta); return; }
+  function closeGate() {
+    var root = document.getElementById('mrahiForceGate'); if (root) root.remove();
+    gateOpen = false;
+  }
+  function showGate(meta) {
     gateOpen = true;
     renderGate(meta);
-    // ابتلاع زرّ الرجوع في أندرويد أثناء ظهور البوّابة — لا تنقّل ولا خروج من التطبيق
-    try {
-      var P = plugins();
-      if (P.App && P.App.addListener) backListenerHandle = await P.App.addListener('backButton', function () { /* تجاهل عمداً */ });
-    } catch (e) {}
   }
 
   // زر «تحقق من وجود تحديث» اليدوي (موجود في القوائم) — نفس بوّابة الفحص التلقائي عند وجود تحديث
@@ -195,7 +193,7 @@
   }
   window.mrahiCheckUpdate = manualCheck;
 
-  // فحص إلزامي: عند الإقلاع وعند عودة التطبيق للواجهة. لا يحجب أبداً بلا إنترنت أو عند فشل الفحص.
+  // فحص صامت: عند الإقلاع وعند عودة التطبيق للواجهة — يُنبّه فقط ولا يحجب التطبيق أبداً
   async function forceCheck() {
     if (!window.MRAH_APK || navigator.onLine === false) return;
     await syncNativeVersion();
@@ -204,9 +202,8 @@
       if (isNewer(meta)) {
         window.mrahiUpdateInfo = { version: meta.version };
         try { window.dispatchEvent(new Event('mrahi-update-available')); } catch (e) {}
-        showGate(meta);
       }
-    } catch (e) { /* تجاهل — لا حجب عند فشل الفحص */ }
+    } catch (e) { /* تجاهل */ }
   }
 
   function idle(cb) { if (window.requestIdleCallback) window.requestIdleCallback(cb, { timeout: 5000 }); else setTimeout(cb, 600); }
