@@ -698,6 +698,35 @@ async function autoUpgradeLibrary() {
   try { const rv = await sb.from(TABLES.vaccineTypes).select('*'); if (!rv.error) C.vaccineTypes = rv.data || []; } catch (e) { /* تجاهل */ }
   try { const rt = await sb.from(TABLES.treatmentTypes).select('*'); if (!rt.error) C.treatmentTypes = rt.data || []; } catch (e) { /* تجاهل */ }
 }
+// تذكير بعد أي تعديل: هل أخذت نسخة احتياطية؟ شريط صغير بزر أخذ نسخة فورية أو تأجيل
+let _backupReminderTimer = null, _suppressBackupReminder = false;
+function markDataChanged() {
+  if (_suppressBackupReminder) return;
+  clearTimeout(_backupReminderTimer);
+  _backupReminderTimer = setTimeout(showBackupReminder, 2500);
+}
+function showBackupReminder() {
+  if (document.getElementById('backupReminder')) return;
+  const bar = document.createElement('div');
+  bar.id = 'backupReminder';
+  bar.style.cssText = 'position:fixed;bottom:76px;right:12px;left:12px;z-index:999;background:var(--card,#fff);border:1px solid var(--border,#ccc);border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.18);display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+  bar.innerHTML = '<span style="flex:1;min-width:160px">عدّلت بياناتك. هل أخذت نسخة احتياطية؟</span>'
+    + '<button class="btn sm" id="br_now">خذ نسخة الآن</button>'
+    + '<button class="btn sm outline" id="br_later">لاحقًا</button>';
+  document.body.appendChild(bar);
+  document.getElementById('br_later').addEventListener('click', () => bar.remove());
+  document.getElementById('br_now').addEventListener('click', async () => {
+    bar.remove();
+    const snap = snapshot();
+    _suppressBackupReminder = true;
+    try {
+      await sb.from('mrahi_backups').insert({ label: 'نسخة ' + fmtDateTime(new Date().toISOString()), payload: snap, animals_count: C.animals.length });
+      if (fsPlugin() || sfPlugin()) await saveBackupFileSmart('حلالي-نسخة-' + stamp() + '.json', JSON.stringify(snap, null, 2));
+      toast('تم أخذ نسخة احتياطية ✅');
+    } catch (e) { toast('تعذّر أخذ النسخة: ' + e.message); }
+    _suppressBackupReminder = false;
+  });
+}
 // نسخة احتياطية تلقائية دوّارة: مرة باليوم عند فتح التطبيق، يحتفظ بآخر 10 نسخ تلقائية
 // ويحذف الأقدم، فترجع الدورة من الأول. النسخ اليدوية لا تُمس.
 async function autoRotateBackup() {
@@ -752,16 +781,16 @@ async function logFieldChanges(key, id, obj) {
     try { await sb.from('mrahi_edit_log').insert({ tbl: key, rec_id: id, field, old_value: oldV, new_value: newV, actor_name }); } catch (e) { /* أفضل جهد */ }
   }
 }
-async function dbInsert(key, obj) { const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; return data; }
+async function dbInsert(key, obj) { const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; markDataChanged(); return data; }
 function lockedError(msg) { const e = new Error(msg); e.locked = true; return e; }
 // bypassLock: تستخدمها فقط تحديثات «إضافة» ضمنية (تسجيل ولادة/سونار/إجهاض/مكتبة تلقائية) — كل تعديل/حذف حقيقي يُقفل افتراضياً
 async function dbUpdate(key, id, obj, bypassLock) {
   if (!bypassLock && isEditLocked()) throw lockedError('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
-  await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error;
+  await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error; markDataChanged();
 }
 async function dbDelete(key, id) {
   if (isEditLocked()) throw lockedError('🔒 الحذف مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
-  await trashSnap(key, id, 'delete'); const { error } = await sb.from(TABLES[key]).delete().eq('id', id); if (error) throw error;
+  await trashSnap(key, id, 'delete'); const { error } = await sb.from(TABLES[key]).delete().eq('id', id); if (error) throw error; markDataChanged();
 }
 // تسميات وقيم الحقول للعرض داخل سجل التعديلات (عربي مفهوم بدل أسماء الأعمدة التقنية)
 const EDIT_LOG_FIELD_LABELS = {
@@ -3947,7 +3976,8 @@ function fmtDateTime(iso) {
 }
 // جوهر الاستعادة (مشترك بين الاستعادة من نسخة داخلية أو من ملف على الجهاز): يستبدل بيانات المزرعة بالكامل من p
 async function applyRestorePayload(p) {
-  return await guard(async () => {
+  _suppressBackupReminder = true;
+  try { return await guard(async () => {
     // حذف الحالي بترتيب يحترم المفاتيح الأجنبية
     for (const t of ['mrahi_treatments', 'mrahi_vaccinations', 'mrahi_births', 'mrahi_pregnancies', 'mrahi_matings', 'mrahi_vaccine_types', 'mrahi_treatment_types', 'mrahi_expenses', 'mrahi_med_stock']) {
       await sb.from(t).delete().neq('id', -1);
@@ -3981,7 +4011,7 @@ async function applyRestorePayload(p) {
       BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
       _terms = null;
     }
-  });
+  }); } finally { _suppressBackupReminder = false; }
 }
 /* استعادة نسخة داخلية: تتطلب صلاحيات تعديل على الأقسام لإعادة الكتابة */
 async function restoreBackup(id) {
