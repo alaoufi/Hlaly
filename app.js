@@ -698,8 +698,25 @@ async function autoUpgradeLibrary() {
   try { const rv = await sb.from(TABLES.vaccineTypes).select('*'); if (!rv.error) C.vaccineTypes = rv.data || []; } catch (e) { /* تجاهل */ }
   try { const rt = await sb.from(TABLES.treatmentTypes).select('*'); if (!rt.error) C.treatmentTypes = rt.data || []; } catch (e) { /* تجاهل */ }
 }
+// نسخة احتياطية تلقائية دوّارة: مرة باليوم عند فتح التطبيق، يحتفظ بآخر 10 نسخ تلقائية
+// ويحذف الأقدم، فترجع الدورة من الأول. النسخ اليدوية لا تُمس.
+async function autoRotateBackup() {
+  try {
+    if (!fsPlugin() && !sfPlugin()) return;
+    if (!C.animals.length) return;
+    const today = new Date().toISOString().slice(0, 10);
+    let last = ''; try { last = localStorage.getItem('mrahi_auto_backup_day') || ''; } catch (e) {}
+    if (last === today) return;
+    const ok = await saveBackupFileSmart('حلالي-تلقائية-' + stamp() + '.json', JSON.stringify(snapshot(), null, 2));
+    if (!ok) return;
+    try { localStorage.setItem('mrahi_auto_backup_day', today); } catch (e) {}
+    const files = (await listBackupFilesSmart()).filter(f => f.name.startsWith('حلالي-تلقائية-'));
+    files.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+    for (const f of files.slice(10)) await deleteBackupFileSmart(f.name);
+  } catch (e) { /* أفضل جهد */ }
+}
 async function refreshAndRender() {
-  showLoading(true); try { await loadAll(); } catch (e) { toast('خطأ تحميل: ' + e.message); } buildNav(); showLoading(false); render();
+  showLoading(true); try { await loadAll(); } catch (e) { toast('خطأ تحميل: ' + e.message); } buildNav(); showLoading(false); render(); setTimeout(() => { autoRotateBackup(); }, 3000);
   // فحص تحديث مكتبة الأدوية/التطعيمات من الإنترنت مرّة واحدة (صامت، لا يعطّل البدء)
   if (!window._libOnlineChecked) { window._libOnlineChecked = 1; setTimeout(() => { try { updateLibraryFromInternet(false); } catch (e) { /* تجاهل */ } }, 4000); }
 }

@@ -79,9 +79,9 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .acc-arrow.open { color: var(--green); transform: rotate(90deg); }
 
 /* Stats */
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin: var(--sp-3) 0; }
-.stat { border-radius: var(--radius); padding: var(--sp-4); box-shadow: var(--shadow); background: var(--card, #fff); }
-.stat .n { font-size: 1.8rem; font-weight: 800; } .stat .l { font-size: .9rem; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: var(--sp-2) 0; }
+.stat { border-radius: var(--radius); padding: var(--sp-2) var(--sp-3); box-shadow: var(--shadow); background: var(--card, #fff); }
+.stat .n { font-size: 1.35rem; font-weight: 800; line-height: 1.2; } .stat .l { font-size: .82rem; }
 .stat.green { background: var(--green-l); } .stat.amber { background: #FFE0B2; }
 .stat.blue { background: #B3E5FC; } .stat.red { background: #FFCDD2; }
 
