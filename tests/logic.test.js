@@ -1,0 +1,128 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('../logic.js');
+const updater = require('../updater.js');
+
+const A = (id, extra) => Object.assign({ id, status: 'present', type: 'sheep', sex: 'female', source: 'purchased', pen_id: 1 }, extra);
+const counted = (a) => a._counted !== false;   // محتسَبة افتراضياً إلا إن عُلّمت بغير ذلك
+const ids = (arr) => arr.map((a) => a.id);
+
+/* ===== الترتيب ===== */
+test('ترتيب الترقيم يقرأ الأرقام العربية والفارسية', () => {
+  const arr = [A(1, { code: '١٢' }), A(2, { code: '3' }), A(3, { code: '۷' })];
+  assert.deepEqual(ids(L.sortAnimals(arr, 'code', 'asc')), [2, 3, 1]);
+  assert.deepEqual(ids(L.sortAnimals(arr, 'code', 'desc')), [1, 3, 2]);
+  assert.equal(L.codeNumOf({ code: 'وسم ٤٥' }), 45);
+  assert.equal(L.codeNumOf({ code: 'بلا رقم' }), null);
+});
+
+test('ترتيب الترقيم: بلا رقم آخر القائمة في الاتجاهين، وكاسر تعادل ثابت', () => {
+  const arr = [A(9, { code: '' }), A(5, { code: 'B12' }), A(3, { code: 'A12' }), A(7, { code: 'A12' })];
+  assert.deepEqual(ids(L.sortAnimals(arr, 'code', 'asc')), [3, 7, 5, 9]);
+  assert.deepEqual(ids(L.sortAnimals(arr.slice().reverse(), 'code', 'asc')), [3, 7, 5, 9]);
+  assert.equal(ids(L.sortAnimals(arr, 'code', 'desc')).at(-1), 9);
+});
+
+test('ترتيب العمر بتاريخ الميلاد الفعلي لا الأشهر الكاملة', () => {
+  // نفس العمر بالأشهر الكاملة تقريباً، لكن أياماً مختلفة
+  const arr = [A(1, { birth: '2026-01-20' }), A(2, { birth: '2026-01-05' }), A(3, { birth: null })];
+  assert.deepEqual(ids(L.sortAnimals(arr, 'age', 'desc')), [2, 1, 3]);  // الأكبر أولاً
+  assert.deepEqual(ids(L.sortAnimals(arr, 'age', 'asc')), [1, 2, 3]);   // الأصغر أولاً، وبلا تاريخ أخيراً
+});
+
+test('ترتيب تاريخ الإدخال بالاتجاهين ولا يعدّل الأصل', () => {
+  const arr = [A(2), A(1), A(3)];
+  assert.deepEqual(ids(L.sortAnimals(arr, 'entry', 'desc')), [3, 2, 1]);
+  assert.deepEqual(ids(L.sortAnimals(arr, 'entry', 'asc')), [1, 2, 3]);
+  assert.deepEqual(ids(arr), [2, 1, 3]);
+});
+
+/* ===== الفلاتر ===== */
+test('فلتر الجنس «الكل» (فارغ) لا يخفي الذكور', () => {
+  const arr = [A(1, { sex: 'male', purpose: 'sire' }), A(2, { sex: 'female' })];
+  assert.deepEqual(ids(L.filterAnimals(arr, { sexSel: [] }, counted)), [1, 2]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { sexSel: ['female'] }, counted)), [2]);
+});
+
+test('إلغاء تحديد «للبيع» يخفي المعدّة للبيع حتى لو مصدرها محدّد', () => {
+  const bornSale = A(1, { source: 'born', designation: 'sale' });
+  const born = A(2, { source: 'born' });
+  const boughtSale = A(3, { source: 'purchased', purpose: 'sale' });
+  const arr = [bornSale, born, boughtSale];
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born', 'purchased', 'gift'] }, counted)), [2]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['sale'] }, counted)), [1, 3]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: [] }, counted)), [1, 2, 3]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born', 'purchased', 'gift', 'sale'] }, counted)), [1, 2, 3]);
+});
+
+test('فلاتر طبيعية: نوع/حظيرة/إنتاج/حالة', () => {
+  const arr = [
+    A(1, { type: 'goat' }),
+    A(2, { pen_id: null }),
+    A(3, { source: 'born' }),
+    A(4, { source: 'born', _counted: false }),
+    A(5, { status: 'sold' }),
+  ];
+  assert.deepEqual(ids(L.filterAnimals(arr, { type: 'goat' }, counted)), [1]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { noPenOnly: true }, counted)), [2]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { productionOnly: true }, counted)), [3]);
+  assert.deepEqual(ids(L.filterAnimals(arr, {}, counted)), [1, 2, 3, 4]);
+});
+
+test('طلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة والفلاتر المحفوظة', () => {
+  const applied = L.applyPendingAnimalRequest(
+    { type: 'goat', sourceSel: ['purchased'], sexSel: ['female'], noPenOnly: true, productionOnly: true },
+    { kind: 'newborn', sex: 'all' });
+  assert.deepEqual(applied.state, { type: '', sourceSel: ['born', 'sale'], sexSel: [], noPenOnly: false, productionOnly: false });
+  const arr = [
+    A(1, { source: 'born', _counted: false, pen_id: null }),               // مولود غير محتسَب بلا حظيرة
+    A(2, { source: 'born', _counted: false, designation: 'sale' }),       // مولود معدّ للبيع
+    A(3, { source: 'born' }),                                              // مولود محتسَب: ليس «حديثاً»
+    A(4, { source: 'purchased', _counted: false }),
+  ];
+  const list = L.filterAnimals(arr, Object.assign({}, applied.state, {
+    onlyRealNewborn: applied.onlyRealNewborn, showUncounted: false,
+  }), counted);
+  assert.deepEqual(ids(list), [1, 2]);
+});
+
+test('طلب «في الحظيرة» يصفّر الفلاتر فيطابق عدد البطاقة', () => {
+  const applied = L.applyPendingAnimalRequest(null, { kind: 'counted' });
+  const arr = [A(1), A(2, { _counted: false }), A(3, { sex: 'male', pen_id: null, type: 'camel' })];
+  const list = L.filterAnimals(arr, Object.assign({}, applied.state, {
+    onlyCounted: applied.onlyCounted, showUncounted: false,
+  }), counted);
+  assert.deepEqual(ids(list), [1, 3]);
+});
+
+/* ===== بحث القوائم ===== */
+test('بحث القوائم: تطبيع عربي وكلمات متعددة وكلمات مفتاحية', () => {
+  const cats = [
+    { title: '⚙️ إعدادات الحظيرة — التصنيف والحظائر', items: [
+      ['🏠 الحظائر (إضافة/تعديل)', '#/pens', 'حظيرة فرعية نقل'],
+      ['🔃 ترتيب عرض القوائم', '#/herdsettings', 'فرز تصاعدي تنازلي'],
+    ] },
+    { title: '💾 بياناتي وحفظها', items: [['💾 النسخ الاحتياطي', '#/backup', 'استعادة']] },
+  ];
+  assert.equal(L.searchMenuItems(cats, 'حظيره')[0][1], '#/pens');       // ة/ه
+  assert.equal(L.searchMenuItems(cats, 'ترتيب القوائم')[0][1], '#/herdsettings');
+  assert.equal(L.searchMenuItems(cats, 'استعاده')[0][1], '#/backup');  // كلمة مفتاحية
+  assert.deepEqual(L.searchMenuItems(cats, 'غير موجود'), []);
+  assert.deepEqual(L.searchMenuItems(cats, '  '), []);
+});
+
+/* ===== مقارنة إصدارات التحديث ===== */
+test('مقارنة الإصدارات كاملة لا الرقم الأخير فقط', () => {
+  assert.equal(L.compareVersions('1.1.0', '1.0.999'), 1);
+  assert.equal(L.compareVersions('2.0.0', '1.9.9'), 1);
+  assert.equal(L.compareVersions('1.0.203', '1.0.99'), 1);
+  assert.equal(L.compareVersions('1.0.5', '1.0.5'), 0);
+  assert.equal(L.compareVersions('1.0', '1.0.0'), 0);
+  assert.equal(L.isNewerVersion('1.0.6', '1.0.5'), true);
+  assert.equal(L.isNewerVersion('1.0.5', '1.0.6'), false);
+  assert.equal(L.isNewerVersion('', '1.0.0'), false);
+  // نفس المنطق في updater.js فعلياً
+  assert.equal(updater.isNewerVersion('1.1.0', '1.0.999'), true);
+  assert.equal(updater.compareVersions('1.0.5', '1.0.5'), 0);
+});

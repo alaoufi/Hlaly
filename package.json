@@ -4,7 +4,8 @@
   "private": true,
   "description": "حلالي — تطبيق إدارة الحلال (نسخة محلية لأندرويد بقاعدة بيانات IndexedDB)",
   "scripts": {
-    "build:www": "node scripts/build-www.mjs"
+    "build:www": "node scripts/build-www.mjs",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "@capacitor/android": "^6.1.0",
