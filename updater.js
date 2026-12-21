@@ -149,7 +149,8 @@
         if (msg === 'permission-needed') {
           // الرسالة عُرضت بالفعل داخل installApk؛ لا نستبدلها
         } else {
-          status.textContent = 'تعذّر التحديث التلقائي (' + (msg || 'خطأ غير معروف') + ') — اضغط «تحديث الآن» للمحاولة مجدداً، أو استخدم «نسخ رابط التنزيل» أدناه.';
+          status.textContent = 'تعذّر التنزيل داخل التطبيق (' + (msg || 'خطأ غير معروف') + ') — يُفتح رابط التنزيل في المتصفح، ثبّته فوق نسختك وبياناتك محفوظة.';
+          try { var a = document.createElement('a'); a.href = apkUrl; a.target = '_blank'; document.body.appendChild(a); a.click(); a.remove(); } catch (e2) {}
         }
         goBtn.disabled = false; goBtn.style.opacity = '';
       }
