@@ -5255,11 +5255,7 @@ async function init() {
   window.addEventListener('freeze', releaseMedia);   // WebView bfcache
   try { const P = window.Capacitor && window.Capacitor.Plugins; if (P && P.App && P.App.addListener) P.App.addListener('appStateChange', s => { if (s && s.isActive === false) releaseMedia(); }); } catch (e) {}
 
-  // بوابة التفعيل أولاً (ترخيص مربوط بالجهاز) في تطبيق الأندرويد
-  if (window.MRAH_APK && window.MrahiLicense) {
-    const s = window.MrahiLicense.state().state;
-    if (s !== 'active' && s !== 'disabled') { renderLicenseGate(); return; }
-  }
+  // أُلغي كود التفعيل بالكامل — التطبيق يفتح مباشرة
   // التطبيق محلي بالكامل — قاعدة بيانات على الجهاز (IndexedDB)، بلا إنترنت ولا خادم
   startLocalMode();
 }

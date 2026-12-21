@@ -14,7 +14,8 @@
     "@capacitor/local-notifications": "^6.1.0",
     "mrahi-save-folder": "file:plugins/mrahi-save-folder",
     "mrahi-updater": "file:plugins/mrahi-updater",
-    "tweetnacl": "^1.0.3"
+    "tweetnacl": "^1.0.3",
+    "@capacitor/app": "^6.0.0"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",

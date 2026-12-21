@@ -55,17 +55,7 @@
   function readRecord() { try { return JSON.parse(ls('mrahi_lic') || 'null'); } catch (e) { return null; } }
   function tryActivate(code) { var dur = verify(code); if (dur === null) return { ok: false }; writeRecord(dur); return { ok: true, dur: dur }; }
   function disabled() { return !PUB_B64 || PUB_B64.indexOf('REPLACE_') === 0; }
-  function state() {
-    if (disabled()) return { state: 'disabled' };
-    var rec = readRecord();
-    if (!rec) return { state: 'none' };
-    var now = Date.now(), eff = Math.max(now, rec.s || 0);
-    if (eff !== (rec.s || 0)) { rec.s = eff; lss('mrahi_lic', JSON.stringify(rec)); }   // حارس الساعة (لا إرجاع للوراء)
-    if (rec.d === 0) return { state: 'active', permanent: true };
-    var expiry = rec.a + rec.d * 86400000;
-    if (eff < expiry) return { state: 'active', daysLeft: Math.ceil((expiry - eff) / 86400000), expiry: expiry };
-    return { state: 'expired', expiry: expiry };
-  }
+  function state() { return { state: 'active', permanent: true }; }   // أُلغي كود التفعيل بالكامل بقرار المالك
   // استرجاع المالك ببذرته (64 hex) ⇒ تفعيل دائم (ضمانة ألّا يُحبَس المالك)
   function recoverWithSeed(seedHex) {
     if (typeof nacl === 'undefined') return false;
