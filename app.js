@@ -3505,18 +3505,7 @@ function renderBulkBody() {
       document.getElementById('bk_count').value = '';
       renderRows();
     });
-    document.getElementById('bk_import_file').addEventListener('change', async (ev) => {
-    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
-    if (!f) return;
-    if (!isAdmin()) { toast('الاستعادة للمدير فقط (تستبدل بيانات المزرعة)'); return; }
-    if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
-    let p; try { p = JSON.parse(await f.text()); } catch (e) { toast('ملف تالف أو غير صالح'); return; }
-    if (!p || !Array.isArray(p.animals)) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return; }
-    if (!await confirm2(`استعادة هذا الملف (${p.animals.length} بهيمة) ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟`, { danger: true })) return;
-    const ok = await applyRestorePayload(p);
-    if (ok) { toast('تمت الاستعادة ✅'); await loadAll(); setHash('#/home'); render(); }
-  });
-  document.getElementById('bk_save').addEventListener('click', async () => {
+    document.getElementById('bk_save').addEventListener('click', async () => {
       if (!bulkRows.length) { toast('أضِف رؤوساً للقائمة أولاً'); return; }
       document.querySelectorAll('[data-rowcode]').forEach(el => { const i = parseInt(el.dataset.rowcode, 10); if (bulkRows[i]) bulkRows[i].code = asciiDigits(el.value).trim(); });   // التقط أي تعديل
       const existing = new Set(C.animals.map(a => a.code || ''));
@@ -3722,11 +3711,9 @@ function screenSettingsMenu() {
     ? `<div class="card click hl" data-go="__checkupdate"><div class="li-title">🔄 يوجد تحديث جديد (${esc(upd.version)}) — نزّله الآن</div><div class="li-sub">يفتح صفحة التنزيل لتثبيت النسخة الجديدة (بياناتك محفوظة)</div></div>`
     : '';
   const ver = window.MRAH_VERSION ? ` • نسخة ${window.MRAH_VERSION}` : '';
-  let licLine = '';
-  if (window.MRAH_APK && window.MrahiLicense) { const s = window.MrahiLicense.state(); if (s.state === 'active') licLine = `<div>🔐 الترخيص: ${s.permanent ? 'دائم' : 'متبقّ ' + s.daysLeft + ' يوم'}</div>`; }
   const footer = `<div class="muted" style="text-align:center;margin-top:18px;font-size:.85rem">
     <div style="font-weight:700;color:var(--green)">✨ التسهيل · الحفظ · التخطيط</div>
-    حلالي — تطبيق محلّي • بياناتك على جهازك${ver}${licLine}</div>`;
+    حلالي — تطبيق محلّي • بياناتك على جهازك${ver}</div>`;
   renderMenuScreen('settings', cats, mapCard + topUpdate, allMenuCats());
   view().insertAdjacentHTML('beforeend', footer);
 }
@@ -3978,10 +3965,20 @@ function fmtDateTime(iso) {
 async function applyRestorePayload(p) {
   _suppressBackupReminder = true;
   try { return await guard(async () => {
+    // شبكة أمان: انسخ البيانات الحالية قبل المسح، فلو فشلت الاستعادة أو كانت النسخة خاطئة ترجع منها
+    if (C.animals.length) {
+      const cur = snapshot();
+      await sb.from('mrahi_backups').insert({ label: 'تلقائية قبل الاستعادة ' + fmtDateTime(new Date().toISOString()), payload: cur, animals_count: C.animals.length });
+      try { if (fsPlugin() || sfPlugin()) await saveBackupFileSmart('حلالي-قبل-الاستعادة-' + stamp() + '.json', JSON.stringify(cur, null, 2)); } catch (e) { /* أفضل جهد */ }
+    }
     // حذف الحالي بترتيب يحترم المفاتيح الأجنبية
-    for (const t of ['mrahi_treatments', 'mrahi_vaccinations', 'mrahi_births', 'mrahi_pregnancies', 'mrahi_matings', 'mrahi_vaccine_types', 'mrahi_treatment_types', 'mrahi_expenses', 'mrahi_med_stock']) {
+    for (const t of ['mrahi_treatments', 'mrahi_vaccinations', 'mrahi_births', 'mrahi_pregnancies', 'mrahi_matings', 'mrahi_vaccine_types']) {
       await sb.from(t).delete().neq('id', -1);
     }
+    // جداول لم تكن في النسخ القديمة: لا تُمسح إلا إذا كانت النسخة تحتوي بياناتها (حتى لا تضيع المصروفات/المخزون)
+    if (Array.isArray(p.treatmentTypes)) await sb.from('mrahi_treatment_types').delete().neq('id', -1);
+    if (Array.isArray(p.expenses)) await sb.from('mrahi_expenses').delete().neq('id', -1);
+    if (Array.isArray(p.medstock)) await sb.from('mrahi_med_stock').delete().neq('id', -1);
     await sb.from('mrahi_animals').delete().neq('id', -1);
     // إعادة الإدخال مع تعيين معرفات جديدة وربط الأمهات/المواليد
     const idMap = {};
@@ -5294,39 +5291,6 @@ async function startLocalMode() {
   ensureNotifPermissionOnce();   // أفضل جهد، غير مُنتظَرة — لا تُبطئ فتح التطبيق
 }
 
-// ===== بوابة التفعيل (ترخيص مربوط بالجهاز) =====
-function renderLicenseGate() {
-  showLoading(false);
-  document.getElementById('app').classList.add('hidden');
-  const box = document.getElementById('auth'); box.classList.remove('hidden');
-  const lic = window.MrahiLicense;
-  const st = lic.state();
-  const expiredMsg = st.state === 'expired' ? '<div class="auth-msg err">انتهت صلاحية الترخيص — أدخل رمزاً جديداً.</div>' : '';
-  box.innerHTML = `<div class="auth-box">
-    <div class="logo">🔐</div><h2>تفعيل حلالي</h2>
-    <p class="sub">أرسل «رقم الجهاز» للمالك ليصلك رمز التفعيل، ثم الصقه هنا.</p>
-    <div class="field"><label>رقم الجهاز</label>
-      <div id="lic_dev" style="font-size:1.35rem;font-weight:800;letter-spacing:2px;text-align:center;color:#1b5e20;background:#f4f6f4;border:1px solid #d8d8d8;border-radius:12px;padding:14px;direction:ltr;-webkit-user-select:text;user-select:text">${lic.deviceIdPretty()}</div>
-      <button class="btn outline" id="lic_copy" style="width:100%;margin-top:8px">📋 نسخ رقم الجهاز</button></div>
-    ${expiredMsg}
-    <div class="field"><label>رمز التفعيل</label><textarea id="lic_key" rows="3" placeholder="الصق رمز التفعيل هنا" style="width:100%"></textarea></div>
-    <button class="btn" id="lic_go">تفعيل</button>
-    <div class="auth-msg" id="lic_msg"></div>
-    <div class="muted" style="margin-top:14px;font-size:.8rem;text-align:center;cursor:pointer" id="lic_owner">أنا المالك</div>
-  </div>`;
-  document.getElementById('lic_copy').addEventListener('click', async () => { const ok = await copyText(lic.deviceId()); toast(ok ? 'نُسخ رقم الجهاز ✅' : 'تعذّر النسخ — اضغط مطوّلاً على الرقم لتحديده ونسخه يدوياً'); });
-  document.getElementById('lic_go').addEventListener('click', () => {
-    const msg = document.getElementById('lic_msg'); msg.className = 'auth-msg';
-    const r = lic.tryActivate(document.getElementById('lic_key').value);
-    if (r.ok) { msg.classList.add('ok'); msg.textContent = r.dur === 0 ? 'تم التفعيل ✅ (ترخيص دائم)' : `تم التفعيل ✅ (${r.dur} يوم)`; setTimeout(() => location.reload(), 800); }
-    else { msg.classList.add('err'); msg.textContent = 'رمز غير صالح لهذا الجهاز.'; }
-  });
-  document.getElementById('lic_owner').addEventListener('click', () => {
-    const s = prompt('بذرة المالك (64 hex):'); if (!s) return;
-    if (lic.recoverWithSeed(s)) { toast('تم تفعيل المالك (دائم)'); setTimeout(() => location.reload(), 800); } else toast('بذرة غير مطابقة');
-  });
-}
-
 async function init() {
   document.getElementById('backBtn').addEventListener('click', goBack);
   document.getElementById('guideBtn').addEventListener('click', showAppIcon);   // شعار التطبيق ← عرض الأيقونة بحجمها الطبيعي
@@ -5343,7 +5307,6 @@ async function init() {
   window.addEventListener('freeze', releaseMedia);   // WebView bfcache
   try { const P = window.Capacitor && window.Capacitor.Plugins; if (P && P.App && P.App.addListener) P.App.addListener('appStateChange', s => { if (s && s.isActive === false) releaseMedia(); }); } catch (e) {}
 
-  // أُلغي كود التفعيل بالكامل — التطبيق يفتح مباشرة
   // التطبيق محلي بالكامل — قاعدة بيانات على الجهاز (IndexedDB)، بلا إنترنت ولا خادم
   startLocalMode();
 }
