@@ -71,6 +71,7 @@
         });
       }
     } catch (e) { sub = null; }
+    try { await P.Filesystem.mkdir({ path: 'mrahi-updates', directory: 'CACHE', recursive: true }); } catch (e) {}
     try {
       var res = await P.Filesystem.downloadFile({ url: url, path: relPath, directory: 'CACHE', progress: true });
       var raw = (res && res.path) || '';
@@ -148,7 +149,7 @@
         if (msg === 'permission-needed') {
           // الرسالة عُرضت بالفعل داخل installApk؛ لا نستبدلها
         } else {
-          status.textContent = 'تعذّر التحديث التلقائي — استخدم «نسخ رابط التنزيل» أدناه بدلاً منه.';
+          status.textContent = 'تعذّر التحديث التلقائي (' + (msg || 'خطأ غير معروف') + ') — اضغط «تحديث الآن» للمحاولة مجدداً، أو استخدم «نسخ رابط التنزيل» أدناه.';
         }
         goBtn.disabled = false; goBtn.style.opacity = '';
       }
