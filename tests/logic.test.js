@@ -141,3 +141,10 @@ test('فلتر المواليد يستخدم تعريف المولود من ال
   const r = L.filterAnimals([male, adult], { onlyRealNewborn: true, isNewborn: a => a.id === 1 }, counted);
   assert.deepEqual(r.map(a => a.id), [1]);
 });
+
+test('فلتر الإنتاج يستبعد المواليد الصغار حتى لو كانوا محتسَبين', () => {
+  const young = { id: 1, status: 'present', source: 'born', sex: 'male' };
+  const grown = { id: 2, status: 'present', source: 'born', sex: 'female' };
+  const r = L.filterAnimals([young, grown], { productionOnly: true, isNewborn: a => a.id === 1 }, () => true);
+  assert.deepEqual(r.map(a => a.id), [2]);
+});

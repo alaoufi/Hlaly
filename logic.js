@@ -82,7 +82,7 @@
     // طلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة، وإلا طلعت القائمة فارغة
     if (!opts.onlyRealNewborn && opts.showUncounted === false && !counted) return false;
     if (opts.noPenOnly && a.pen_id != null) return false;
-    if (opts.productionOnly && !(a.source === 'born' && counted)) return false;
+    if (opts.productionOnly && !(a.source === 'born' && (opts.isNewborn ? !opts.isNewborn(a) : counted))) return false;
     return true;
   }
   function filterAnimals(arr, opts, inHerdCount) {
