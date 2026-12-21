@@ -136,13 +136,8 @@ const SORT_MODES = [{ k: 'entry', ar: 'تاريخ الإدخال' }, { k: 'code'
 const SORT_DIRS = [{ k: 'desc', ar: 'تنازلي (الأحدث/الأكبر أولاً)' }, { k: 'asc', ar: 'تصاعدي (الأقدم/الأصغر أولاً)' }];
 function animalSortMode() { try { const v = localStorage.getItem('mrahi_sort'); return ['entry', 'code', 'age'].includes(v) ? v : 'entry'; } catch (e) { return 'entry'; } }
 function animalSortDir() { try { const v = localStorage.getItem('mrahi_sort_dir'); return ['asc', 'desc'].includes(v) ? v : 'desc'; } catch (e) { return 'desc'; } }
-function sortAnimals(arr) {
-  const m = animalSortMode(), mul = animalSortDir() === 'asc' ? 1 : -1, a2 = arr.slice();
-  if (m === 'code') a2.sort((x, y) => { const nx = codeNumOf(x), ny = codeNumOf(y); if (nx == null && ny == null) return y.id - x.id; if (nx == null) return 1; if (ny == null) return -1; return mul * (nx - ny); });
-  else if (m === 'age') a2.sort((x, y) => { const ax = x.birth ? ageMonths(x.birth) : null, ay = y.birth ? ageMonths(y.birth) : null; if (ax == null && ay == null) return y.id - x.id; if (ax == null) return 1; if (ay == null) return -1; return mul * (ax - ay); });   // أكبر عمر = أقدم ميلاداً
-  else a2.sort((x, y) => mul * (x.id - y.id));   // رقم أكبر = دخول أحدث
-  return a2;
-}
+// منطق الترتيب النقي في logic.js (مُختبَر آلياً): أرقام عربية في الكود، كاسر تعادل ثابت، عمر بتاريخ الميلاد الفعلي
+function sortAnimals(arr) { return MrahiLogic.sortAnimals(arr, animalSortMode(), animalSortDir()); }
 function inHerdCount(a) {
   if (!a || a.status !== 'present') return false;
   if (a.counted === true) return true;    // أُضيفت يدوياً للعدّ
@@ -848,7 +843,7 @@ const ROUTES = {
   females: { t: 'الإناث', back: false, fn: screenFemales },
   newborns: { t: 'المواليد', back: false, fn: screenNewborns },
   alerts: { t: 'التنبيهات', back: false, fn: screenAlerts },
-  quick: { t: 'الأدوات والعمليات', back: true, fn: screenQuickMenu },
+  quick: { t: 'الخدمات والعمليات', back: true, fn: screenQuickMenu },
   settings: { t: 'الإعدادات والإدارة', back: true, fn: screenSettingsMenu },
   animal: { t: 'سجل البهيمة', back: true, fn: screenAnimalDetail },
   sires: { t: 'فحول المراح', back: false, fn: screenSires },
@@ -1308,13 +1303,18 @@ function bindTypeChips(rerender) { view().querySelectorAll('[data-f]').forEach(c
 function screenAnimals() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
   // استهلاك طلب «مواليد حقيقيون فقط» لمرة واحدة (من بطاقات الرئيسية) — يزول عند أي تفاعل لاحق مع المرشّحات
-  let onlyRealNewborn = false;
-  if (pendingNewbornFilter !== null) {
-    animalFilter = ''; animalSourceSel = ['born']; animalSexSel = pendingNewbornFilter === 'all' ? ALL_SEXES.slice() : [pendingNewbornFilter];
-    saveAnimalFilters(); onlyRealNewborn = true; pendingNewbornFilter = null;
+  // طلبا بطاقتي الرئيسية يصفّران كل فلتر محفوظ متعارض (نوع/مصدر/جنس/إنتاج/بدون حظيرة)
+  // حتى يطابق عدد القائمة رقم البطاقة، ولا تطلع قائمة المواليد فارغة بسبب فلتر قديم
+  let onlyRealNewborn = false, onlyCounted = false;
+  if (pendingNewbornFilter !== null || pendingCountedOnly) {
+    const req = pendingNewbornFilter !== null ? { kind: 'newborn', sex: pendingNewbornFilter } : { kind: 'counted' };
+    const applied = MrahiLogic.applyPendingAnimalRequest(null, req);
+    animalFilter = applied.state.type; animalSourceSel = applied.state.sourceSel; animalSexSel = applied.state.sexSel;
+    noPenOnly = applied.state.noPenOnly; productionOnly = applied.state.productionOnly;
+    onlyRealNewborn = applied.onlyRealNewborn; onlyCounted = applied.onlyCounted;
+    pendingNewbornFilter = null; pendingCountedOnly = false;
+    saveAnimalFilters();
   }
-  // استهلاك طلب «محتسَبة فقط» لمرة واحدة (من بطاقة «في الحظيرة» بالرئيسية) — يضمن تطابق العدد هنا مع رقم البطاقة بالضبط
-  const onlyCounted = pendingCountedOnly; pendingCountedOnly = false;
   const chips = `<div class="chips"><span class="chip ${!animalFilter ? 'active' : ''}" data-f="">الكل</span>${TYPES.map(t => `<span class="chip ${animalFilter === t.k ? 'active' : ''}" data-f="${t.k}">${t.ar}</span>`).join('')}</div>`;
   // مرشّحات متعدّدة الاختيار: عدم تحديد أي رقاقة في صفّ = لا قيد على هذا الصفّ (يطابق الكل) — نفس معنى «الكل» في صفّ النوع أعلاه، لا فلتراً صارماً يُخفي كل شيء
   // مربّع اختيار (☐/☑) ليوضّح أنها متعدّدة الاختيار
@@ -1325,11 +1325,13 @@ function screenAnimals() {
   const srcChips = `<div class="chips"><span class="chip ${!animalSourceSel.length ? 'active' : ''}" data-src="">${cb(!animalSourceSel.length)}الكل</span><span class="chip ${animalSourceSel.includes('born') ? 'active' : ''}" data-src="born">${cb(animalSourceSel.includes('born'))}👶 مواليد</span><span class="chip ${animalSourceSel.includes('purchased') ? 'active' : ''}" data-src="purchased">${cb(animalSourceSel.includes('purchased'))}🛒 شراء</span><span class="chip ${animalSourceSel.includes('gift') ? 'active' : ''}" data-src="gift">${cb(animalSourceSel.includes('gift'))}🎁 اهداء</span><span class="chip ${animalSourceSel.includes('sale') ? 'active' : ''}" data-src="sale">${cb(animalSourceSel.includes('sale'))}💰 للبيع (المعدّ للبيع)</span></div>`;
   const sexChips = `<div class="chips"><span class="chip ${!animalSexSel.length ? 'active' : ''}" data-sex="">${cb(!animalSexSel.length)}الكل</span>${SEX.map(s => `<span class="chip ${animalSexSel.includes(s.k) ? 'active' : ''}" data-sex="${s.k}">${cb(animalSexSel.includes(s.k))}${s.k === 'male' ? '♂ ' : '♀ '}${s.ar}</span>`).join('')}</div>`;
   const penChip = `<div class="chips"><span class="chip ${noPenOnly ? 'active' : ''}" data-nopen="1">${cb(noPenOnly)}🏠 بدون حظيرة فقط</span></div>`;
-  // إخفاء الذكور/الفحول من صفحة الحلال إن أُوقف احتسابهم (يبقون في صفحة الفحول ويظهرون عند تحديد مرشّح «ذكر»)
-  const hideMale = (a) => a.sex === 'male' && !animalSexSel.includes('male') && (a.purpose === 'sire' ? !countIncludeSires() : !countIncludeMales());
-  // إخفاء المولود غير المحتسَب (يتبع أمّه) من القائمة كلياً إن أُوقف خيار «إظهار المواليد غير المحتسَبة»
-  const hideUncounted = (a) => !showUncountedInList() && !inHerdCount(a);
-  const list = sortAnimals(C.animals.filter(a => a.status === 'present' && (!animalFilter || a.type === animalFilter) && (!animalSourceSel.length || animalSourceSel.some(s => s === 'sale' ? (a.designation === 'sale' || a.purpose === 'sale') : (a.source || 'purchased') === s)) && (!animalSexSel.length || animalSexSel.includes(a.sex)) && !hideMale(a) && !hideUncounted(a) && (!onlyRealNewborn || (a.source === 'born' && !inHerdCount(a))) && (!onlyCounted || inHerdCount(a)) && (!noPenOnly || a.pen_id == null) && (!productionOnly || (a.source === 'born' && inHerdCount(a)))));
+  // منطق الفلترة النقي في logic.js (مُختبَر آلياً): «الكل» يعني الكل، وإلغاء «للبيع» يخفي المعدّة للبيع،
+  // وطلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة
+  const list = sortAnimals(MrahiLogic.filterAnimals(C.animals, {
+    type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel,
+    noPenOnly, productionOnly, onlyRealNewborn, onlyCounted,
+    showUncounted: showUncountedInList(),
+  }, inHerdCount));
   const canEdit = can('animals', 'edit');
   // عند خلو الحلال كلياً: حالة ترحيبية بزرّ إضافة واضح. وعند خلو التصنيف فقط: رسالة عادية.
   const empty = C.animals.length === 0
@@ -1872,7 +1874,7 @@ async function refreshEditLogList(tbl, recId) {
   bindEditLogRevertButtons(box, render);
 }
 
-/* ===== سجل التعديلات الكامل (كل الأنواع) — «⋮ الأدوات والعمليات ← 🗂️ أدوات أخرى» ===== */
+/* ===== سجل التعديلات الكامل (كل الأنواع) — «⋮ الخدمات والعمليات ← 🗂️ أدوات أخرى» ===== */
 let editLogTblFilter = '';   // '' = كل الأنواع، أو اسم جدول محدَّد
 async function screenEditLog() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
@@ -3521,7 +3523,7 @@ async function bulkApply() {
   if (ok) { toast(`تم تطبيق العملية على ${ids.length} بهيمة`); bulkSel.clear(); await loadAll(); screenBulk(); }
 }
 
-/* ===== قائمتا الهيدر: ⋮ الأدوات والعمليات · ☰ الإعدادات والإدارة ===== */
+/* ===== قائمتا الهيدر: ⋮ الخدمات والعمليات · ☰ الإعدادات والإدارة ===== */
 const menuSearch = { quick: '', settings: '' };   // نص البحث الحالي لكل قائمة (يُمسح عند مغادرة الشاشة)
 const MENU_BG = { breeding: '#e8f5e9', health: '#e3f2fd', tools: '#fff8e1', herd: '#e8f5e9', security: '#ffebee', data: '#f3e5f5', app: '#eceff1' };
 // وجهات القوائم الخاصة (__checkupdate/__feedback) — مصدر وحيد يستخدمه ⋮/☰ وشاشة خريطة التطبيق معاً
@@ -3531,18 +3533,18 @@ function menuGoHandler(h) {
   setHash(h);
 }
 // عارض عام لقائمة مسطّحة مفتوحة دائماً (بلا طيّ ولا تداخل) مع بحث نصّي فوري — يشترك بينه ⋮ و☰
-function renderMenuScreen(menuKey, cats, extraHtml) {
+function renderMenuScreen(menuKey, cats, extraHtml, searchCats) {
   extraHtml = extraHtml || '';
   view().innerHTML = extraHtml
-    + `<div class="field" style="margin-bottom:10px"><input id="menuSearchInput" placeholder="🔍 ابحث في القائمة..." value="${esc(menuSearch[menuKey] || '')}"></div>`
+    + `<div class="field" style="margin-bottom:10px"><input id="menuSearchInput" placeholder="🔍 ابحث عن أي خدمة في التطبيق..." value="${esc(menuSearch[menuKey] || '')}"></div>`
     + `<div id="menuBody"></div>`;
   const renderBody = () => {
     const body = document.getElementById('menuBody'); if (!body) return;
-    const q = (menuSearch[menuKey] || '').trim().toLowerCase();
+    const q = (menuSearch[menuKey] || '').trim();
     if (q) {
-      // نتيجة بحث مسطّحة عبر كل الأقسام (اسم القسم يظهر كسياق للبند)
-      const matches = [];
-      cats.forEach(c => c.items.forEach(([l, h]) => { if (String(l).toLowerCase().includes(q)) matches.push([l, h, c.title]); }));
+      // بحث واحد يغطي كل خدمات التطبيق (القائمتين + بنود إعدادات الحظيرة الفرعية)
+      // مهما كانت القائمة المفتوحة — فلا يحتاج المستخدم معرفة مكان الخدمة مسبقاً
+      const matches = MrahiLogic.searchMenuItems(searchCats || cats, q);
       body.innerHTML = matches.length
         ? matches.map(([l, h, ct]) => `<div class="card click menu-row" data-go="${h}"><div class="li-title">${l}</div><div class="li-sub muted">${ct}</div><span class="menu-arrow">‹</span></div>`).join('')
         : '<div class="muted" style="padding:12px 4px">لا توجد نتائج مطابقة.</div>';
@@ -3562,59 +3564,92 @@ function renderMenuScreen(menuKey, cats, extraHtml) {
   view().querySelectorAll('[data-go]').forEach(c => { if (!c.closest('#menuBody')) c.addEventListener('click', () => menuGoHandler(c.dataset.go)); });
   renderBody();
 }
-// ⋮ الأدوات والعمليات — كل ما يُستخدم يومياً (الحلال/التكاثر/الصحة/أدوات)
+// ⋮ الخدمات والعمليات — كل ما يُستخدم يومياً (الحلال/التكاثر/الصحة/أدوات)
 // تعريف أقسام ⋮ الأدوات — مصدر وحيد يستخدمه كل من القائمة نفسها وشاشة «خريطة التطبيق» (لتفادي أي تعارض بينهما مستقبلاً)
 function quickMenuCats() {
-  const I = (cond, label, hash) => cond ? [label, hash] : null;
+  const I = (cond, label, hash, kw) => cond ? [label, hash, kw || ''] : null;
+  const anyView = can('animals', 'view') || can('breeding', 'view') || can('vaccines', 'view') || can('treatments', 'view');
   return [
     { key: 'breeding', title: '🐑 الحلال والتكاثر', items: [
-      I(can('animals', 'view'), '🔍 تفقد الحلال وإحصائيات', '#/inspect'),
-      I(can('breeding', 'view'), '🤰 الحمل والمتابعة', '#/pregnancies'),
-      I(can('animals', 'add') || can('animals', 'edit') || can('vaccines', 'edit') || can('treatments', 'edit') || can('breeding', 'edit'), '⚙️ عمليات جماعية (تطعيم/علاج/بيع…)', '#/bulk'),
-      I(can('animals', 'view'), '🗄️ الأرشيف (مباعة/نافقة/مُهداة/مفقودة/مذبوحة)', '#/archive'),
+      I(can('animals', 'view'), '🔍 تفقد الحلال وإحصائيات', '#/inspect', 'احصائيات اعداد فهرس تكرار ارقام انتاج انساب نواقص'),
+      I(can('breeding', 'view'), '🤰 الحمل والمتابعة', '#/pregnancies', 'تلقيح ولادة متوقعة'),
+      I(can('animals', 'add') || can('animals', 'edit') || can('vaccines', 'edit') || can('treatments', 'edit') || can('breeding', 'edit'), '⚙️ عمليات جماعية (تطعيم/علاج/بيع…)', '#/bulk', 'جماعي دفعة بيع تلقيح'),
+      I(can('animals', 'view'), '🗄️ الأرشيف (مباعة/نافقة/مُهداة/مفقودة/مذبوحة)', '#/archive', 'خرج بيع نفوق اهداء فقد ذبح'),
     ].filter(Boolean) },
     { key: 'health', title: '💉 الصحة (تطعيم وعلاج)', items: [
-      I(can('vaccines', 'edit'), '💉 إعطاء تطعيم', '#/vaccinate/0'),
-      I(can('vaccines', 'view'), '💉 أنواع التطعيمات', '#/vaccine-types'),
-      I(can('vaccines', 'view'), '🗓️ برنامج التطعيم الموصى به', '#/vaccine-plan'),
-      I(can('treatments', 'edit'), '💊 إعطاء علاج', '#/treat/0'),
-      I(can('treatments', 'view'), '💊 أنواع العلاج', '#/treatment-types'),
-      I(can('treatments', 'view'), '📦 مخزون الأدوية واللقاحات', '#/medstock'),
+      I(can('vaccines', 'edit'), '💉 إعطاء تطعيم', '#/vaccinate/0', 'لقاح تحصين'),
+      I(can('vaccines', 'view'), '💉 أنواع التطعيمات', '#/vaccine-types', 'لقاحات كتالوج جرعة تحريم'),
+      I(can('vaccines', 'view'), '🗓️ برنامج التطعيم الموصى به', '#/vaccine-plan', 'جدول لقاحات مواعيد'),
+      I(can('treatments', 'edit'), '💊 إعطاء علاج', '#/treat/0', 'دواء'),
+      I(can('treatments', 'view'), '💊 أنواع العلاج', '#/treatment-types', 'ادوية كتالوج'),
+      I(can('treatments', 'view'), '📦 مخزون الأدوية واللقاحات', '#/medstock', 'كمية صلاحية مخزون'),
+    ].filter(Boolean) },
+    { key: 'daily', title: '🔔 المتابعة اليومية', items: [
+      I(anyView, '🔔 التنبيهات', '#/alerts', 'مواعيد ولادة تطعيم تحريم نقل حظيرة'),
+      I(can('animals', 'view'), '📜 سجل التعديلات (كل الأنواع)', '#/editlog', 'تاريخ تغييرات'),
+      I(can('animals', 'view'), '📓 دفتر الملاحظات', '#/notes', 'ملاحظة'),
+    ].filter(Boolean) },
+    { key: 'money', title: '💰 المال', items: [
+      I(can('animals', 'view'), '💰 الميزانية (مصروفات وإيرادات)', '#/finance', 'مصروف دخل علف بيع شراء حساب'),
+    ].filter(Boolean) },
+    { key: 'data', title: '💾 بياناتي وحفظها', items: [
+      I(can('backup', 'view'), '💾 النسخ الاحتياطي (تصدير/استيراد)', '#/backup', 'حفظ استعادة نقل جهاز json'),
+      I(can('animals', 'view'), '🔄 تبادل المعلومات (تصدير/استيراد مع مربّين آخرين)', '#/exchange', 'مشاركة ارسال استقبال'),
     ].filter(Boolean) },
     { key: 'tools', title: '🗂️ أدوات أخرى', items: [
-      I(can('animals', 'view'), '📇 دليل التواصل (زبائن/بيطري…)', '#/contacts'),
-      I(can('animals', 'view'), '🎪 دليل المهرجانات (سباقات/مزايدات/معارض)', '#/festivals'),
-      I(can('animals', 'view'), '📓 دفتر الملاحظات', '#/notes'),
-      I(can('animals', 'view'), '📜 سجل التعديلات (كل الأنواع)', '#/editlog'),
-      I(can('animals', 'view'), '🔄 تبادل المعلومات (تصدير/استيراد مع مربّين آخرين)', '#/exchange'),
+      I(can('animals', 'view'), '📇 دليل التواصل (زبائن/بيطري…)', '#/contacts', 'ارقام جوال زبون بيطري'),
+      I(can('animals', 'view'), '🎪 دليل المهرجانات (سباقات/مزايدات/معارض)', '#/festivals', 'سباق مزاد معرض'),
     ].filter(Boolean) },
   ];
 }
-function screenQuickMenu() { renderMenuScreen('quick', quickMenuCats()); }
+function screenQuickMenu() { renderMenuScreen('quick', quickMenuCats(), '', allMenuCats()); }
 // تعريف أقسام ☰ الإعدادات — مصدر وحيد (نفس فكرة quickMenuCats أعلاه)
 function settingsMenuCats() {
-  const I = (cond, label, hash) => cond ? [label, hash] : null;
+  const I = (cond, label, hash, kw) => cond ? [label, hash, kw || ''] : null;
   return [
     { key: 'herd', title: '⚙️ إعدادات الحظيرة', items: [
-      I(can('animals', 'edit'), '⚙️ أنواع الحلال، الحظائر، الترقيم، التنبيهات…', '#/herdsettings'),
+      I(can('animals', 'edit'), '⚙️ أنواع الحلال، الحظائر، الترقيم، التنبيهات…', '#/herdsettings', 'ضبط اعداد'),
     ].filter(Boolean) },
     { key: 'security', title: '🔐 الأمان', items: [
-      I(true, '🔐 التحكّم والإدارة (قفل التعديل)', '#/control'),
+      I(true, '🔐 التحكّم والإدارة (قفل التعديل)', '#/control', 'قفل حماية حذف'),
     ].filter(Boolean) },
     { key: 'data', title: '🗂️ البيانات والمحتوى', items: [
-      I(can('animals', 'view'), '💰 الميزانية', '#/finance'),
-      I(can('animals', 'view') || can('breeding', 'view') || can('vaccines', 'view') || can('treatments', 'view'), '🔔 التنبيهات', '#/alerts'),
-      I(can('backup', 'view'), '💾 النسخ الاحتياطي', '#/backup'),
-      I(isAdmin(), '🗑️ سلة المحذوفات', '#/trash'),
-      I(isSys(), '💡 النصائح والمعلومات', '#/tips'),
+      I(isAdmin(), '🗑️ سلة المحذوفات', '#/trash', 'استعادة محذوف'),
+      I(isSys(), '💡 النصائح والمعلومات', '#/tips', 'نصيحة'),
     ].filter(Boolean) },
     { key: 'app', title: '📱 التطبيق والمساعدة', items: [
-      I(true, '📘 دليل الاستخدام', '#/guide'),
-      I(window.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate'),
-      I(true, '📧 ملاحظات ومقترحات', '__feedback'),
+      I(true, '🗺️ خريطة التطبيق (كل الخدمات في صفحة واحدة)', '#/sitemap', 'دليل اماكن خدمات'),
+      I(true, '📘 دليل الاستخدام', '#/guide', 'شرح مساعدة كيف'),
+      I(window.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
+      I(true, '📧 ملاحظات ومقترحات', '__feedback', 'تواصل اقتراح مشكلة'),
     ].filter(Boolean) },
   ];
 }
+// بنود إعدادات الحظيرة الفرعية — مصدر وحيد لشاشة الإعدادات وبحث القوائم وخريطة التطبيق
+function herdSettingsCats() {
+  if (!can('animals', 'edit')) return [];
+  return [
+    { key: 'herd', title: '⚙️ إعدادات الحظيرة — عرض القوائم', items: [
+      ['🔃 ترتيب عرض القوائم (الترقيم/العمر/تاريخ الإدخال)', '#/herdsettings', 'فرز تصاعدي تنازلي ترتيب قوائم'],
+    ] },
+    { key: 'herd', title: '⚙️ إعدادات الحظيرة — متابعة الولادات', items: [
+      ['📅 عمر حدّ البلوغ (احتساب المولود)، والذكور/الفحول، ونقل الحظيرة عند البلوغ', '#/countage', 'احتساب مولود يتبع امه فطام عدد الحظيرة'],
+    ] },
+    { key: 'herd', title: '⚙️ إعدادات الحظيرة — التصنيف والحظائر', items: [
+      ['🐑 أنواع الحلال (إبل/بقر/ماعز/نجدي/حري…) — إضافة/تعديل/حذف', '#/types', 'نوع سلالة'],
+      ['🏠 الحظائر (إضافة/تعديل)', '#/pens', 'حظيرة فرعية نقل'],
+      ['🏷️ شكل ولون الرقم', '#/taglists', 'وسم ترقيم لون شكل'],
+      ['🔤 مصطلحات الذكر والأنثى', '#/terms', 'اسماء اعمار جذع ثني رباع'],
+      ['📋 إضافة جماعية (دفعة) — عدّة رؤوس دفعة واحدة', '#/bulk/buy', 'شراء دفعة ادخال سريع'],
+    ] },
+    { key: 'herd', title: '⚙️ إعدادات الحظيرة — التنبيهات', items: [
+      ['🔔 تنبيهات مخصّصة (للبيع/التطعيم…)', '#/reminders', 'تذكير شرط عمر تاريخ'],
+      ['🍼 تذكيرات الرعاية (الفطام، التحقق من الحمل، التجفيف قبل الولادة)', '#/carereminders', 'فطام سونار تجفيف'],
+    ] },
+  ];
+}
+// كل خدمات التطبيق في قائمة بحث واحدة (⋮ الخدمات + ☰ الإعدادات + بنود الحظيرة الفرعية)
+function allMenuCats() { return quickMenuCats().concat(settingsMenuCats(), herdSettingsCats()); }
 // ☰ الإعدادات والإدارة — كل ما يُضبط مرّة ونادراً ما يتغيّر
 function screenSettingsMenu() {
   const cats = settingsMenuCats();
@@ -3631,7 +3666,7 @@ function screenSettingsMenu() {
   const footer = `<div class="muted" style="text-align:center;margin-top:18px;font-size:.85rem">
     <div style="font-weight:700;color:var(--green)">✨ التسهيل · الحفظ · التخطيط</div>
     حلالي — تطبيق محلّي • بياناتك على جهازك${ver}${licLine}</div>`;
-  renderMenuScreen('settings', cats, mapCard + topUpdate);
+  renderMenuScreen('settings', cats, mapCard + topUpdate, allMenuCats());
   view().insertAdjacentHTML('beforeend', footer);
 }
 
@@ -3654,9 +3689,10 @@ function screenSiteMap() {
       ${navStep('👶', 'المواليد', 'الصغار غير المحتسَبين بعد — إحصائيات وفلتر جنس/عمر', '#/newborns')}
       <div class="muted" style="font-size:.8rem;margin-top:8px">📷 كل بهيمة لها تبويب «الوسائط» في سجلّها (صور/فيديو/صوت). شارتا 💉 التطعيم و⛔ التحريم تظهران على كل بطاقة بهيمة.</div>
     </div>
+    <div class="card"><h3>⋮ الخدمات والعمليات</h3>${catBlock(quickMenuCats(), '#e3f2fd')}</div>
     <div class="card"><h3>☰ الإعدادات والإدارة</h3>${catBlock(settingsMenuCats(), '#e8f5e9')}</div>
-    <div class="card"><h3>⋮ الأدوات والعمليات</h3>${catBlock(quickMenuCats(), '#e3f2fd')}</div>
-    <div class="muted" style="text-align:center;margin-top:14px;font-size:.82rem">🔍 كلتا القائمتين ☰/⋮ فيها بحث فوري أعلاهما أيضاً.</div>`;
+    <div class="card"><h3>⚙️ إعدادات الحظيرة — بنودها الفرعية</h3>${catBlock(herdSettingsCats(), '#fff8e1')}</div>
+    <div class="muted" style="text-align:center;margin-top:14px;font-size:.82rem">🔍 البحث أعلى أيٍّ من القائمتين ☰/⋮ يغطي كل هذه الخدمات، بما فيها بنود إعدادات الحظيرة الفرعية.</div>`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => menuGoHandler(c.dataset.go)));
 }
 
@@ -4124,7 +4160,7 @@ let inspType = '';   // نوع الحلال المعروض في الإحصائي
 let entryLogType = '';   // نوع الحلال المعروض في سجل الدخول ('' = كل الأنواع معاً)
 let lineageMode = 'flat';   // عرض الأنساب: قائمة (الأم ← مواليدها) أو شجرة متعدّدة الأجيال
 let afSex = 'male', afSrc = 'born', afCmp = 'gt', afMonths = 3;   // كشف بالعمر (الجنس/المصدر/المقارنة/الأشهر)
-const codeNumOf = (a) => { const m = String(a.code || '').match(/(\d+)/); return m ? parseInt(m[1], 10) : null; };
+const codeNumOf = (a) => MrahiLogic.codeNumOf(a);   // يقبل الأرقام العربية في الكود
 const aMini = (a) => `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}${a.status !== 'present' ? ' • ' + arOf(STATUS, a.status) : ''}</div></div>`;
 function screenInspect() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
@@ -4559,31 +4595,15 @@ function EDIT_UNLOCK_DURATIONS_CHIPS() { return EDIT_LOCK_DURATIONS.map(m => `<s
 /* ===== إعدادات الحظيرة — نقطة دخول واحدة موحّدة، مبوّبة حسب الموضوع ===== */
 function screenHerdSettings() {
   if (!can('animals', 'edit')) { view().innerHTML = noPerm(); return; }
-  // مجموعات منطقية: عرض القوائم، متابعة الولادات، التصنيف والحظائر، التنبيهات
-  const groups = [
-    { h: '🔃 عرض القوائم', items: [] },   // بطاقة الترتيب تُدرَج يدوياً بعدها
-    { h: '👶 متابعة الولادات', items: [
-      ['📅', 'عمر حدّ البلوغ (احتساب المولود)، والذكور/الفحول، ونقل الحظيرة عند البلوغ', '#/countage'],
-    ] },
-    { h: '🐑 التصنيف والحظائر', items: [
-      ['🐑', 'أنواع الحلال (إبل/بقر/ماعز/نجدي/حري…) — إضافة/تعديل/حذف', '#/types'],
-      ['🏠', 'الحظائر (إضافة/تعديل)', '#/pens'],
-      ['🏷️', 'شكل ولون الرقم', '#/taglists'],
-      ['🔤', 'مصطلحات الذكر والأنثى', '#/terms'],
-      ['📋', 'إضافة جماعية (دفعة) — عدّة رؤوس دفعة واحدة', '#/bulk/buy'],
-    ] },
-    { h: '🔔 التنبيهات', items: [
-      ['🔔', 'تنبيهات مخصّصة (للبيع/التطعيم…)', '#/reminders'],
-      ['🍼', 'تذكيرات الرعاية (الفطام، التحقق من الحمل، التجفيف قبل الولادة)', '#/carereminders'],
-    ] },
-  ];
+  // نفس تعريف بنود البحث/الخريطة (herdSettingsCats) — فلا تنحرف الشاشة عن القوائم
+  const cats = herdSettingsCats();
   const sec = (title, bodyHtml) => `<div class="muted" style="font-weight:700;margin:14px 2px 6px;font-size:.9rem">${title}</div>${bodyHtml}`;
-  view().innerHTML = `<div class="muted" style="margin-bottom:8px">كل إعدادات الحظيرة في مكان واحد، مرتّبة حسب الموضوع.</div>`
-    + sec(groups[0].h, `<div class="card"><h3>🔃 ترتيب عرض القوائم</h3>
+  view().innerHTML = `<div class="muted" style="margin-bottom:8px">كل إعدادات الحظيرة في مكان واحد، مرتّبة حسب الموضوع. وتجد أي بند منها أيضاً ببحث القوائم ☰/⋮.</div>`
+    + sec(cats[0].title, `<div class="card"><h3>🔃 ترتيب عرض القوائم</h3>
       ${fSelect('الترتيب حسب', 'hs_sort', SORT_MODES, animalSortMode())}
       ${fSelect('الاتجاه', 'hs_sortdir', SORT_DIRS, animalSortDir())}
       <div class="muted" style="font-size:.8rem">الاتجاه مستقل ويُطبَّق مع أي من الثلاثة (الترقيم/العمر/الإدخال) — على قوائم «الحلال» و«الفحول».</div></div>`)
-    + groups.slice(1).map(g => sec(g.h, g.items.map(([ic, label, hash]) => `<div class="card click" data-h="${hash}"><div class="li-title">${ic} ${label}</div></div>`).join(''))).join('');
+    + cats.slice(1).map(c => sec(c.title, c.items.map(([label, hash]) => `<div class="card click" data-h="${hash}"><div class="li-title">${label}</div></div>`).join(''))).join('');
   { const ss = document.getElementById('hs_sort'); if (ss) ss.addEventListener('change', () => { try { localStorage.setItem('mrahi_sort', ss.value); } catch (e) {} toast('تم تغيير الترتيب'); }); }
   { const sd = document.getElementById('hs_sortdir'); if (sd) sd.addEventListener('change', () => { try { localStorage.setItem('mrahi_sort_dir', sd.value); } catch (e) {} toast('تم تغيير الاتجاه'); }); }
   view().querySelectorAll('[data-h]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.h)));
@@ -5143,7 +5163,7 @@ function buildNav() {
   if (can('animals', 'view')) tabs.push(['#/females', '♀️', 'الإناث']);
   if (can('animals', 'view')) tabs.push(['#/sires', '🐏', 'الفحول']);
   if (can('animals', 'view')) tabs.push(['#/newborns', '👶', 'المواليد']);
-  // الميزانية والتنبيهات انتقلتا إلى ☰ الإعدادات والإدارة ← 🗂️ البيانات والمحتوى
+  // الميزانية والتنبيهات والنسخ الاحتياطي في ⋮ الخدمات (استخدام يومي) — ☰ لما يُضبط نادراً فقط
   const nav = document.getElementById('bottomnav');
   nav.style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
   nav.innerHTML = tabs.map(([r, i, l]) => `<button class="nav-item" data-route="${r}"><span class="nav-ic">${i}</span>${l}</button>`).join('');
@@ -5222,7 +5242,7 @@ function renderLicenseGate() {
 async function init() {
   document.getElementById('backBtn').addEventListener('click', goBack);
   document.getElementById('guideBtn').addEventListener('click', showAppIcon);   // شعار التطبيق ← عرض الأيقونة بحجمها الطبيعي
-  document.getElementById('quickBtn').addEventListener('click', () => setHash('#/quick'));       // ⋮ الأدوات والعمليات
+  document.getElementById('quickBtn').addEventListener('click', () => setHash('#/quick'));       // ⋮ الخدمات والعمليات
   document.getElementById('settingsBtn').addEventListener('click', () => setHash('#/settings'));  // ☰ الإعدادات والإدارة
   window.addEventListener('hashchange', () => { if (me && me.is_active) render(); });
   // إشارة توفّر تحديث (يطلقها updater.js): نقطة حمراء على أيقونة ☰ وإبراز البطاقة

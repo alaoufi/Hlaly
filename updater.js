@@ -15,10 +15,23 @@
   var gateOpen = false;
   var backListenerHandle = null;
 
-  function buildNum(v) { var m = String(v || '').match(/(\d+)\s*$/); return m ? parseInt(m[1], 10) : 0; }
+  // مقارنة إصدار كاملة (1.1.0 أحدث من 1.0.999) — كانت تقارن الرقم الأخير فقط فتضيع ترقيات
+  // الرقم الأوسط/الأول. المنطق في logic.js ومُختبَر آلياً، مع بديل محلي إن لم يُحمَّل.
+  function compareVersions(a, b) {
+    if (typeof MrahiLogic !== 'undefined' && MrahiLogic.compareVersions) return MrahiLogic.compareVersions(a, b);
+    var pa = String(a || '0').split('.'), pb = String(b || '0').split('.');
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var d = (parseInt(pa[i], 10) || 0) - (parseInt(pb[i], 10) || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+  function isNewerVersion(latest, current) { return !!latest && compareVersions(latest, current || '0') > 0; }
+  // للاختبارات الآلية فقط (node) — لا أثر له في التطبيق
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { compareVersions: compareVersions, isNewerVersion: isNewerVersion }; return; }
   function say(msg) { try { if (typeof toast === 'function') toast(msg); } catch (e) {} }
   function currentVersion() { return window.MRAH_VERSION || '0'; }
-  function isNewer(meta) { return !!(meta && meta.version) && buildNum(meta.version) > buildNum(currentVersion()); }
+  function isNewer(meta) { return !!(meta && meta.version) && isNewerVersion(meta.version, currentVersion()); }
   function plugins() { return (window.Capacitor && window.Capacitor.Plugins) || {}; }
 
   // قراءة رقم أحدث نسخة فقط. CapacitorHttp إن توفّر لتفادي CORS، وإلا fetch.
@@ -90,7 +103,7 @@
       root.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#0f2a1a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;overflow:auto;direction:rtl;font-family:inherit';
       document.body.appendChild(root);
     }
-    var apkUrl = meta.url || APK_URL;
+    var apkUrl = (meta.url && /^https:\/\//.test(meta.url)) ? meta.url : APK_URL;   // لا تنزيل إلا عبر https
     root.innerHTML = ''
       + '<div style="font-size:2.6rem;line-height:1;margin-bottom:10px">🔄</div>'
       + '<h2 style="margin:0 0 8px">تحديث مطلوب</h2>'
