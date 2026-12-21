@@ -3455,7 +3455,18 @@ function renderBulkBody() {
       document.getElementById('bk_count').value = '';
       renderRows();
     });
-    document.getElementById('bk_save').addEventListener('click', async () => {
+    document.getElementById('bk_import_file').addEventListener('change', async (ev) => {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    if (!f) return;
+    if (!isAdmin()) { toast('الاستعادة للمدير فقط (تستبدل بيانات المزرعة)'); return; }
+    if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
+    let p; try { p = JSON.parse(await f.text()); } catch (e) { toast('ملف تالف أو غير صالح'); return; }
+    if (!p || !Array.isArray(p.animals)) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return; }
+    if (!await confirm2(`استعادة هذا الملف (${p.animals.length} بهيمة) ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟`, { danger: true })) return;
+    const ok = await applyRestorePayload(p);
+    if (ok) { toast('تمت الاستعادة ✅'); await loadAll(); setHash('#/home'); render(); }
+  });
+  document.getElementById('bk_save').addEventListener('click', async () => {
       if (!bulkRows.length) { toast('أضِف رؤوساً للقائمة أولاً'); return; }
       document.querySelectorAll('[data-rowcode]').forEach(el => { const i = parseInt(el.dataset.rowcode, 10); if (bulkRows[i]) bulkRows[i].code = asciiDigits(el.value).trim(); });   // التقط أي تعديل
       const existing = new Set(C.animals.map(a => a.code || ''));
@@ -3801,6 +3812,10 @@ function screenBackup() {
   const hasFs = !!fsPlugin();
   const hasSf = !!sfPlugin();
   view().innerHTML = `
+    <div class="card"><h3>📥 استعادة من ملف</h3>
+      <div class="muted">اختر ملف نسخة احتياطية (JSON) من أي مكان على جهازك — تنزيلات، واتساب، أو مجلد آخر — وستُستعاد بياناته.</div>
+      <label class="btn" style="cursor:pointer;display:block;text-align:center;margin-top:8px">📂 اختيار ملف النسخة واستعادته<input type="file" id="bk_import_file" accept="application/json,.json" style="display:none"></label>
+    </div>
     <div class="card"><h3>سجل نسخي الاحتياطية</h3>
       <div class="muted">${counts}</div>
       <button class="btn" id="bk_save">➕ حفظ نسخة الآن</button>
@@ -3831,6 +3846,17 @@ function screenBackup() {
       <button class="btn outline" id="bk_csv">📊 مشاركة / تصدير Excel (CSV)</button>
     </div>`;
 
+  document.getElementById('bk_import_file').addEventListener('change', async (ev) => {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+    if (!f) return;
+    if (!isAdmin()) { toast('الاستعادة للمدير فقط (تستبدل بيانات المزرعة)'); return; }
+    if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
+    let p; try { p = JSON.parse(await f.text()); } catch (e) { toast('ملف تالف أو غير صالح'); return; }
+    if (!p || !Array.isArray(p.animals)) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return; }
+    if (!await confirm2(`استعادة هذا الملف (${p.animals.length} بهيمة) ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟`, { danger: true })) return;
+    const ok = await applyRestorePayload(p);
+    if (ok) { toast('تمت الاستعادة ✅'); await loadAll(); setHash('#/home'); render(); }
+  });
   document.getElementById('bk_save').addEventListener('click', async () => {
     const label = prompt('اسم النسخة (اختياري):', 'نسخة ' + fmtDateTime(new Date().toISOString())) ?? '';
     const snap = snapshot();
