@@ -82,6 +82,10 @@
     // طلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة، وإلا طلعت القائمة فارغة
     if (!opts.onlyRealNewborn && opts.showUncounted === false && !counted) return false;
     if (opts.noPenOnly && a.pen_id != null) return false;
+    if (opts.penId !== undefined && opts.penId !== null && opts.penId !== '') {
+      if (opts.penId === 'none') { if (a.pen_id != null) return false; }
+      else if (Number(a.pen_id) !== Number(opts.penId)) return false;
+    }
     if (opts.productionOnly && !(a.source === 'born' && (opts.isNewborn ? !opts.isNewborn(a) : counted))) return false;
     return true;
   }
@@ -93,7 +97,7 @@
      عدد القائمة رقم البطاقة. req: {kind:'newborn', sex:'male'|'female'|'all'} | {kind:'counted'} */
   function applyPendingAnimalRequest(state, req) {
     var s = {
-      type: '', sourceSel: [], sexSel: [], noPenOnly: false, productionOnly: false,
+      type: '', sourceSel: [], sexSel: [], noPenOnly: false, productionOnly: false, penId: '',
     };
     if (req && req.kind === 'sale') {
       s.sourceSel = ['sale'];
@@ -107,6 +111,45 @@
     }
     return { state: s, onlyRealNewborn: false, onlyCounted: true };
   }
+
+
+  // تجميع لا يتداخل: نوع ثم حظيرة، مع الحفاظ على ترتيب القائمة داخل كل مجموعة
+  function groupAnimals(arr, typeOrder, penNameOf) {
+    var order = typeOrder || [];
+    var groups = [], byKey = {};
+    (arr || []).forEach(function (a) {
+      var penKey = a.pen_id == null ? 'none' : String(a.pen_id);
+      var key = String(a.type || '') + '|' + penKey;
+      if (!byKey[key]) {
+        byKey[key] = { type: a.type || '', penId: a.pen_id == null ? null : a.pen_id,
+          penName: penNameOf ? (penNameOf(a) || '') : '', items: [] };
+        groups.push(byKey[key]);
+      }
+      byKey[key].items.push(a);
+    });
+    groups.sort(function (x, y) {
+      var ix = order.indexOf(x.type), iy = order.indexOf(y.type);
+      if (ix < 0) ix = 999; if (iy < 0) iy = 999;
+      if (ix !== iy) return ix - iy;
+      return String(x.penName).localeCompare(String(y.penName), 'ar');
+    });
+    return groups;
+  }
+  // الولادات الجديدة: الأحدث ميلاداً أولاً، بعدّ جنس يطابق القائمة الكاملة
+  function recentBirths(arr, isNewbornFn, limit) {
+    var all = (arr || []).filter(function (a) { return isNewbornFn ? isNewbornFn(a) : a.source === 'born'; })
+      .slice().sort(function (x, y) {
+        var bx = x.birth || '', by = y.birth || '';
+        if (bx !== by) return by.localeCompare(bx);
+        return idOf(y) - idOf(x);
+      });
+    return { total: all.length,
+      male: all.filter(function (a) { return a.sex === 'male'; }).length,
+      female: all.filter(function (a) { return a.sex === 'female'; }).length,
+      items: limit ? all.slice(0, limit) : all, all: all };
+  }
+  // الفحل اختياري في ولادة بلا تلقيح مسبق: فارغ مقبول، والنص يُنظّف فقط
+  function normalizeFatherName(v) { return String(v == null ? '' : v).trim(); }
 
   // تطبيع بحث عربي: همزات/تاء مربوطة/ألف مقصورة/تشكيل/تطويل/أرقام عربية لا تمنع الوصول
   function normalizeSearch(s) {
@@ -162,6 +205,9 @@
     animalMatchesFilters: animalMatchesFilters,
     filterAnimals: filterAnimals,
     applyPendingAnimalRequest: applyPendingAnimalRequest,
+    groupAnimals: groupAnimals,
+    recentBirths: recentBirths,
+    normalizeFatherName: normalizeFatherName,
     normalizeSearch: normalizeSearch,
     searchMenuItems: searchMenuItems,
     compareVersions: compareVersions,

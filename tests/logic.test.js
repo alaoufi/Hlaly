@@ -74,7 +74,7 @@ test('طلب المواليد من الرئيسية يتجاوز إخفاء غي
   const applied = L.applyPendingAnimalRequest(
     { type: 'goat', sourceSel: ['purchased'], sexSel: ['female'], noPenOnly: true, productionOnly: true },
     { kind: 'newborn', sex: 'all' });
-  assert.deepEqual(applied.state, { type: '', sourceSel: ['born', 'sale'], sexSel: [], noPenOnly: false, productionOnly: false });
+  assert.deepEqual(applied.state, { type: '', sourceSel: ['born', 'sale'], sexSel: [], noPenOnly: false, productionOnly: false, penId: '' });
   const arr = [
     A(1, { source: 'born', _counted: false, pen_id: null }),               // مولود غير محتسَب بلا حظيرة
     A(2, { source: 'born', _counted: false, designation: 'sale' }),       // مولود معدّ للبيع
@@ -147,4 +147,19 @@ test('فلتر الإنتاج يستبعد المواليد الصغار حتى 
   const grown = { id: 2, status: 'present', source: 'born', sex: 'female' };
   const r = L.filterAnimals([young, grown], { productionOnly: true, isNewborn: a => a.id === 1 }, () => true);
   assert.deepEqual(r.map(a => a.id), [2]);
+});
+
+test('فلتر حظيرة معينة لا يتداخل مع نوع آخر أو حظيرة أخرى', () => {
+  const arr=[A(1,{type:'camel',pen_id:2}),A(2,{type:'goat',pen_id:2}),A(3,{type:'camel',pen_id:3}),A(4,{type:'camel',pen_id:null})];
+  assert.deepEqual(ids(L.filterAnimals(arr,{type:'camel',penId:2},counted)),[1]);
+  assert.deepEqual(ids(L.filterAnimals(arr,{penId:'none'},counted)),[4]);
+  const g=L.groupAnimals([arr[1],arr[0],arr[2]],['camel','goat'],a=>'حظيرة '+a.pen_id);
+  assert.deepEqual(g.map(x=>[x.type,x.penId,x.items.length]),[['camel',2,1],['camel',3,1],['goat',2,1]]);
+});
+test('الولادات الجديدة أحدث أولاً وعدّ الجنس يطابق المجموع والفحل اختياري', () => {
+  const arr=[A(1,{source:'born',sex:'male',birth:'2026-12-20'}),A(2,{source:'born',sex:'female',birth:'2026-12-24'}),A(3,{source:'purchased',birth:'2026-12-25'})];
+  const r=L.recentBirths(arr,a=>a.source==='born',10);
+  assert.deepEqual([r.total,r.male,r.female,ids(r.items)],[2,1,1,[2,1]]);
+  assert.equal(L.normalizeFatherName('  '),'');
+  assert.equal(L.normalizeFatherName(' فحل ٧ '),'فحل ٧');
 });
