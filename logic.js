@@ -193,6 +193,65 @@
     return out;
   }
 
+
+  /* فحص نسخة قبل الاستعادة وترقيتها: الحقول القديمة تُرقّى لأسمائها الحالية،
+     والناقصة تُضاف فارغة بقيم افتراضية آمنة، فلا تفشل الاستعادة بسبب نقص حقل.
+     المجموعات الغائبة كليًا من نسخة قديمة تبقى غائبة (لا تمسح جداولها الحالية). */
+  var RESTORE_DEFAULTS = {
+    animals: { code:'', name:'', type:'', sex:'', status:'present', source:'purchased',
+      birth:null, pen:'', pen_id:null, mother_id:null, father_id:null, mother_name:'',
+      father_name:'', color:'', notes:'', designation:'', purpose:'', idkind:'',
+      tag_color:'', tag_shape:'', buy_date:null, buy_price:null, sale_date:null,
+      sale_price:null, dead_date:null, gift_date:null, gift_to:'', missing_date:null,
+      slaughter_date:null },
+    matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'' },
+    pregnancies: { animal_id:null, mating_id:null, mating_date:null, gest:null,
+      expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'' },
+    births: { mother_id:null, offspring_id:null, date:null, sex:'', father_name:'',
+      sire_name:'', sire_code:'', notes:'' },
+    vaccineTypes: { name:'', sort:0, notes:'' },
+    vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, notes:'' },
+    treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'' },
+    treatmentTypes: { name:'', sort:0, notes:'' },
+    expenses: { animal_id:null, date:null, amount:0, title:'', notes:'' },
+    medstock: { name:'', qty:0, unit:'', expiry:null, notes:'' },
+  };
+  var RESTORE_ALIASES = { gender:'sex', species:'type', birth_date:'birth', dob:'birth',
+    tag:'code', number:'code', pen_name:'pen', sire:'father_name', dam:'mother_name',
+    father:'father_name', mother:'mother_name', price:'buy_price', alive:'status' };
+  function normalizeRestoreRecord(rec, defaults, report) {
+    var out = {};
+    Object.keys(rec || {}).forEach(function (k) {
+      var nk = RESTORE_ALIASES[k] || k;
+      if (nk !== k) report.upgraded++;
+      if (out[nk] === undefined) out[nk] = rec[k];
+    });
+    Object.keys(defaults).forEach(function (k) {
+      if (out[k] === undefined) { out[k] = defaults[k]; report.addedFields++; }
+    });
+    if (out.sex === 'ذكر' || out.sex === 'm' || out.sex === 'M') out.sex = 'male';
+    if (out.sex === 'أنثى' || out.sex === 'انثى' || out.sex === 'f' || out.sex === 'F') out.sex = 'female';
+    if (out.status === true || out.status === 'موجود') out.status = 'present';
+    if (out.status === false) out.status = 'dead';
+    return out;
+  }
+  function normalizeRestorePayload(p) {
+    var report = { addedFields: 0, upgraded: 0, skipped: 0 };
+    if (!p || !Array.isArray(p.animals)) return { payload: null, report: report };
+    var out = {};
+    Object.keys(p).forEach(function (k) { out[k] = p[k]; });
+    Object.keys(RESTORE_DEFAULTS).forEach(function (key) {
+      if (!Array.isArray(p[key])) { if (key !== 'animals') delete out[key]; return; }
+      out[key] = p[key].filter(function (r) {
+        if (!r || typeof r !== 'object') { report.skipped++; return false; }
+        return true;
+      }).map(function (r) { return normalizeRestoreRecord(r, RESTORE_DEFAULTS[key], report); });
+    });
+    if (!out.settings || typeof out.settings !== 'object') out.settings = {};
+    report.counts = restoreCounts(out);
+    return { payload: out, report: report };
+  }
+
   // تطبيع بحث عربي: همزات/تاء مربوطة/ألف مقصورة/تشكيل/تطويل/أرقام عربية لا تمنع الوصول
   function normalizeSearch(s) {
     return asciiDigits(s).toLowerCase()
@@ -255,6 +314,7 @@
     backupKindLabel: backupKindLabel,
     dedupeBackupFiles: dedupeBackupFiles,
     restoreCounts: restoreCounts,
+    normalizeRestorePayload: normalizeRestorePayload,
     normalizeSearch: normalizeSearch,
     searchMenuItems: searchMenuItems,
     compareVersions: compareVersions,
