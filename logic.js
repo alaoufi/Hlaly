@@ -151,6 +151,48 @@
   // الفحل اختياري في ولادة بلا تلقيح مسبق: فارغ مقبول، والنص يُنظّف فقط
   function normalizeFatherName(v) { return String(v == null ? '' : v).trim(); }
 
+  /* ===== النسخ الاحتياطية الخارجية =====
+     كل الأنواع ملفات خارج تخزين التطبيق الخاص حتى تبقى بعد حذف التطبيق. */
+  var MIRROR_BACKUP_FILE = 'حلالي-موازية.json';
+  function backupKindOf(name) {
+    var n = String(name || '');
+    if (n === MIRROR_BACKUP_FILE) return 'mirror';
+    if (n.indexOf('حلالي-تلقائية-') === 0) return 'periodic';
+    if (n.indexOf('حلالي-قبل-الاستعادة-') === 0) return 'pre-restore';
+    if (n.indexOf('حلالي-مشاركة-') === 0 || n.indexOf('mrahi_backup_') === 0) return 'share';
+    if (n.indexOf('حلالي-تبادل-') === 0) return 'exchange';
+    if (/\.csv$/i.test(n)) return 'export';
+    if (n.indexOf('حلالي-نسخة-') === 0 || n.indexOf('حلالي-نسخة-داخلية-') === 0) return 'manual';
+    return 'other';
+  }
+  function backupKindLabel(kind) {
+    return ({ mirror: 'موازية', periodic: 'دورية تلقائية', manual: 'يدوية',
+      'pre-restore': 'قبل الاستعادة', share: 'مشاركة/سحابية', exchange: 'تبادل معلومات',
+      export: 'تصدير', other: 'نسخة' })[kind] || 'نسخة';
+  }
+  // منع التكرار: اسم واحد = ملف واحد، الأحدث/الأكبر يبقى عند ورود قائمتين
+  function dedupeBackupFiles(files) {
+    var byName = {};
+    (files || []).forEach(function (f) {
+      if (!f || !f.name) return;
+      var old = byName[f.name];
+      if (!old || (f.mtime || 0) > (old.mtime || 0) ||
+          ((f.mtime || 0) === (old.mtime || 0) && (f.size || 0) > (old.size || 0))) byName[f.name] = f;
+    });
+    return Object.keys(byName).map(function (k) { return byName[k]; })
+      .sort(function (a, b) { return (b.mtime || 0) - (a.mtime || 0); });
+  }
+  var RESTORE_COUNT_KEYS = ['animals','births','matings','pregnancies','vaccinations','treatments','expenses','medstock'];
+  function restoreCounts(p) {
+    var out = {}, total = 0;
+    RESTORE_COUNT_KEYS.forEach(function (k) {
+      out[k] = p && Array.isArray(p[k]) ? p[k].length : 0;
+      total += out[k];
+    });
+    out.total = total;
+    return out;
+  }
+
   // تطبيع بحث عربي: همزات/تاء مربوطة/ألف مقصورة/تشكيل/تطويل/أرقام عربية لا تمنع الوصول
   function normalizeSearch(s) {
     return asciiDigits(s).toLowerCase()
@@ -208,6 +250,11 @@
     groupAnimals: groupAnimals,
     recentBirths: recentBirths,
     normalizeFatherName: normalizeFatherName,
+    MIRROR_BACKUP_FILE: MIRROR_BACKUP_FILE,
+    backupKindOf: backupKindOf,
+    backupKindLabel: backupKindLabel,
+    dedupeBackupFiles: dedupeBackupFiles,
+    restoreCounts: restoreCounts,
     normalizeSearch: normalizeSearch,
     searchMenuItems: searchMenuItems,
     compareVersions: compareVersions,

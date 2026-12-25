@@ -22,9 +22,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * إضافة كابسيتور محلية: يختار المستخدم مجلداً دائماً على الجهاز (عبر منتقي أندرويد الرسمي — Storage Access
- * Framework)، وتُحفظ فيه ملفات النسخ الاحتياطية مباشرةً. الإذن يبقى محفوظاً عبر إعادة التشغيل (persistable
- * URI permission) حتى يغيّره المستخدم أو يمسح بيانات التطبيق.
+ * إضافة كابسيتور محلية: يختار المستخدم مجلداً خارج تخزين التطبيق الخاص مرة واحدة (عبر منتقي أندرويد
+ * الرسمي — Storage Access Framework)، وتُحفظ فيه كل النسخ الاحتياطية بجميع أنواعها مباشرةً، فتبقى
+ * الملفات بعد حذف التطبيق. الإذن يبقى عبر إعادة التشغيل (persistable URI permission)؛ وبعد إعادة
+ * التثبيت يختار المستخدم المجلد نفسه مرة واحدة فتظهر ملفاته للاستعادة.
  */
 @CapacitorPlugin(name = "SaveFolder")
 public class SaveFolderPlugin extends Plugin {
@@ -164,30 +165,44 @@ public class SaveFolderPlugin extends Plugin {
             return;
         }
         try {
-            DocumentFile existing = tree.findFile(filename);
-            if (existing != null) existing.delete();
-            DocumentFile newFile = tree.createFile("application/json", filename);
-            if (newFile == null) {
+            // كتابة فوق الملف نفسه إن وُجد (الموازية ثابتة الاسم): لا حذف ولا تكرار ولا نافذة بلا ملف
+            DocumentFile file = tree.findFile(filename);
+            if (file == null) {
+                String mime = filename.toLowerCase().endsWith(".csv") ? "text/csv" : "application/json";
+                file = tree.createFile(mime, filename);
+            }
+            if (file == null) {
                 call.reject("create failed");
                 return;
             }
-            OutputStream os = getContext().getContentResolver().openOutputStream(newFile.getUri());
+            byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
+            OutputStream os;
+            try {
+                os = getContext().getContentResolver().openOutputStream(file.getUri(), "wt");
+            } catch (Exception wtFail) {
+                os = getContext().getContentResolver().openOutputStream(file.getUri());
+            }
             if (os == null) {
                 call.reject("open stream failed");
                 return;
             }
             try {
-                os.write(data.getBytes(StandardCharsets.UTF_8));
+                os.write(bytes);
+                os.flush();
             } finally {
                 os.close();
             }
-            call.resolve();
+            JSObject ret = new JSObject();
+            ret.put("name", file.getName() != null ? file.getName() : filename);
+            ret.put("size", file.length());
+            ret.put("bytes", bytes.length);
+            call.resolve(ret);
         } catch (Exception e) {
             call.reject(e.getMessage() != null ? e.getMessage() : "write failed");
         }
     }
 
-    // سرد ملفات JSON داخل المجلد المختار (اسم/تاريخ آخر تعديل/حجم)
+    // سرد ملفات النسخ (JSON/CSV) داخل المجلد الخارجي المختار (اسم/تاريخ آخر تعديل/حجم)
     @PluginMethod
     public void listFiles(PluginCall call) {
         JSArray arr = new JSArray();
@@ -196,7 +211,7 @@ public class SaveFolderPlugin extends Plugin {
             try {
                 for (DocumentFile f : tree.listFiles()) {
                     String name = f.getName();
-                    if (f.isFile() && name != null && name.toLowerCase().endsWith(".json")) {
+                    if (f.isFile() && name != null && (name.toLowerCase().endsWith(".json") || name.toLowerCase().endsWith(".csv"))) {
                         JSObject o = new JSObject();
                         o.put("name", name);
                         o.put("mtime", f.lastModified());

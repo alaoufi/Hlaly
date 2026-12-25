@@ -708,11 +708,14 @@ async function autoUpgradeLibrary() {
   try { const rt = await sb.from(TABLES.treatmentTypes).select('*'); if (!rt.error) C.treatmentTypes = rt.data || []; } catch (e) { /* تجاهل */ }
 }
 // تذكير بعد أي تعديل: هل أخذت نسخة احتياطية؟ شريط صغير بزر أخذ نسخة فورية أو تأجيل
-let _backupReminderTimer = null, _suppressBackupReminder = false;
+let _backupReminderTimer = null, _suppressBackupReminder = false, _mirrorTimer = null;
 function markDataChanged() {
   if (_suppressBackupReminder) return;
   clearTimeout(_backupReminderTimer);
   _backupReminderTimer = setTimeout(showBackupReminder, 2500);
+  // النسخة الموازية: ملف واحد ثابت الاسم خارج التطبيق يُكتب فوق نفسه بعد كل حفظ (مجمّعة بمهلة قصيرة)
+  clearTimeout(_mirrorTimer);
+  _mirrorTimer = setTimeout(() => { writeMirrorBackup().catch(() => {}); }, 4000);
 }
 function showBackupReminder() {
   if (document.getElementById('backupReminder')) return;
@@ -726,12 +729,10 @@ function showBackupReminder() {
   document.getElementById('br_later').addEventListener('click', () => bar.remove());
   document.getElementById('br_now').addEventListener('click', async () => {
     bar.remove();
-    const snap = snapshot();
     _suppressBackupReminder = true;
     try {
-      await sb.from('mrahi_backups').insert({ label: 'نسخة ' + fmtDateTime(new Date().toISOString()), payload: snap, animals_count: C.animals.length });
-      if (fsPlugin() || sfPlugin()) await saveBackupFileSmart('حلالي-نسخة-' + stamp() + '.json', JSON.stringify(snap, null, 2));
-      toast('تم أخذ نسخة احتياطية ✅');
+      const r = await saveManualBackupExternal('نسخة ' + fmtDateTime(new Date().toISOString()), true);
+      toast(r.ok ? 'تم أخذ نسخة احتياطية خارج التطبيق ✅ في: ' + r.folderName : 'لم تُحفظ النسخة: اختر مجلدًا خارج التطبيق أولًا حتى تبقى بعد حذفه');
     } catch (e) { toast('تعذّر أخذ النسخة: ' + e.message); }
     _suppressBackupReminder = false;
   });
@@ -740,12 +741,16 @@ function showBackupReminder() {
 // ويحذف الأقدم، فترجع الدورة من الأول. النسخ اليدوية لا تُمس.
 async function autoRotateBackup() {
   try {
-    if (!fsPlugin() && !sfPlugin()) return;
+    if (!sfPlugin()) return;
     if (!C.animals.length) return;
+    const folder = await sfGetFolder();
+    if (!folder) { showExternalFolderBanner(); return; }   // لا نسخة دورية داخل التطبيق أبدًا
+    await migratePrivateBackupsToExternal();
+    await writeMirrorBackup();
     const today = new Date().toISOString().slice(0, 10);
     let last = ''; try { last = localStorage.getItem('mrahi_auto_backup_day') || ''; } catch (e) {}
     if (last === today) return;
-    const ok = await saveBackupFileSmart('حلالي-تلقائية-' + stamp() + '.json', JSON.stringify(snapshot(), null, 2));
+    const ok = await saveBackupFileSmart('حلالي-تلقائية-' + stamp() + '.json', JSON.stringify(snapshot('periodic'), null, 2));
     if (!ok) return;
     try { localStorage.setItem('mrahi_auto_backup_day', today); } catch (e) {}
     const files = (await listBackupFilesSmart()).filter(f => f.name.startsWith('حلالي-تلقائية-'));
@@ -3809,26 +3814,20 @@ function screenGuide(arg) {
 
 /* ===== النسخ الاحتياطي (تصدير) ===== */
 const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_show_uncounted'];
-function snapshot() {
+function snapshot(kind) {
   const settings = {};
   BACKUP_SETTING_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v != null) settings[k] = v; } catch (e) {} });
   return {
+    app: 'حلالي', backupKind: kind || 'manual',
     exportedAt: new Date().toISOString(),
     animals: C.animals, matings: C.matings, pregnancies: C.pregnancies, births: C.births,
     vaccineTypes: C.vaccineTypes, vaccinations: C.vaccinations, treatments: C.treatments,
     treatmentTypes: C.treatmentTypes, expenses: C.expenses, medstock: C.medstock, settings,
   };
 }
-// حزمة التطبيق الحقيقية (Capacitor appId) — لعرض المسار الفعلي لملفات النسخ الاحتياطية على الجهاز فقط
-const ANDROID_APP_ID = 'me.alaoufi.mrahi';
-// نسخ احتياطية كملفات JSON فعلية على الجهاز (مجلد Documents الخاص بالتطبيق) — متاحة فقط داخل تطبيق أندرويد (Capacitor)، لا في متصفح عادي
+// المجلد الخاص القديم داخل التطبيق: للقراءة والترحيل فقط، لا يُكتب فيه أي نسخة جديدة
 const BACKUP_DIR = 'mrahi-backups';
 function fsPlugin() { try { return (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null; } catch (e) { return null; } }
-async function saveBackupFile(filename, jsonText) {
-  const fs = fsPlugin(); if (!fs) return false;
-  try { await fs.writeFile({ path: BACKUP_DIR + '/' + filename, directory: 'DOCUMENTS', data: jsonText, encoding: 'utf8', recursive: true }); return true; }
-  catch (e) { return false; }
-}
 async function listBackupFiles() {
   const fs = fsPlugin(); if (!fs) return [];
   try {
@@ -3851,42 +3850,154 @@ async function readBackupFile(name) {
   try { const r = await fs.readFile({ path: BACKUP_DIR + '/' + name, directory: 'DOCUMENTS', encoding: 'utf8' }); return typeof r.data === 'string' ? r.data : null; }
   catch (e) { return null; }
 }
-async function deleteBackupFile(name) {
-  const fs = fsPlugin(); if (!fs) return false;
-  try { await fs.deleteFile({ path: BACKUP_DIR + '/' + name, directory: 'DOCUMENTS' }); return true; }
-  catch (e) { return false; }
-}
-// اختيار مجلد دائم (SAF) لحفظ النسخ فيه — إضافة كابسيتور محلية (mrahi-save-folder)؛ يبقى الاختيار محفوظاً حتى يُغيَّر يدوياً
+// مجلد خارجي دائم (SAF) يُختار مرة واحدة — إضافة mrahi-save-folder؛ ملفاته تبقى بعد حذف التطبيق
 function sfPlugin() { try { return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SaveFolder) || null; } catch (e) { return null; } }
 async function sfGetFolder() { const p = sfPlugin(); if (!p) return null; try { const r = await p.getFolder(); return (r && r.uri) ? r : null; } catch (e) { return null; } }
-// يفتح المجلد المخصّص المختار في تطبيق ملفات — يعمل فقط إن اختار المستخدم مجلداً مخصّصاً؛ لا يوجد مسار مماثل للمجلد الافتراضي داخل التطبيق
+// يفتح المجلد الخارجي المختار في تطبيق ملفات
 async function sfOpenFolder() { const p = sfPlugin(); if (!p) return false; try { await p.openFolder(); return true; } catch (e) { return false; } }
-// طبقة موحَّدة فوق مصدرَي الحفظ: المجلد المخصّص إن اختاره المستخدم، وإلا مجلد Documents الافتراضي داخل التطبيق
-async function saveBackupFileSmart(filename, jsonText) {
-  const sf = await sfGetFolder();
-  if (sf) { try { await sfPlugin().writeFile({ filename, data: jsonText }); return true; } catch (e) { return false; } }
-  return await saveBackupFile(filename, jsonText);
+// ===== قاعدة ثابتة: كل النسخ بجميع أنواعها خارج تخزين التطبيق الخاص =====
+// موازية ودورية ويدوية وقبل الاستعادة ومشاركة/سحابية وتبادل وتصدير: كلها في مجلد خارجي
+// يختاره المستخدم مرة واحدة (SAF) فتبقى بعد حذف التطبيق. لا حفظ صامت داخل التطبيق أبدًا.
+const MIRROR_BACKUP_FILE = (window.MrahiLogic && window.MrahiLogic.MIRROR_BACKUP_FILE) || 'حلالي-موازية.json';
+async function sfEnsureFolder(interactive) {
+  const cur = await sfGetFolder();
+  if (cur) return cur;
+  if (!interactive || !sfPlugin()) return null;
+  try {
+    const r = await sfPlugin().pickFolder();
+    if (!r || !r.uri) return null;
+    const folder = await sfGetFolder();
+    if (folder) await migratePrivateBackupsToExternal();
+    return folder;
+  } catch (e) { return null; }
+}
+async function saveBackupExternal(filename, text, interactive) {
+  const folder = await sfEnsureFolder(!!interactive);
+  if (!folder) return { ok: false, reason: 'no-external-folder', folderName: '' };
+  try {
+    const r = await sfPlugin().writeFile({ filename, data: text });
+    // تحقق فعلي: الملف موجود في المجلد الخارجي بحجم غير صفري، لا اكتفاء بنجاح الكتابة
+    const files = await listBackupFilesSmart();
+    const f = files.find(x => x.name === filename);
+    const ok = !!f && (f.size == null || f.size > 0);
+    return { ok, reason: ok ? '' : 'verify-failed', folderName: folder.name || 'مجلد خارجي', size: f ? f.size : (r && r.size) };
+  } catch (e) { return { ok: false, reason: (e && e.message) || 'write-failed', folderName: folder.name || '' }; }
+}
+async function saveBackupFileSmart(filename, jsonText, interactive) {
+  return (await saveBackupExternal(filename, jsonText, interactive)).ok;
 }
 async function listBackupFilesSmart() {
   const sf = await sfGetFolder();
-  if (sf) {
-    try {
-      const r = await sfPlugin().listFiles();
-      const arr = (r && r.files) || [];
-      return arr.map(f => ({ name: f.name, mtime: f.mtime })).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
-    } catch (e) { return []; }
-  }
-  return await listBackupFiles();
+  if (!sf) return [];
+  try {
+    const r = await sfPlugin().listFiles();
+    const arr = ((r && r.files) || []).map(f => ({ name: f.name, mtime: f.mtime, size: f.size }));
+    return window.MrahiLogic ? window.MrahiLogic.dedupeBackupFiles(arr) : arr;
+  } catch (e) { return []; }
 }
 async function readBackupFileSmart(name) {
   const sf = await sfGetFolder();
-  if (sf) { try { const r = await sfPlugin().readFile({ filename: name }); return (r && typeof r.data === 'string') ? r.data : null; } catch (e) { return null; } }
-  return await readBackupFile(name);
+  if (!sf) return null;
+  try { const r = await sfPlugin().readFile({ filename: name }); return (r && typeof r.data === 'string') ? r.data : null; } catch (e) { return null; }
 }
 async function deleteBackupFileSmart(name) {
   const sf = await sfGetFolder();
-  if (sf) { try { await sfPlugin().deleteFile({ filename: name }); return true; } catch (e) { return false; } }
-  return await deleteBackupFile(name);
+  if (!sf) return false;
+  try { await sfPlugin().deleteFile({ filename: name }); return true; } catch (e) { return false; }
+}
+// نسخة يدوية: خارجية أولًا، ثم سجل داخلي يشير لملفها (السجل وحده ليس نسخة)
+async function saveManualBackupExternal(label, interactive) {
+  const filename = 'حلالي-نسخة-' + stamp() + '.json';
+  const snap = snapshot('manual');
+  snap.backupFile = filename;
+  const r = await saveBackupExternal(filename, JSON.stringify(snap, null, 2), interactive);
+  if (!r.ok) return r;
+  try { await sb.from('mrahi_backups').insert({ label: label || ('نسخة ' + fmtDateTime(new Date().toISOString())), payload: snap, animals_count: C.animals.length }); } catch (e) { /* الملف الخارجي هو النسخة */ }
+  return Object.assign({ filename, counts: window.MrahiLogic ? window.MrahiLogic.restoreCounts(snap) : null }, r);
+}
+// الموازية: ملف واحد ثابت يُكتب فوق نفسه، لا تراكم ولا تكرار
+let _mirrorBusy = false;
+async function writeMirrorBackup() {
+  if (_mirrorBusy || !sfPlugin() || !C.animals.length) return false;
+  if (!(await sfGetFolder())) return false;
+  _mirrorBusy = true;
+  try {
+    const snap = snapshot('mirror'); snap.backupFile = MIRROR_BACKUP_FILE;
+    return await saveBackupFileSmart(MIRROR_BACKUP_FILE, JSON.stringify(snap, null, 2), false);
+  } finally { _mirrorBusy = false; }
+}
+// ترحيل ما حُفظ سابقًا داخل التطبيق (ملفات خاصة + نسخ داخلية) إلى المجلد الخارجي،
+// بلا تكرار (الاسم نفسه يُتخطى)، ولا يُحذف الخاص إلا بعد تحقق الخارجي بقراءته ومقارنة طوله.
+let _migratingBackups = false;
+async function migratePrivateBackupsToExternal() {
+  if (_migratingBackups || !(await sfGetFolder())) return { moved: 0, skipped: 0 };
+  _migratingBackups = true;
+  let moved = 0, skipped = 0;
+  try {
+    const external = new Set((await listBackupFilesSmart()).map(f => f.name));
+    for (const dir of [BACKUP_DIR, 'mrahi-exchange']) {
+      let priv = [];
+      try { priv = dir === BACKUP_DIR ? await listBackupFiles() : await listPrivateDirFiles(dir); } catch (e) {}
+      for (const f of priv) {
+        if (external.has(f.name)) { skipped++; continue; }
+        const txt = dir === BACKUP_DIR ? await readBackupFile(f.name) : await readPrivateDirFile(dir, f.name);
+        if (!txt) { skipped++; continue; }
+        const r = await saveBackupExternal(f.name, txt, false);
+        if (!r.ok) { skipped++; continue; }
+        const back = await readBackupFileSmart(f.name);
+        if (back && back.length === txt.length) { await deletePrivateDirFile(dir, f.name); moved++; external.add(f.name); }
+        else skipped++;
+      }
+    }
+    // النسخ الداخلية القديمة (داخل قاعدة التطبيق): لكل واحدة ملف خارجي ثابت الاسم برقمها
+    for (const b of (C.backups || [])) {
+      if (!b || !b.payload) continue;
+      const name = (b.payload && b.payload.backupFile) || ('حلالي-نسخة-داخلية-' + b.id + '.json');
+      if (external.has(name)) { skipped++; continue; }
+      const payload = Object.assign({}, b.payload, { backupFile: name, backupKind: (b.payload && b.payload.backupKind) || 'manual' });
+      const r = await saveBackupExternal(name, JSON.stringify(payload, null, 2), false);
+      if (r.ok) { moved++; external.add(name); } else skipped++;
+    }
+  } catch (e) { /* أفضل جهد، يُعاد في الفتح التالي */ }
+  _migratingBackups = false;
+  return { moved, skipped };
+}
+async function listPrivateDirFiles(dir) {
+  const fs = fsPlugin(); if (!fs) return [];
+  try {
+    const res = await fs.readdir({ path: dir, directory: 'DOCUMENTS' });
+    return ((res && res.files) || []).map(e => ({ name: typeof e === 'string' ? e : e.name, mtime: (typeof e === 'object' && e.mtime) || null }))
+      .filter(f => f.name && /\.(json|csv)$/i.test(f.name));
+  } catch (e) { return []; }
+}
+async function readPrivateDirFile(dir, name) {
+  const fs = fsPlugin(); if (!fs) return null;
+  try { const r = await fs.readFile({ path: dir + '/' + name, directory: 'DOCUMENTS', encoding: 'utf8' }); return typeof r.data === 'string' ? r.data : null; } catch (e) { return null; }
+}
+async function deletePrivateDirFile(dir, name) {
+  const fs = fsPlugin(); if (!fs) return false;
+  try { await fs.deleteFile({ path: dir + '/' + name, directory: 'DOCUMENTS' }); return true; } catch (e) { return false; }
+}
+// شريط اختيار المجلد الخارجي مرة واحدة — يظهر حتى يُختار، ولا يُخفي أن النسخ غير آمنة بدونه
+function showExternalFolderBanner() {
+  if (!sfPlugin() || document.getElementById('extFolderBanner')) return;
+  const bar = document.createElement('div');
+  bar.id = 'extFolderBanner';
+  bar.style.cssText = 'position:fixed;bottom:76px;right:12px;left:12px;z-index:999;background:#fff8e1;border:1px solid #e0a800;border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.18);display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+  bar.innerHTML = '<span style="flex:1;min-width:180px">⚠️ اختر مجلد نسخ خارج التطبيق مرة واحدة، حتى تبقى كل نسخك بعد حذف التطبيق.</span>'
+    + '<button class="btn sm" id="ext_pick">اختيار المجلد</button>'
+    + '<button class="btn sm outline" id="ext_later">لاحقًا</button>';
+  document.body.appendChild(bar);
+  document.getElementById('ext_later').addEventListener('click', () => bar.remove());
+  document.getElementById('ext_pick').addEventListener('click', async () => {
+    const folder = await sfEnsureFolder(true);
+    if (folder) {
+      bar.remove();
+      await writeMirrorBackup();
+      toast('تم اختيار مجلد النسخ الخارجي: ' + (folder.name || '') + ' ✅ تبقى نسخك بعد حذف التطبيق');
+      autoRotateBackup();
+    } else toast('لم يُختر مجلد — النسخ لن تُحفظ داخل التطبيق');
+  });
 }
 function screenBackup() {
   if (!can('backup', 'view')) { view().innerHTML = noPerm(); return; }
@@ -3896,21 +4007,20 @@ function screenBackup() {
   const hasSf = !!sfPlugin();
   view().innerHTML = `
     <div class="card"><h3>📥 استعادة من ملف</h3>
-      <div class="muted">اختر ملف نسخة احتياطية (JSON) من أي مكان على جهازك — تنزيلات، واتساب، أو مجلد آخر — وستُستعاد بياناته.</div>
+      <div class="muted">اختر ملف نسخة احتياطية (JSON) من أي مكان على جهازك — مجلد نسخك الخارجي، تنزيلات، واتساب — وستُستعاد بياناته. بعد إعادة تثبيت التطبيق اختر مجلد النسخ الخارجي نفسه مرة واحدة فتظهر كل ملفاته أسفل.</div>
       <label class="btn" style="cursor:pointer;display:block;text-align:center;margin-top:8px">📂 اختيار ملف النسخة واستعادته<input type="file" id="bk_import_file" accept="application/json,.json" style="display:none"></label>
     </div>
     <div class="card"><h3>سجل نسخي الاحتياطية</h3>
       <div class="muted">${counts}</div>
       <button class="btn" id="bk_save">➕ حفظ نسخة الآن</button>
-      <div class="muted" style="font-size:.82rem;margin-top:6px">📍 ${hasFs ? 'تُحفظ نسخة داخل قاعدة بيانات التطبيق، ونسخة أخرى كملف حقيقي على الجهاز (انظر أسفل) — كلاهما محلي فقط، لا يُرفع لأي خادم.' : 'تُحفظ داخل قاعدة بيانات التطبيق على هذا الجهاز فقط — لا تُرفع لأي خادم ولا يراها أحد غيرك.'} إن مسحت التطبيق أو غيّرت الجهاز تُفقد هذه النسخ، لذا استخدم «مشاركة» بالأسفل لإرسالها (واتساب أو أي تطبيق آخر) أو حفظها خارج الجهاز.</div>
+      <div class="muted" style="font-size:.82rem;margin-top:6px">📍 كل النسخ بجميع أنواعها — موازية ودورية ويدوية وقبل الاستعادة ومشاركة/سحابية — تُحفظ ملفاتٍ في مجلد خارج التطبيق تختاره مرة واحدة، فلا تتأثر بحذف التطبيق. لا تُحفظ أي نسخة داخل التطبيق وحده.</div>
     </div>
-    ${hasFs ? `<div class="card"><h3>📁 الملفات المحفوظة على الجهاز</h3>
+    ${hasFs ? `<div class="card"><h3>📁 ملفات النسخ الخارجية (تبقى بعد حذف التطبيق)</h3>
       ${hasSf ? `<div id="sfPathInfo" class="muted" style="font-size:.82rem;margin-bottom:6px">جارٍ التحميل…</div>
       <div class="btn-row" style="margin-bottom:10px">
-        <button class="btn sm outline" id="sf_pick">📂 تغيير مكان الحفظ...</button>
+        <button class="btn sm outline" id="sf_pick">📂 اختيار/تغيير المجلد الخارجي...</button>
         <button class="btn sm outline" id="sf_open" style="display:none">📂 فتح المجلد</button>
-        <button class="btn sm outline" id="sf_clear" style="display:none">↩️ استخدام المسار الافتراضي</button>
-      </div>` : `<div class="muted" style="font-size:.82rem;margin-bottom:6px">ملف JSON مستقل لكل نسخة، بتاريخه، داخل مجلد التطبيق على الجهاز. المسار الفعلي: <code>Android/data/${ANDROID_APP_ID}/files/Documents/${BACKUP_DIR}</code> — يمكن الوصول له أيضاً بتوصيل الجهاز بالحاسوب (USB).</div>`}
+      </div>` : `<div class="muted" style="font-size:.82rem;margin-bottom:6px">المجلد الخارجي غير متاح في هذه النسخة.</div>`}
       <div id="fsBackupList" class="muted">جارٍ التحميل…</div>
     </div>` : ''}
     <div class="card"><h3>نسخي المحفوظة (${mine.length})</h3>
@@ -3924,7 +4034,7 @@ function screenBackup() {
           </div></div>`).join('') : '<div class="muted">لا توجد نسخ بعد.</div>'}
     </div>
     <div class="card"><h3>تصدير خارجي</h3>
-      <div class="muted">مشاركة نسخة عبر واتساب أو أي تطبيق آخر، أو تنزيلها على جهازك.</div>
+      <div class="muted">تُحفظ أولًا في مجلدك الخارجي، ثم تُشارك عبر واتساب أو سحابة أو أي تطبيق آخر.</div>
       <button class="btn outline" id="bk_json">📤 مشاركة / تنزيل JSON</button>
       <button class="btn outline" id="bk_csv">📊 مشاركة / تصدير Excel (CSV)</button>
     </div>`;
@@ -3938,41 +4048,43 @@ function screenBackup() {
     if (!p || !Array.isArray(p.animals)) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return; }
     if (!await confirm2(`استعادة هذا الملف (${p.animals.length} بهيمة) ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟`, { danger: true })) return;
     const ok = await applyRestorePayload(p);
-    if (ok) { toast('تمت الاستعادة ✅'); await loadAll(); setHash('#/home'); render(); }
+    if (ok) { toast(restoreSuccessText()); setHash('#/home'); render(); }
   });
   document.getElementById('bk_save').addEventListener('click', async () => {
     const label = prompt('اسم النسخة (اختياري):', 'نسخة ' + fmtDateTime(new Date().toISOString())) ?? '';
-    const snap = snapshot();
-    const ok = await guard(async () => {
-      await sb.from('mrahi_backups').insert({ label: label.trim(), payload: snap, animals_count: C.animals.length });
-    });
-    if (ok) {
-      if (hasFs) await saveBackupFileSmart('حلالي-نسخة-' + stamp() + '.json', JSON.stringify(snap, null, 2));
-      toast('تم حفظ النسخة على هذا الجهاز'); await loadAll(); screenBackup();
-    }
+    toast('انتظر لحظات… جارٍ حفظ النسخة خارج التطبيق');
+    const r = await saveManualBackupExternal(label.trim(), true);
+    if (r.ok) { toast('تم حفظ النسخة خارج التطبيق ✅ ' + r.filename + ' في: ' + r.folderName + ' • ' + C.animals.length + ' بهيمة'); await loadAll(); screenBackup(); }
+    else toast('لم تُحفظ النسخة: اختر مجلدًا خارج التطبيق أولًا حتى تبقى بعد حذفه');
   });
   view().querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', () => restoreBackup(parseInt(b.dataset.restore, 10))));
-  view().querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => {
+  view().querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', async () => {
     const bk = C.backups.find(x => x.id === parseInt(b.dataset.dl, 10));
-    if (bk) shareOrDownload('mrahi_backup_' + stamp() + '.json', JSON.stringify(bk.payload, null, 2), 'application/json');
+    if (!bk) return;
+    const filename = 'حلالي-مشاركة-' + stamp() + '.json';
+    const text = JSON.stringify(Object.assign({}, bk.payload, { backupKind: 'share', backupFile: filename }), null, 2);
+    const r = await saveBackupExternal(filename, text, true);
+    if (!r.ok) { toast('لم تُشارك: اختر مجلدًا خارج التطبيق أولًا'); return; }
+    await shareOrDownload(filename, text, 'application/json');
+    refreshFsBackupList();
   }));
   view().querySelectorAll('[data-bdel]').forEach(b => b.addEventListener('click', async () => {
-    if (!await confirm2('حذف هذه النسخة الاحتياطية؟')) return;
+    if (!await confirm2('حذف هذه النسخة الاحتياطية وملفها الخارجي؟')) return;
+    const bk = C.backups.find(x => x.id === parseInt(b.dataset.bdel, 10));
     const ok = await guard(async () => { await sb.from('mrahi_backups').delete().eq('id', parseInt(b.dataset.bdel, 10)); });
+    if (ok && bk && bk.payload && bk.payload.backupFile) await deleteBackupFileSmart(bk.payload.backupFile);
     if (ok) { toast('تم الحذف'); await loadAll(); screenBackup(); }
   }));
   if (hasFs) { refreshFsPathInfo(); refreshFsBackupList(); }
   if (hasSf) {
     document.getElementById('sf_pick').addEventListener('click', async () => {
-      try {
-        const r = await sfPlugin().pickFolder();
-        if (r && r.uri) { toast('تم اختيار مجلد الحفظ: ' + (r.name || '')); await refreshFsPathInfo(); await refreshFsBackupList(); }
-      } catch (e) { /* ألغى المستخدم الاختيار أو حدث خطأ — لا حاجة لرسالة */ }
-    });
-    document.getElementById('sf_clear').addEventListener('click', async () => {
-      if (!await confirm2('العودة للمسار الافتراضي داخل التطبيق؟ (لن يُحذف أي ملف — فقط يتوقّف استخدام المجلد المخصّص)')) return;
-      try { await sfPlugin().clearFolder(); } catch (e) {}
-      toast('تم استخدام المسار الافتراضي'); await refreshFsPathInfo(); await refreshFsBackupList();
+      // تغيير المجلد: اختيار جديد ثم ترحيل القديم الخاص والداخلي إليه بلا تكرار
+      try { const r = await sfPlugin().pickFolder(); if (!r || !r.uri) return; } catch (e) { return; }
+      const m = await migratePrivateBackupsToExternal();
+      await writeMirrorBackup();
+      const folder = await sfGetFolder();
+      toast('مجلد النسخ الخارجي: ' + ((folder && folder.name) || '') + ' ✅' + (m.moved ? ' رُحّلت ' + m.moved + ' نسخة قديمة إليه' : ''));
+      await refreshFsPathInfo(); await refreshFsBackupList();
     });
     document.getElementById('sf_open').addEventListener('click', async () => {
       const ok = await sfOpenFolder();
@@ -3982,19 +4094,16 @@ function screenBackup() {
   document.getElementById('bk_json').addEventListener('click', exportJson);
   document.getElementById('bk_csv').addEventListener('click', exportCsv);
 }
-// يعرض مكان الحفظ الحالي (مخصّص أو الافتراضي) ويُظهر/يُخفي زرَّي «استخدام المسار الافتراضي» و«فتح المجلد» (الأخير متاح فقط لمجلد مخصّص)
+// يعرض مكان الحفظ الخارجي الحالي — لا مسار افتراضي داخل التطبيق بعد اليوم
 async function refreshFsPathInfo() {
   const box = document.getElementById('sfPathInfo'); if (!box) return;
   const sf = await sfGetFolder();
-  const clearBtn = document.getElementById('sf_clear');
   const openBtn = document.getElementById('sf_open');
   if (sf) {
-    box.innerHTML = '📂 مكان الحفظ الحالي: <b>' + esc(sf.name || 'مجلد مخصّص') + '</b>';
-    if (clearBtn) clearBtn.style.display = '';
+    box.innerHTML = '📂 مكان النسخ الخارجي: <b>' + esc(sf.name || 'مجلد خارجي') + '</b> — كل الأنواع هنا وتبقى بعد حذف التطبيق. بعد إعادة التثبيت اختر المجلد نفسه مرة واحدة.';
     if (openBtn) openBtn.style.display = '';
   } else {
-    box.innerHTML = 'المسار الافتراضي: <code>Android/data/' + ANDROID_APP_ID + '/files/Documents/' + BACKUP_DIR + '</code> — اضغط «تغيير مكان الحفظ» لاختيار مجلد آخر (مثل مجلد Drive أو التنزيلات) تُحفظ فيه كل النسخ تلقائياً.';
-    if (clearBtn) clearBtn.style.display = 'none';
+    box.innerHTML = '⚠️ لم يُختر مجلد خارجي بعد. اختره مرة واحدة (مثل التنزيلات أو مجلد سحابي) حتى تُحفظ كل النسخ خارج التطبيق وتبقى بعد حذفه. لن تُحفظ أي نسخة داخل التطبيق وحده.';
     if (openBtn) openBtn.style.display = 'none';
   }
 }
@@ -4003,54 +4112,105 @@ function fmtDateTime(iso) {
   const d = new Date(iso);
   return d.toLocaleString('ar', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
-// جوهر الاستعادة (مشترك بين الاستعادة من نسخة داخلية أو من ملف على الجهاز): يستبدل بيانات المزرعة بالكامل من p
+// جوهر الاستعادة: يستبدل بيانات المزرعة بالكامل من p، بعدّاد تقدم ومنع تكرار ونجاح بالأعداد.
+// إعادة طلب الاستعادة نفسها لا تكرر المحتويات: الاستبدال كامل، وطلب ثانٍ أثناء العمل يُرفض.
+let _restoreBusy = false, _lastRestoreCounts = null;
+function restoreSuccessText() {
+  const c = _lastRestoreCounts;
+  return c ? ('تمت الاستعادة ✅ ' + c.animals + ' بهيمة • ' + c.births + ' ولادة • ' + c.vaccinations + ' تطعيم • ' + c.treatments + ' علاج') : 'تمت الاستعادة ✅';
+}
+function showRestoreProgress(done, total, label) {
+  let box = document.getElementById('restoreProgress');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'restoreProgress';
+    box.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px';
+    box.innerHTML = '<div style="background:var(--card,#fff);border-radius:14px;padding:18px;max-width:360px;width:100%;text-align:center">'
+      + '<div style="font-weight:700;margin-bottom:8px">انتظر لحظات… جارٍ الاستعادة</div>'
+      + '<div id="rp_label" class="muted"></div>'
+      + '<div style="height:10px;background:#eee;border-radius:99px;overflow:hidden;margin:10px 0"><div id="rp_bar" style="height:100%;width:0;background:#2e7d32"></div></div>'
+      + '<div id="rp_count"></div></div>';
+    document.body.appendChild(box);
+  }
+  const pct = total ? Math.min(100, Math.round(done * 100 / total)) : 100;
+  box.querySelector('#rp_label').textContent = label || '';
+  box.querySelector('#rp_bar').style.width = pct + '%';
+  box.querySelector('#rp_count').textContent = done + ' / ' + total + ' (' + pct + '%)';
+}
+function hideRestoreProgress() { const b = document.getElementById('restoreProgress'); if (b) b.remove(); }
 async function applyRestorePayload(p) {
+  if (_restoreBusy) { toast('الاستعادة جارية الآن — انتظر لحظات، لن تُكرر المحتويات'); return false; }
+  if (!p || !Array.isArray(p.animals)) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return false; }
+  _restoreBusy = true;
   _suppressBackupReminder = true;
-  try { return await guard(async () => {
-    // شبكة أمان: انسخ البيانات الحالية قبل المسح، فلو فشلت الاستعادة أو كانت النسخة خاطئة ترجع منها
-    if (C.animals.length) {
-      const cur = snapshot();
-      await sb.from('mrahi_backups').insert({ label: 'تلقائية قبل الاستعادة ' + fmtDateTime(new Date().toISOString()), payload: cur, animals_count: C.animals.length });
-      try { if (fsPlugin() || sfPlugin()) await saveBackupFileSmart('حلالي-قبل-الاستعادة-' + stamp() + '.json', JSON.stringify(cur, null, 2)); } catch (e) { /* أفضل جهد */ }
+  const counts = window.MrahiLogic ? window.MrahiLogic.restoreCounts(p) : { total: p.animals.length, animals: p.animals.length, births: 0, vaccinations: 0, treatments: 0 };
+  let done = 0;
+  const tick = label => { done++; showRestoreProgress(done, counts.total, label); };
+  showRestoreProgress(0, counts.total, 'التحقق وحفظ نسخة قبل الاستعادة خارج التطبيق');
+  try {
+    const ok = await guard(async () => {
+      // شبكة أمان إلزامية خارج التطبيق قبل أي مسح: بلا مجلد خارجي لا استعادة فوق بيانات حالية
+      if (C.animals.length) {
+        const filename = 'حلالي-قبل-الاستعادة-' + stamp() + '.json';
+        const cur = snapshot('pre-restore'); cur.backupFile = filename;
+        const r = await saveBackupExternal(filename, JSON.stringify(cur, null, 2), true);
+        if (!r.ok) throw new Error('اختر مجلد نسخ خارج التطبيق أولًا حتى تُحفظ نسخة قبل الاستعادة وتبقى بعد حذف التطبيق');
+        try { await sb.from('mrahi_backups').insert({ label: 'تلقائية قبل الاستعادة ' + fmtDateTime(new Date().toISOString()), payload: cur, animals_count: C.animals.length }); } catch (e) {}
+      }
+      // حذف الحالي بترتيب يحترم المفاتيح الأجنبية
+      for (const t of ['mrahi_treatments', 'mrahi_vaccinations', 'mrahi_births', 'mrahi_pregnancies', 'mrahi_matings', 'mrahi_vaccine_types']) {
+        await sb.from(t).delete().neq('id', -1);
+      }
+      if (Array.isArray(p.treatmentTypes)) await sb.from('mrahi_treatment_types').delete().neq('id', -1);
+      if (Array.isArray(p.expenses)) await sb.from('mrahi_expenses').delete().neq('id', -1);
+      if (Array.isArray(p.medstock)) await sb.from('mrahi_med_stock').delete().neq('id', -1);
+      await sb.from('mrahi_animals').delete().neq('id', -1);
+      const idMap = {};
+      // منع تكرار داخل الملف نفسه: رقم واحد = بهيمة واحدة
+      const seen = new Set();
+      const ordered = (p.animals || []).slice().sort((a, b) => a.id - b.id).filter(a => {
+        if (a.id != null && seen.has(a.id)) return false;
+        if (a.id != null) seen.add(a.id);
+        return true;
+      });
+      for (const a of ordered) {
+        const ins = await dbInsert('animals', stripIds(a, ['id', 'mother_id', 'father_id']));
+        idMap[a.id] = ins.id;
+        tick('البهائم');
+      }
+      for (const a of ordered) {
+        const patch = {};
+        if (a.mother_id && idMap[a.mother_id]) patch.mother_id = idMap[a.mother_id];
+        if (a.father_id && idMap[a.father_id]) patch.father_id = idMap[a.father_id];
+        if (Object.keys(patch).length) await dbUpdate('animals', idMap[a.id], patch);
+      }
+      const vtMap = {};
+      for (const v of (p.vaccineTypes || [])) { const ins = await dbInsert('vaccineTypes', stripIds(v, ['id'])); vtMap[v.id] = ins.id; }
+      for (const m of (p.matings || [])) { await dbInsert('matings', remap(stripIds(m, ['id']), { animal_id: idMap })); tick('التلقيح'); }
+      for (const pr of (p.pregnancies || [])) { await dbInsert('pregnancies', remap(stripIds(pr, ['id']), { animal_id: idMap })); tick('الحمل'); }
+      for (const bt of (p.births || [])) { await dbInsert('births', remap(stripIds(bt, ['id']), { mother_id: idMap, offspring_id: idMap })); tick('الولادات'); }
+      for (const vc of (p.vaccinations || [])) { await dbInsert('vaccinations', remap(stripIds(vc, ['id']), { animal_id: idMap, type_id: vtMap })); tick('التطعيمات'); }
+      for (const tr of (p.treatments || [])) { await dbInsert('treatments', remap(stripIds(tr, ['id']), { animal_id: idMap })); tick('العلاجات'); }
+      for (const tt of (p.treatmentTypes || [])) await dbInsert('treatmentTypes', stripIds(tt, ['id']));
+      for (const ex of (p.expenses || [])) { await dbInsert('expenses', remap(stripIds(ex, ['id']), { animal_id: idMap })); tick('المصروفات'); }
+      for (const ms of (p.medstock || [])) { await dbInsert('medstock', stripIds(ms, ['id'])); tick('مخزون الأدوية'); }
+      if (p.settings && typeof p.settings === 'object') {
+        BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
+        _terms = null;
+      }
+    });
+    if (ok) {
+      _lastRestoreCounts = counts;
+      showRestoreProgress(counts.total, counts.total, 'اكتملت الاستعادة');
+      await loadAll();
+      await writeMirrorBackup();   // الموازية تعكس المستعاد فورًا في المجلد الخارجي
     }
-    // حذف الحالي بترتيب يحترم المفاتيح الأجنبية
-    for (const t of ['mrahi_treatments', 'mrahi_vaccinations', 'mrahi_births', 'mrahi_pregnancies', 'mrahi_matings', 'mrahi_vaccine_types']) {
-      await sb.from(t).delete().neq('id', -1);
-    }
-    // جداول لم تكن في النسخ القديمة: لا تُمسح إلا إذا كانت النسخة تحتوي بياناتها (حتى لا تضيع المصروفات/المخزون)
-    if (Array.isArray(p.treatmentTypes)) await sb.from('mrahi_treatment_types').delete().neq('id', -1);
-    if (Array.isArray(p.expenses)) await sb.from('mrahi_expenses').delete().neq('id', -1);
-    if (Array.isArray(p.medstock)) await sb.from('mrahi_med_stock').delete().neq('id', -1);
-    await sb.from('mrahi_animals').delete().neq('id', -1);
-    // إعادة الإدخال مع تعيين معرفات جديدة وربط الأمهات/المواليد
-    const idMap = {};
-    const ordered = (p.animals || []).slice().sort((a, b) => a.id - b.id);
-    for (const a of ordered) {
-      const ins = await dbInsert('animals', stripIds(a, ['id', 'mother_id', 'father_id']));
-      idMap[a.id] = ins.id;
-    }
-    // تحديث الروابط الأبوية بعد توفّر كل المعرفات
-    for (const a of ordered) {
-      const patch = {};
-      if (a.mother_id && idMap[a.mother_id]) patch.mother_id = idMap[a.mother_id];
-      if (a.father_id && idMap[a.father_id]) patch.father_id = idMap[a.father_id];
-      if (Object.keys(patch).length) await dbUpdate('animals', idMap[a.id], patch);
-    }
-    const vtMap = {};
-    for (const v of (p.vaccineTypes || [])) { const ins = await dbInsert('vaccineTypes', stripIds(v, ['id'])); vtMap[v.id] = ins.id; }
-    for (const m of (p.matings || [])) await dbInsert('matings', remap(stripIds(m, ['id']), { animal_id: idMap }));
-    for (const pr of (p.pregnancies || [])) await dbInsert('pregnancies', remap(stripIds(pr, ['id']), { animal_id: idMap }));
-    for (const bt of (p.births || [])) await dbInsert('births', remap(stripIds(bt, ['id']), { mother_id: idMap, offspring_id: idMap }));
-    for (const vc of (p.vaccinations || [])) await dbInsert('vaccinations', remap(stripIds(vc, ['id']), { animal_id: idMap, type_id: vtMap }));
-    for (const tr of (p.treatments || [])) await dbInsert('treatments', remap(stripIds(tr, ['id']), { animal_id: idMap }));
-    for (const tt of (p.treatmentTypes || [])) await dbInsert('treatmentTypes', stripIds(tt, ['id']));
-    for (const ex of (p.expenses || [])) await dbInsert('expenses', remap(stripIds(ex, ['id']), { animal_id: idMap }));
-    for (const ms of (p.medstock || [])) await dbInsert('medstock', stripIds(ms, ['id']));
-    if (p.settings && typeof p.settings === 'object') {
-      BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
-      _terms = null;
-    }
-  }); } finally { _suppressBackupReminder = false; }
+    return ok;
+  } finally {
+    hideRestoreProgress();
+    _suppressBackupReminder = false;
+    _restoreBusy = false;
+  }
 }
 /* استعادة نسخة داخلية: تتطلب صلاحيات تعديل على الأقسام لإعادة الكتابة */
 async function restoreBackup(id) {
@@ -4060,20 +4220,24 @@ async function restoreBackup(id) {
   if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
   if (!await confirm2('استعادة هذه النسخة ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟')) return;
   const ok = await applyRestorePayload(bk.payload);
-  if (ok) { toast('تمت الاستعادة'); await loadAll(); setHash('#/home'); render(); }
+  if (ok) { toast(restoreSuccessText()); setHash('#/home'); render(); }
 }
 // عرض/تحديث قائمة الملفات المحفوظة على الجهاز (تحت شاشة النسخ الاحتياطي)
 async function refreshFsBackupList() {
   const box = document.getElementById('fsBackupList'); if (!box) return;
   const files = await listBackupFilesSmart();
-  box.innerHTML = files.length ? files.map(f => `<div class="card" style="margin:6px 0">
+  const kindOf = n => window.MrahiLogic ? window.MrahiLogic.backupKindLabel(window.MrahiLogic.backupKindOf(n)) : 'نسخة';
+  const byKind = {};
+  files.forEach(f => { const k = kindOf(f.name); byKind[k] = (byKind[k] || 0) + 1; });
+  const summary = files.length ? '<div class="muted" style="margin-bottom:6px">' + Object.keys(byKind).map(k => k + ': ' + byKind[k]).join(' • ') + '</div>' : '';
+  box.innerHTML = summary + (files.length ? files.map(f => `<div class="card" style="margin:6px 0">
       <div class="li-title">${esc(f.name)}</div>
-      <div class="li-sub">${f.mtime ? fmtDateTime(new Date(f.mtime).toISOString()) : '—'}</div>
+      <div class="li-sub">${kindOf(f.name)} • ${f.mtime ? fmtDateTime(new Date(f.mtime).toISOString()) : '—'}${f.size ? ' • ' + Math.max(1, Math.round(f.size / 1024)) + ' KB' : ''}</div>
       <div class="btn-row" style="margin-top:6px">
-        <button class="btn sm" data-fsrestore="${esc(f.name)}">استعادة</button>
+        ${/\.csv$/i.test(f.name) ? '' : `<button class="btn sm" data-fsrestore="${esc(f.name)}">استعادة</button>`}
         <button class="btn sm outline" data-fsshare="${esc(f.name)}">📤 مشاركة</button>
         <button class="btn sm danger" data-fsdel="${esc(f.name)}">حذف</button>
-      </div></div>`).join('') : '<div class="muted">لا توجد ملفات محفوظة بعد.</div>';
+      </div></div>`).join('') : '<div class="muted">لا توجد ملفات خارجية بعد — اختر المجلد الخارجي أولًا.</div>');
   box.querySelectorAll('[data-fsrestore]').forEach(b => b.addEventListener('click', () => restoreFromFsFile(b.dataset.fsrestore)));
   box.querySelectorAll('[data-fsshare]').forEach(b => b.addEventListener('click', async () => {
     const txt = await readBackupFileSmart(b.dataset.fsshare);
@@ -4094,7 +4258,7 @@ async function restoreFromFsFile(name) {
   let p; try { p = JSON.parse(txt); } catch (e) { toast('ملف تالف أو غير صالح'); return; }
   if (!await confirm2('استعادة هذا الملف ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟', { danger: true })) return;
   const ok = await applyRestorePayload(p);
-  if (ok) { toast('تمت الاستعادة'); await loadAll(); setHash('#/home'); render(); }
+  if (ok) { toast(restoreSuccessText()); setHash('#/home'); render(); }
 }
 function stripIds(obj, keys) {
   const o = Object.assign({}, obj);
@@ -4117,40 +4281,42 @@ async function shareOrDownload(filename, text, mime, silent) {
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   if (!silent) toast('تم تنزيل الملف');
 }
-function exportJson() { const data = snapshot(); shareOrDownload('mrahi_backup_' + stamp() + '.json', JSON.stringify(data, null, 2), 'application/json'); }
-function exportCsv() {
+async function exportJson() {
+  const filename = 'حلالي-مشاركة-' + stamp() + '.json';
+  const data = snapshot('share'); data.backupFile = filename;
+  const text = JSON.stringify(data, null, 2);
+  const r = await saveBackupExternal(filename, text, true);   // خارجية أولًا فتبقى بعد حذف التطبيق
+  if (!r.ok) { toast('لم تُشارك النسخة: اختر مجلدًا خارج التطبيق أولًا'); return; }
+  await shareOrDownload(filename, text, 'application/json');
+}
+async function exportCsv() {
   const cell = s => { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const head = ['النوع', 'الحظيرة', 'المعرف', 'نوع المعرف', 'الاسم', 'الجنس', 'المصدر', 'تاريخ الميلاد', 'اللون', 'الحالة', 'تاريخ البيع', 'سعر البيع', 'تاريخ النفوق', 'رقم الأم', 'اسم الأب', 'ملاحظات'];
   const rows = C.animals.map(a => [arOf(TYPES, a.type), animalPenName(a), a.code, arOf(IDKIND, a.idkind), a.name, arOf(SEX, a.sex), arOf(SOURCE, a.source || 'purchased'), a.birth, a.color, arOf(STATUS, a.status), a.sale_date || '', a.sale_price != null ? a.sale_price : '', a.dead_date || '', a.mother_id ? (animalById(a.mother_id) || {}).code || '' : (a.mother_name || ''), a.father_name, a.notes].map(cell).join(','));
-  shareOrDownload('mrahi_animals_' + stamp() + '.csv', '﻿' + head.join(',') + '\n' + rows.join('\n'), 'text/csv');
+  const filename = 'حلالي-بهائم-' + stamp() + '.csv';
+  const text = '﻿' + head.join(',') + '\n' + rows.join('\n');
+  const r = await saveBackupExternal(filename, text, true);
+  if (!r.ok) { toast('لم يُصدَّر: اختر مجلدًا خارج التطبيق أولًا'); return; }
+  await shareOrDownload(filename, text, 'text/csv');
 }
 
 /* ===== تبادل المعلومات — تصدير/استيراد دليل التواصل والمهرجانات والملاحظات وفحول خارج المراح بين مستخدمي التطبيق =====
    عمداً مقتصر على معلومات لا تخصّ حلالك الخاص (لا بهائم ولا سجلات صحية) — قابلة للمشاركة بأمان مع مربٍّ آخر.
    الاستيراد يُضيف لبياناتك الحالية ولا يستبدلها، ويتجاهل أي عنصر مطابق (نفس الاسم/الرقم) لعنصر لديك أصلاً. */
-// «أين حُفظ الملف؟» — نفس آلية النسخ الاحتياطية (المجلد المخصّص إن اختاره المستخدم من 💾 النسخ الاحتياطي، وإلا Documents/mrahi-exchange
-// داخل مساحة التطبيق) حتى يبقى ملف التبادل موجوداً وقابلاً للإرسال يدوياً لو فشلت قائمة "مشاركة" النظام بفتح واتساب مباشرة.
+// ملف التبادل في المجلد الخارجي نفسه (يُختار مرة واحدة) فيبقى بعد حذف التطبيق، لا داخل مساحته
 const EXCHANGE_DIR = 'mrahi-exchange';
 async function saveExchangeFileSmart(filename, text) {
-  const sf = await sfGetFolder();
-  if (sf) { try { await sfPlugin().writeFile({ filename, data: text }); return true; } catch (e) { return false; } }
-  const fs = fsPlugin(); if (!fs) return false;
-  try { await fs.writeFile({ path: EXCHANGE_DIR + '/' + filename, directory: 'DOCUMENTS', data: text, encoding: 'utf8', recursive: true }); return true; }
-  catch (e) { return false; }
+  return (await saveBackupExternal(filename, text, true)).ok;
 }
-// يعرض مكان الحفظ الحالي ويُظهر/يُخفي زرَّي «فتح المجلد» و«المسار الافتراضي» (متاحان فقط لمجلد مخصّص مختار)
 async function refreshExchangePathInfo() {
   const box = document.getElementById('ex_pathInfo'); if (!box) return;
   const sf = await sfGetFolder();
-  const clearBtn = document.getElementById('ex_clear');
   const openBtn = document.getElementById('ex_open');
   if (sf) {
-    box.innerHTML = '📂 يُحفظ في مجلدك المخصّص: <b>' + esc(sf.name || 'مجلد مخصّص') + '</b> (نفس مجلد النسخ الاحتياطية)';
-    if (clearBtn) clearBtn.style.display = '';
+    box.innerHTML = '📂 يُحفظ في مجلد النسخ الخارجي: <b>' + esc(sf.name || 'مجلد خارجي') + '</b> — يبقى بعد حذف التطبيق';
     if (openBtn) openBtn.style.display = '';
   } else {
-    box.innerHTML = '📂 يُحفظ على الجهاز في: <code>Android/data/' + ANDROID_APP_ID + '/files/Documents/' + EXCHANGE_DIR + '</code>';
-    if (clearBtn) clearBtn.style.display = 'none';
+    box.innerHTML = '⚠️ اختر مجلد النسخ الخارجي مرة واحدة حتى يبقى الملف بعد حذف التطبيق.';
     if (openBtn) openBtn.style.display = 'none';
   }
 }
@@ -4173,7 +4339,6 @@ function screenExchange() {
       ${hasSf ? `<div class="btn-row" style="margin-top:6px">
         <button class="btn sm outline" id="ex_pick">📂 اختيار/تغيير مجلد الحفظ...</button>
         <button class="btn sm outline" id="ex_open" style="display:none">📂 فتح المجلد</button>
-        <button class="btn sm outline" id="ex_clear" style="display:none">↩️ المسار الافتراضي</button>
       </div>` : ''}
       <div class="muted" style="font-size:.82rem;margin-top:4px">«💾 حفظ» يحفظ الملف على جهازك فقط (المكان أعلاه). «📨 إرسال» يحاول أيضاً فتح قائمة "مشاركة" النظام لإرسال الملف مباشرة عبر واتساب أو أي تطبيق آخر — وفي كل الأحوال يبقى محفوظاً على جهازك.</div>` : `<div class="muted" style="font-size:.82rem;margin-top:4px">«📨 إرسال» يحاول فتح قائمة "مشاركة" المتصفّح؛ إن لم تظهر يُنزَّل الملف مباشرة (غالباً في مجلد التنزيلات).</div>`}
     </div>
@@ -4198,7 +4363,7 @@ function screenExchange() {
     if (!pkg) { toast('اختر عنصراً واحداً على الأقل'); return; }
     const filename = 'حلالي-تبادل-معلومات-' + stamp() + '.json';
     const saved = await saveExchangeFileSmart(filename, JSON.stringify(pkg, null, 2));
-    toast(saved ? 'تم حفظ الملف على جهازك — راجع المكان الموضَّح أعلاه' : 'تعذّر حفظ الملف');
+    toast(saved ? 'تم حفظ الملف في مجلدك الخارجي — يبقى بعد حذف التطبيق' : 'لم يُحفظ: اختر مجلدًا خارج التطبيق أولًا');
   });
   document.getElementById('ex_send').addEventListener('click', async () => {
     const pkg = await buildExchangePackage();
@@ -4206,8 +4371,9 @@ function screenExchange() {
     const filename = 'حلالي-تبادل-معلومات-' + stamp() + '.json';
     const text = JSON.stringify(pkg, null, 2);
     const saved = hasFs ? await saveExchangeFileSmart(filename, text) : false;
+    if (!saved) { toast('لم يُرسل: اختر مجلدًا خارج التطبيق أولًا'); return; }
     await shareOrDownload(filename, text, 'application/json', true);
-    toast(saved ? 'حاول التطبيق فتح قائمة المشاركة — وحُفظت نسخة على جهازك أيضاً (المكان أعلاه)' : 'حاول التطبيق فتح قائمة المشاركة، أو نُزِّل الملف مباشرة');
+    toast('حاول التطبيق فتح قائمة المشاركة — والملف محفوظ في مجلدك الخارجي');
   });
   if (hasFs && hasSf) {
     document.getElementById('ex_pick').addEventListener('click', async () => {
@@ -4215,11 +4381,6 @@ function screenExchange() {
         const r = await sfPlugin().pickFolder();
         if (r && r.uri) { toast('تم اختيار مجلد الحفظ: ' + (r.name || '')); await refreshExchangePathInfo(); }
       } catch (e) { /* ألغى المستخدم الاختيار أو حدث خطأ */ }
-    });
-    document.getElementById('ex_clear').addEventListener('click', async () => {
-      if (!await confirm2('العودة للمسار الافتراضي داخل التطبيق؟ (لن يُحذف أي ملف — فقط يتوقّف استخدام المجلد المخصّص)')) return;
-      try { await sfPlugin().clearFolder(); } catch (e) {}
-      toast('تم استخدام المسار الافتراضي'); await refreshExchangePathInfo();
     });
     document.getElementById('ex_open').addEventListener('click', async () => {
       const ok = await sfOpenFolder();
@@ -4574,7 +4735,7 @@ function monthlyTotals(n) {
     else if (idx[s] != null) { if (e.kind === 'income') arr[idx[s]].inc += amt; else arr[idx[s]].exp += amt; } });
   return arr;
 }
-function financeExportCSV() {
+async function financeExportCSV() {
   const P = financePeriod;
   const cell = (s) => { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const rows = [['النوع', 'البند', 'التاريخ', 'المبلغ', 'ملاحظة']];
@@ -4585,7 +4746,10 @@ function financeExportCSV() {
   C.animals.filter(a => a.buy_price != null && inPeriod(a.buy_date, P)).forEach(a => { rows.push(['مصروف', 'مشتريات حلال ' + display(a), a.buy_date, +a.buy_price || 0, '']); exp += +a.buy_price || 0; });
   rows.push([]); rows.push(['—', 'إجمالي الإيرادات', '', rev, '']); rows.push(['—', 'إجمالي المصروفات', '', exp, '']); rows.push(['—', 'الصافي', '', rev - exp, '']);
   const csv = '﻿' + rows.map(r => r.map(cell).join(',')).join('\n');
-  shareOrDownload('mrahi_finance_' + stamp() + '.csv', csv, 'text/csv');
+  const filename = 'حلالي-مالية-' + stamp() + '.csv';
+  const r = await saveBackupExternal(filename, csv, true);
+  if (!r.ok) { toast('لم يُصدَّر: اختر مجلدًا خارج التطبيق أولًا'); return; }
+  await shareOrDownload(filename, csv, 'text/csv');
 }
 function screenFinance() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }

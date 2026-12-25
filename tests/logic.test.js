@@ -163,3 +163,28 @@ test('الولادات الجديدة أحدث أولاً وعدّ الجنس ي
   assert.equal(L.normalizeFatherName('  '),'');
   assert.equal(L.normalizeFatherName(' فحل ٧ '),'فحل ٧');
 });
+
+test('كل أنواع النسخ مصنفة وملفها خارجي ثابت للموازية', () => {
+  assert.equal(L.MIRROR_BACKUP_FILE, 'حلالي-موازية.json');
+  assert.equal(L.backupKindOf('حلالي-موازية.json'), 'mirror');
+  assert.equal(L.backupKindOf('حلالي-تلقائية-2026-12-25.json'), 'periodic');
+  assert.equal(L.backupKindOf('حلالي-نسخة-2026-12-25.json'), 'manual');
+  assert.equal(L.backupKindOf('حلالي-نسخة-داخلية-7.json'), 'manual');
+  assert.equal(L.backupKindOf('حلالي-قبل-الاستعادة-2026-12-25.json'), 'pre-restore');
+  assert.equal(L.backupKindOf('حلالي-مشاركة-2026-12-25.json'), 'share');
+  assert.equal(L.backupKindOf('حلالي-تبادل-معلومات-2026-12-25.json'), 'exchange');
+  assert.equal(L.backupKindOf('حلالي-بهائم-2026-12-25.csv'), 'export');
+  assert.equal(L.backupKindLabel('mirror'), 'موازية');
+});
+test('منع تكرار ملفات النسخ بالاسم وعدّ الاستعادة بالأعداد', () => {
+  const files = L.dedupeBackupFiles([
+    { name: 'حلالي-موازية.json', mtime: 1, size: 10 },
+    { name: 'حلالي-موازية.json', mtime: 2, size: 20 },
+    { name: 'حلالي-نسخة-1.json', mtime: 3, size: 5 },
+    null, {},
+  ]);
+  assert.deepEqual(files.map(f => [f.name, f.size]), [['حلالي-نسخة-1.json', 5], ['حلالي-موازية.json', 20]]);
+  const c = L.restoreCounts({ animals: [1, 2], births: [1], vaccinations: [1, 2, 3], treatments: [] });
+  assert.deepEqual([c.animals, c.births, c.vaccinations, c.treatments, c.total], [2, 1, 3, 0, 6]);
+  assert.equal(L.restoreCounts(null).total, 0);
+});
