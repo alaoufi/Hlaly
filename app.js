@@ -1004,7 +1004,7 @@ function screenHome() {
     vaccs.length ? stat('data-go="#/alerts"', vaccs.length, 'تطعيمات قادمة', 'blue') : '',
     treats.length ? stat('data-go="#/alerts"', treats.length, 'علاجات حالية', 'red') : '',
   ].filter(Boolean).join('') : '';
-  // الولادات موحّدة في بطاقة واحدة أعلى الرئيسية، ولا يظهر قسم فارغ إطلاقاً
+  // الولادات موحّدة في بطاقة واحدة أسفل البطاقات والبحث كما في الشكل الأول، ولا يظهر قسم فارغ إطلاقاً
   const birthsCard = hasHerd && (recent.total || (can('breeding', 'view') && births.length)) ? `<div class="card home-births"><h3>الولادات</h3>
     ${recent.total ? `<h4>الجديدة (${recent.total})</h4><div class="muted" style="margin-bottom:6px">♂ ذكور ${recent.male} • ♀ إناث ${recent.female}${recent.total > recent.items.length ? ' • أحدث ' + recent.items.length + ' ظاهرة' : ''}</div>${recent.items.map(a => { const mom = a.mother_id ? animalById(a.mother_id) : null; return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + display(mom) : ''}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('')}${recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : ''}` : ''}
     ${can('breeding', 'view') && births.length ? `<h4>القادمة خلال ٧ أيام (${births.length})</h4>${births.map(p => row(display(animalById(p.animal_id)), `${fmtDate(p.expected)} (بعد ${daysUntil(p.expected)} يوم)`)).join('')}` : ''}
@@ -1012,12 +1012,12 @@ function screenHome() {
   view().innerHTML = `
     <div class="title-lg">حلالي</div>
     <div class="muted">أهلاً ${esc(me.full_name || '')} • ${roleLabel}</div>
-    ${birthsCard}
     ${hasHerd ? `<div class="muted" style="font-size:.85rem;margin:2px 0 4px">اضغط أي بطاقة لعرض محتواها</div><div class="stats home-stats">${mainStats}</div>` : ''}
     ${alertStats ? `<div class="stats home-stats">${alertStats}</div>` : ''}
-    ${tipsHomeCards()}
     ${hasHerd && can('animals', 'edit') && C.animals.length === 0 ? `<div class="card click hl" data-go="#/animal-edit/0"><div class="li-title">＋ أضف أول بهيمة</div><div class="li-sub">ابدأ بإضافة حلالك — تختار النوع (إبل/غنم/ماعز/بقر) داخل النموذج</div></div>` : ''}
     ${hasHerd ? `<div class="search"><input id="q" placeholder="ابحث برقم/وسم/شريحة/اسم البهيمة"></div><div id="qr"></div>` : ''}
+    ${birthsCard}
+    ${tipsHomeCards()}
     ${can('treatments', 'view') && treats.length ? `<div class="card"><h3>العلاجات الحالية (تحت التحريم) (${treats.length})</h3>${treats.map(t => row(display(animalById(t.animal_id)), `${esc(t.med_name)} • ينتهي ${fmtDate(t.withdrawal_end)}`)).join('')}</div>` : ''}`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
   view().querySelectorAll('[data-sfilter]').forEach(c => c.addEventListener('click', () => {
