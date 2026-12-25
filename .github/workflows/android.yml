@@ -8,6 +8,7 @@ on:
     branches: [ "main" ]
     paths:
       - "app.js"
+      - "logic.js"
       - "app.css"
       - "guide.js"
       - "local-db.js"
