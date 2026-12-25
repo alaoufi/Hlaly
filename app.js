@@ -987,33 +987,35 @@ function screenHome() {
   const recent = MrahiLogic.recentBirths(pres, isNewborn, 10);
   const hasHerd = can('animals', 'view');
   const roleLabel = 'صاحب حلال';
-  // الشكل الأول كاملاً: بطاقات ملوّنة فوق، بحث، ثم الولادات تحت؛ ويُخفى أي فارغ فقط
-  const statRow = (cards) => { const shown = cards.filter(Boolean); return shown.length ? `<div class="stats" style="grid-template-columns:repeat(${shown.length},1fr)">${shown.join('')}</div>` : ''; };
+  // الشكل الأول كاملاً كما لقطة المالك: بطاقات ملوّنة ٢×٢ فوق بألوانها، مواليد، بيع، بحث، ثم الولادات تحت
+  const statRow = (cols, cards) => `<div class="stats" style="grid-template-columns:repeat(${cols},1fr)">${cards.join('')}</div>`;
   const stat = (attrs, n, label, cls = '') => `<div class="stat ${cls}" ${attrs} style="cursor:pointer"><div class="n">${n}</div><div class="l">${label}</div></div>`;
   view().innerHTML = `
     <div class="title-lg">حلالي</div>
     <div class="muted">أهلاً ${esc(me.full_name || '')} • ${roleLabel}</div>
     ${hasHerd ? `<div class="muted" style="font-size:.8rem;margin:2px 0 4px">اضغط أي بطاقة لعرض محتواها</div>
-    ${statRow([
+    ${statRow(2, [
       stat('data-sfilter="present"', present, 'في الحظيرة', 'green'),
-      births.length ? stat('data-go="#/alerts"', births.length, 'ولادات قادمة', 'amber') : '',
-      vaccs.length ? stat('data-go="#/alerts"', vaccs.length, 'تطعيمات قادمة', 'blue') : '',
-      treats.length ? stat('data-go="#/alerts"', treats.length, 'علاجات حالية', 'red') : '',
+      stat('data-go="#/alerts"', births.length, 'ولادات قادمة', 'amber'),
     ])}
-    ${statRow([
-      bornM ? stat('data-born="male"', bornM, '👦 مواليد ذكور') : '',
-      bornF ? stat('data-born="female"', bornF, '👧 مواليد إناث') : '',
-      born.length ? stat('data-born="all"', bornM + bornF, '📦 مجموع المواليد') : '',
+    ${statRow(2, [
+      stat('data-go="#/alerts"', vaccs.length, 'تطعيمات قادمة', 'blue'),
+      stat('data-go="#/alerts"', treats.length, 'علاجات حالية', 'red'),
     ])}
-    ${statRow([
-      forSale ? stat('data-sale="1"', forSale, '💰 معدّ للبيع') : '',
-      sold ? stat('data-sfilter="sold"', sold, 'مباعة') : '',
-      dead ? stat('data-sfilter="dead"', dead, 'نافقة') : '',
+    ${statRow(3, [
+      stat('data-born="male"', bornM, '👦 مواليد ذكور'),
+      stat('data-born="female"', bornF, '👧 مواليد إناث'),
+      stat('data-born="all"', bornM + bornF, '📦 مجموع المواليد'),
+    ])}
+    ${statRow(4, [
+      stat('data-sale="1"', forSale, '💰 معدّ للبيع'),
+      stat('data-sfilter="sold"', sold, 'مباعة'),
+      stat('data-sfilter="dead"', dead, 'نافقة'),
       stat('data-go="#/inspect"', '📊', 'إحصائيات'),
     ])}` : ''}
     ${hasHerd && can('animals', 'edit') && C.animals.length === 0 ? `<div class="card click hl" data-go="#/animal-edit/0"><div class="li-title">➕ أضف أول بهيمة</div><div class="li-sub">ابدأ بإضافة حلالك — تختار النوع (إبل/غنم/ماعز/بقر) داخل النموذج</div></div>` : ''}
     ${hasHerd ? `<div class="search"><input id="q" placeholder="ابحث برقم/وسم/شريحة/اسم البهيمة"></div><div id="qr"></div>` : ''}
-    ${hasHerd && recent.total ? `<div class="card"><h3>👶 الولادات الجديدة (${recent.total})</h3><div class="muted" style="margin-bottom:6px">👦 ذكور ${recent.male} • 👧 إناث ${recent.female}${recent.total > recent.items.length ? ' • أحدث ' + recent.items.length + ' ظاهرة' : ''}</div>${recent.items.map(a => { const mom = a.mother_id ? animalById(a.mother_id) : null; return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + display(mom) : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('') + (recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : '')}</div>` : ''}
+    ${hasHerd && recent.total ? `<div class="card"><button type="button" class="births-head" id="birthsToggle" aria-expanded="false" aria-controls="birthsBody"><h3>👶 الولادات الجديدة (${recent.total})</h3><span class="births-arrow" id="birthsArrow">▾</span></button><div class="muted" style="margin-bottom:6px">👦 ذكور ${recent.male} • 👧 إناث ${recent.female}</div><div class="births-body" id="birthsBody" hidden>${recent.total > recent.items.length ? `<div class="muted" style="margin-bottom:6px">أحدث ${recent.items.length} ظاهرة</div>` : ''}${recent.items.map(a => { const mom = a.mother_id ? animalById(a.mother_id) : null; return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + display(mom) : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('') + (recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : '')}</div></div>` : ''}
     ${can('breeding', 'view') && births.length ? `<div class="card"><h3>الولادات القادمة (٧ أيام)</h3>${births.map(p => row(display(animalById(p.animal_id)), `${fmtDate(p.expected)} (بعد ${daysUntil(p.expected)} يوم)`)).join('')}</div>` : ''}
     ${can('treatments', 'view') && treats.length ? `<div class="card"><h3>العلاجات الحالية (تحت التحريم)</h3>${treats.map(t => row(display(animalById(t.animal_id)), `${esc(t.med_name)} • ينتهي ${fmtDate(t.withdrawal_end)}`)).join('')}</div>` : ''}
     ${tipsHomeCards()}`;
@@ -1027,6 +1029,7 @@ function screenHome() {
   view().querySelectorAll('[data-born]').forEach(c => c.addEventListener('click', () => { pendingNewbornFilter = c.dataset.born; setHash('#/animals'); }));
   view().querySelectorAll('[data-newborn]').forEach(c => c.addEventListener('click', () => setHash('#/animal/' + c.dataset.newborn)));
   { const an = document.getElementById('allNewborns'); if (an) an.addEventListener('click', () => setHash('#/newborns')); }
+  { const bt = document.getElementById('birthsToggle'); if (bt) bt.addEventListener('click', () => { const body = document.getElementById('birthsBody'); const open = body.hidden; body.hidden = !open; bt.setAttribute('aria-expanded', String(open)); const ar = document.getElementById('birthsArrow'); if (ar) ar.classList.toggle('open', open); }); }
   const q = document.getElementById('q');
   if (q) q.addEventListener('input', () => {
     const term = asciiDigits(q.value).trim().toLowerCase(); const box = document.getElementById('qr');

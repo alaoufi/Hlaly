@@ -82,8 +82,16 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .stat { border-radius: var(--radius); padding: var(--sp-2) var(--sp-3); box-shadow: var(--shadow); background: var(--card, #fff); }
 .stat .n { font-size: 1.35rem; font-weight: 800; line-height: 1.2; } .stat .l { font-size: .82rem; }
-.stat.green { background: var(--green-l); } .stat.amber { background: #FFE0B2; }
-.stat.blue { background: #B3E5FC; } .stat.red { background: #FFCDD2; }
+/* ألوان خلفيات بطاقات الشكل الأول كما لقطة المالك تمامًا (2026-12-26) */
+.stat.green { background: #AFD6AA; } .stat.amber { background: #FAE1B8; }
+.stat.blue { background: #BEE4FB; } .stat.red { background: #F8CFD3; }
+.stat:not(.green):not(.amber):not(.blue):not(.red) { background: #FFFFFF; }
+/* الولادات الجديدة: قابلة للتمدد والانكماش، الافتراضي منكمش */
+.births-head { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; background:none; border:0; font:inherit; cursor:pointer; padding:4px 0; min-height:44px; text-align:start; }
+.births-head h3 { margin:0; }
+.births-arrow { font-size:1.2rem; font-weight:800; color:var(--green); transition:transform .18s ease; }
+.births-arrow.open { transform:rotate(180deg); }
+.births-body[hidden] { display:none; }
 
 /* Chips — كثيفة ومتقاربة عمداً (صفوف فلاتر متعدّدة قد تتكرّر عدّة مرّات في نفس الشاشة) */
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
