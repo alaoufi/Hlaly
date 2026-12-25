@@ -188,3 +188,36 @@ test('منع تكرار ملفات النسخ بالاسم وعدّ الاستع
   assert.deepEqual([c.animals, c.births, c.vaccinations, c.treatments, c.total], [2, 1, 3, 0, 6]);
   assert.equal(L.restoreCounts(null).total, 0);
 });
+
+test('استعادة نسخة قديمة ناقصة الحقول: ترقية وإضافة فارغة بلا فشل', () => {
+  const old = { animals: [
+      { id: 1, species: 'goat', gender: 'أنثى', tag: 'A1' },
+      { id: 2, type: 'camel', sex: 'ذكر', birth_date: '2026-01-01', sire: 'فحل' },
+      null, 'تالف',
+    ],
+    births: [{ id: 5, mother_id: 1 }] };
+  const { payload, report } = L.normalizeRestorePayload(old);
+  assert.equal(payload.animals.length, 2);
+  assert.equal(report.skipped, 2);
+  assert.ok(report.upgraded >= 4 && report.addedFields > 10);
+  assert.deepEqual([payload.animals[0].type, payload.animals[0].sex, payload.animals[0].code,
+    payload.animals[0].status, payload.animals[0].pen_id, payload.animals[0].father_name],
+    ['goat', 'female', 'A1', 'present', null, '']);
+  assert.deepEqual([payload.animals[1].sex, payload.animals[1].birth, payload.animals[1].father_name],
+    ['male', '2026-01-01', 'فحل']);
+  assert.equal(payload.births[0].offspring_id, null);
+  assert.equal(payload.expenses, undefined); // مجموعة غائبة لا تمسح الحالية
+  assert.deepEqual(payload.settings, {});
+  assert.equal(report.counts.animals, 2);
+});
+test('استعادة نسخة حالية كاملة تبقى كما هي', () => {
+  const cur = { animals: [{ id: 1, code: 'B2', name: 'ناقة', type: 'camel', sex: 'female',
+      status: 'present', source: 'born', birth: '2026-12-01', pen_id: 3, father_name: 'فحل' }],
+    births: [], vaccinations: [], treatments: [], settings: { x: '1' } };
+  const { payload, report } = L.normalizeRestorePayload(cur);
+  assert.equal(payload.animals[0].code, 'B2');
+  assert.equal(payload.animals[0].pen_id, 3);
+  assert.equal(report.upgraded, 0);
+  assert.equal(L.normalizeRestorePayload(null).payload, null);
+  assert.equal(L.normalizeRestorePayload({}).payload, null);
+});
