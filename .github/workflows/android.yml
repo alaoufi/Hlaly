@@ -24,6 +24,11 @@ on:
 permissions:
   contents: write   # لإنشاء الإصدار (Release) ورفع الملفات
 
+# بناءان متوازيان على نفس الإصدار يحذف كلٌّ منهما ملف الآخر المرقّم (404) — تسلسل إلزامي
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
 env:
   APP_VERSION: 1.0.${{ github.run_number }}
 
@@ -135,3 +140,9 @@ jobs:
               hlaly-*.apk) if [ "$name" != "$CUR" ]; then gh api -X DELETE repos/${{ github.repository }}/releases/assets/$id && echo "حُذف $name"; fi ;;
             esac
           done
+
+      - name: التحقق أن رابط APK المرقّم يعمل فعلًا (لا 404)
+        run: |
+          URL="https://github.com/${{ github.repository }}/releases/download/apk-latest/hlaly-${APP_VERSION}.apk"
+          echo "$URL"
+          curl -fsIL -o /dev/null "$URL" && echo "الرابط يعمل"
