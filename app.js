@@ -4141,12 +4141,16 @@ function hideRestoreProgress() { const b = document.getElementById('restoreProgr
 async function applyRestorePayload(p) {
   if (_restoreBusy) { toast('الاستعادة جارية الآن — انتظر لحظات، لن تُكرر المحتويات'); return false; }
   if (!p || !Array.isArray(p.animals)) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return false; }
+  // فحص وترقية قبل أي مسح: حقول قديمة تُرقّى وناقصة تُضاف فارغة بقيم آمنة
+  const norm = window.MrahiLogic ? window.MrahiLogic.normalizeRestorePayload(p) : { payload: p, report: null };
+  if (!norm.payload) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return false; }
+  p = norm.payload;
   _restoreBusy = true;
   _suppressBackupReminder = true;
   const counts = window.MrahiLogic ? window.MrahiLogic.restoreCounts(p) : { total: p.animals.length, animals: p.animals.length, births: 0, vaccinations: 0, treatments: 0 };
   let done = 0;
   const tick = label => { done++; showRestoreProgress(done, counts.total, label); };
-  showRestoreProgress(0, counts.total, 'التحقق وحفظ نسخة قبل الاستعادة خارج التطبيق');
+  showRestoreProgress(0, counts.total, 'فحص النسخة وترقية حقولها ثم حفظ نسخة قبل الاستعادة خارج التطبيق');
   try {
     const ok = await guard(async () => {
       // شبكة أمان إلزامية خارج التطبيق قبل أي مسح: بلا مجلد خارجي لا استعادة فوق بيانات حالية
