@@ -1,7 +1,7 @@
 :root {
   --green: #2E7D32; --green-d: #1B5E20; --green-l: #A5D6A7;
   --amber: #F9A825; --sand: #FFF8E1; --bg: #f4f6f4; --card: #fff;
-  --text: #1b1b1b; --muted: #5b6a63; --danger: #c62828;
+  --text: #1b1b1b; --muted: #43534b; --danger: #c62828;
   /* حدود موحّدة (بدل درجات رمادي متفرّقة كانت مبعثرة في كل قسم) */
   --border: #dde3dd; --border-soft: #edf1ed;
   --radius: 14px; --radius-sm: 10px; --radius-lg: 18px;
@@ -81,13 +81,13 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 /* Stats */
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: var(--sp-2) 0; }
 .stat { border-radius: var(--radius); padding: var(--sp-2) var(--sp-3); box-shadow: var(--shadow); background: var(--card, #fff); }
-.stat .n { font-size: 1.35rem; font-weight: 800; line-height: 1.2; } .stat .l { font-size: .82rem; }
+.stat .n { font-size: 1.35rem; font-weight: 800; line-height: 1.2; } .stat .l { font-size: .92rem; font-weight: 600; }
 .stat.green { background: var(--green-l); } .stat.amber { background: #FFE0B2; }
 .stat.blue { background: #B3E5FC; } .stat.red { background: #FFCDD2; }
 
 /* Chips — كثيفة ومتقاربة عمداً (صفوف فلاتر متعدّدة قد تتكرّر عدّة مرّات في نفس الشاشة) */
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.chip { border: 1px solid var(--green-l); background: #fff; color: var(--green-d); padding: 5px 11px; border-radius: 999px; font-size: .78rem; cursor: pointer; min-height: 30px; display: inline-flex; align-items: center; }
+.chip { border: 1.5px solid #7fae84; background: #fff; color: var(--green-d); padding: 9px 13px; border-radius: 999px; font-size: .92rem; font-weight: 600; cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .chip.active { background: var(--green); color: #fff; border-color: var(--green); }
 .chip:focus-visible, .btn:focus-visible, .nav-item:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 /* تبويبات سجل البهيمة: صف قابل للتمرير أفقياً بدل الالتفاف */
@@ -124,8 +124,8 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 }
 .field.pw .eye:active { opacity: .6; }
 .hint { color: var(--green); font-size: .85rem; margin-top: 4px; }
-.check { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; min-height: 24px; }
-.check input { width: auto; }
+.check { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; min-height: 44px; }
+.check input { width: 22px; height: 22px; flex:none; }
 .bulk-row { display: flex; align-items: center; gap: var(--sp-2); padding: 11px 2px; border-bottom: 1px solid var(--border-soft); cursor: pointer; min-height: 44px; }
 .bulk-row:last-child { border-bottom: none; }
 .bulk-row input { width: 22px; height: 22px; flex: none; }
@@ -137,7 +137,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .btn.outline { background:#fff; color:var(--green); border:1.5px solid var(--green); }
 .btn.amber { background:var(--amber); color:#222; }
 .btn.danger { background:#fff; color:var(--danger); border:1.5px solid var(--danger); }
-.btn.sm { width:auto; padding:8px 14px; font-size:.9rem; min-height: 40px; }
+.btn.sm { width:auto; padding:10px 14px; font-size:.95rem; min-height: 44px; }
 .btn-row { display:flex; gap:var(--sp-2); flex-wrap:wrap; } .btn-row .btn { margin-top:0; }
 .btn-row .btn.sm { flex:1 1 auto; min-width:96px; padding:9px 10px; }
 .fab { position:fixed; bottom:86px; inset-inline-start:16px; background:var(--green); color:#fff; border:0; border-radius:999px; padding:14px 20px; font-weight:700; box-shadow:var(--shadow-md); cursor:pointer; z-index:15; min-height: 48px; }
@@ -170,7 +170,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 /* Search */
 .search { position: relative; margin: var(--sp-3) 0; }
 .search input { width:100%; padding:11px 12px; padding-inline-start:40px; border:1px solid var(--border); border-radius:var(--radius-sm); font:inherit; }
-.search::before { content:"🔍"; position:absolute; inset-inline-start:12px; top:11px; }
+.search::before { content:"⌕"; font-size:1.35rem; color:var(--muted); position:absolute; inset-inline-start:12px; top:11px; }
 
 /* Modal */
 .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:40; display:flex; align-items:flex-end; justify-content:center; }
@@ -392,3 +392,24 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
   .toast { animation-duration: .01ms; }
   .card.click:active, .btn:active { transform: none; }
 }
+
+/* تحسينات تصميم 2026-12-25: صفّان بالرئيسية، حفظ لاصق، خطأ بجانب الحقل، أيقونات نصية موحدة */
+.stats.home-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.stat { min-height: 76px; display:flex; flex-direction:column; justify-content:center; }
+.stat .n { font-size: 1.55rem; }
+.home-births h4 { margin: 12px 0 6px; color: var(--green-d); font-size: 1rem; }
+.home-births h4:first-child { margin-top: 0; }
+.field-error { display:none; color:#b71c1c; font-size:.9rem; font-weight:700; margin-top:5px; }
+.field.has-error input, .field.has-error select, .field.has-error textarea { border-color:#c62828; box-shadow:0 0 0 3px rgba(198,40,40,.18); }
+.field.has-error .field-error { display:block; }
+.sticky-save { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 12; box-shadow: var(--shadow-md); }
+.form-section { padding:0; overflow:hidden; }
+.form-section > summary { min-height:52px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 16px; cursor:pointer; font-weight:800; color:var(--green-d); list-style:none; }
+.form-section > summary::-webkit-details-marker { display:none; }
+.form-section > summary::after { content:'▸'; font-size:1.3rem; color:var(--muted); transition:transform .18s ease; }
+.form-section[open] > summary::after { transform:rotate(90deg); }
+.form-section-body { padding:0 16px 16px; }
+.nav-item { min-height:56px; font-size:.8rem; }
+.nav-item span { font-size:1.35rem; font-weight:800; color:var(--green-d); }
+@media (min-width:700px){ main{max-width:900px} .stats.home-stats{grid-template-columns:repeat(4,minmax(0,1fr))} }
+@media (max-width:430px){ main{padding:12px} .card{padding:14px} }

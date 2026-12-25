@@ -92,6 +92,14 @@
   function filterAnimals(arr, opts, inHerdCount) {
     return (arr || []).filter(function (a) { return animalMatchesFilters(a, opts, inHerdCount); });
   }
+  // عدّ كل شريحة من تعريف الفلترة نفسه: نستبدل بُعد الشريحة فقط ونبقي بقية الفلاتر،
+  // فيطابق عددها القائمة التي تظهر عند اختيارها مع بقية الشروط الحالية.
+  function filterCount(arr, opts, patch, inHerdCount) {
+    var next = {};
+    Object.keys(opts || {}).forEach(function (k) { next[k] = opts[k]; });
+    Object.keys(patch || {}).forEach(function (k) { next[k] = patch[k]; });
+    return filterAnimals(arr, next, inHerdCount).length;
+  }
 
   /* طلب لمرة واحدة من بطاقات الرئيسية: يصفّر كل فلتر محفوظ متعارض حتى يطابق
      عدد القائمة رقم البطاقة. req: {kind:'newborn', sex:'male'|'female'|'all'} | {kind:'counted'} */
@@ -305,6 +313,7 @@
     isForSale: isForSale,
     animalMatchesFilters: animalMatchesFilters,
     filterAnimals: filterAnimals,
+    filterCount: filterCount,
     applyPendingAnimalRequest: applyPendingAnimalRequest,
     groupAnimals: groupAnimals,
     recentBirths: recentBirths,

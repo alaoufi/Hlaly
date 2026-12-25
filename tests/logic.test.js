@@ -221,3 +221,14 @@ test('استعادة نسخة حالية كاملة تبقى كما هي', () =>
   assert.equal(L.normalizeRestorePayload(null).payload, null);
   assert.equal(L.normalizeRestorePayload({}).payload, null);
 });
+
+test('عدد كل شريحة فلتر يطابق قائمتها من التعريف نفسه', () => {
+  const arr=[A(1,{type:'camel',sex:'male',source:'born',pen_id:2}),A(2,{type:'goat',sex:'female',source:'purchased',pen_id:2}),A(3,{type:'camel',sex:'female',source:'purchased',pen_id:null,designation:'sale'}),A(4,{type:'goat',sex:'male',source:'gift',pen_id:3})];
+  const base={type:'',sourceSel:[],sexSel:[],noPenOnly:false,productionOnly:false,penId:''};
+  assert.equal(L.filterCount(arr,base,{type:'camel'},counted),L.filterAnimals(arr,{...base,type:'camel'},counted).length);
+  assert.equal(L.filterCount(arr,base,{type:'camel'},counted),2);
+  assert.equal(L.filterCount(arr,{...base,type:'camel'},{sexSel:['female']},counted),1);
+  assert.equal(L.filterCount(arr,base,{sourceSel:['sale']},counted),1);
+  assert.equal(L.filterCount(arr,base,{noPenOnly:true,penId:''},counted),1);
+  assert.equal(L.filterCount(arr,base,{productionOnly:true},counted),1);
+});
