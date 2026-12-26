@@ -155,7 +155,11 @@ function inHerdCount(a) {
     if (!countIncludeMales()) return false;
   }
   if (c.sex !== 'both' && a.sex !== c.sex) return true;   // القاعدة لا تنطبق على هذا الجنس
-  if (c.mode === 'manual') return a.source !== 'born';     // المواليد تُضاف يدوياً؛ المشترى/الاهداء يُحتسب
+  // قرار المالك: أي بهيمة تصل عمر البلوغ كما هو محدد لنوعها (matureAgeFor: المُعدّ أو الثابت)
+  // تُضاف للحظيرة تلقائياً، حتى في الوضع اليدوي. الإخراج اليدوي الصريح counted=false أعلاه يبقى.
+  const pubertyAge = matureAgeFor(a.type);
+  if (a.birth && pubertyAge && ageMonths(a.birth) >= pubertyAge) return true;
+  if (c.mode === 'manual') return a.source !== 'born';     // قبل البلوغ: المواليد تُضاف يدوياً؛ المشترى/الاهداء يُحتسب
   if (!c.age) return true;
   if (!a.birth) return a.source !== 'born';   // مولود بلا تاريخ ميلاد = حديث الولادة، يتبع أمّه ولا يُحتسب حتى يبلغ عمر الاحتساب
   return ageMonths(a.birth) >= c.age;
