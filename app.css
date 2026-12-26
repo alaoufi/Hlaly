@@ -480,3 +480,15 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .tag-shape-name { font-size:.78rem; font-weight:700; color:var(--text); line-height:1.15; }
 .tag-shape-none { color:var(--muted); font-size:1.1rem; }
 
+/* منتقي اللون/الشكل قائمة منسدلة تنكمش وتتمدد: رأس بالمختار وسهم، والشبكة عند التمديد فقط */
+.tag-pick-wrap { position:relative; }
+.tag-pick-toggle { width:100%; min-height:48px; font:inherit; cursor:pointer; background:#fff; border:1.5px solid var(--border); border-radius:var(--radius-sm); padding:5px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.tag-pick-toggle .tag-pick-current { display:inline-flex; align-items:center; gap:8px; min-height:38px; }
+.tag-pick-current-tag { display:inline-flex; align-items:center; }
+.tag-pick-current-tag .paddle-svg { width:32px; }
+.tag-pick-current .ear-tag { transform:scale(.82); transform-origin:center; }
+.tag-pick-arrow { color:var(--muted); font-size:1rem; line-height:1; transition:transform .15s ease; }
+.tag-pick-toggle[aria-expanded="true"] { border-color:var(--green); box-shadow:0 0 0 2px var(--green-l); border-radius:var(--radius-sm) var(--radius-sm) 0 0; }
+.tag-pick-toggle[aria-expanded="true"] .tag-pick-arrow { transform:rotate(180deg); }
+.tag-pick-wrap .tag-pick { margin-top:0; border-top:none; border-radius:0 0 var(--radius-sm) var(--radius-sm); }
+.tag-pick-wrap .tag-pick[hidden] { display:none; }

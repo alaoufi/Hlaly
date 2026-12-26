@@ -904,6 +904,11 @@ async function logFieldChanges(key, id, obj) {
     try { await sb.from('mrahi_edit_log').insert({ tbl: key, rec_id: id, field, old_value: oldV, new_value: newV, actor_name }); } catch (e) { /* أفضل جهد */ }
   }
 }
+// آخر حفظ تم لترقيم (إضافة أو تعديل): افتراضي الإضافة التالية لوناً وشكلاً ومكاناً
+function rememberLastTag(a) {
+  if (!a || !String(a.code || '').trim() || !(a.tag_color || a.tag_shape || a.tag_place)) return;
+  try { localStorage.setItem('mrahi_last_tag', JSON.stringify({ tag_color: a.tag_color || '', tag_shape: a.tag_shape || '', tag_place: a.tag_place || '' })); } catch (e) {}
+}
 async function dbInsert(key, obj) {
   // ختم تاريخ الترقيم/الانضمام للحظيرة من الآن فصاعداً لتمييز المتعارضات لاحقاً.
   // الاستعادة تمرّر الحقلين صراحة (ولو فارغين) فلا تُختم بتاريخ الاستعادة.
@@ -913,10 +918,7 @@ async function dbInsert(key, obj) {
     else if (obj.birth && matureAgeFor(obj.type)) { const md = addMonths(obj.birth, matureAgeFor(obj.type)); if (md && md <= todayStr()) obj.joined_date = md; }
   }
   const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; markDataChanged();
-  // افتراضي الإضافة التالية: لون وشكل ومكان آخر ترقيم أُضيف فعلاً
-  if (key === 'animals' && obj && String(obj.code || '').trim() && (obj.tag_color || obj.tag_shape || obj.tag_place)) {
-    try { localStorage.setItem('mrahi_last_tag', JSON.stringify({ tag_color: obj.tag_color || '', tag_shape: obj.tag_shape || '', tag_place: obj.tag_place || '' })); } catch (e) {}
-  }
+  if (key === 'animals') rememberLastTag(obj);   // آخر حفظ تم
   return data;
 }
 function lockedError(msg) { const e = new Error(msg); e.locked = true; return e; }
@@ -934,6 +936,11 @@ async function dbUpdate(key, id, obj, bypassLock) {
     if (!('joined_date' in obj) && obj.counted === true && !(rec && rec.joined_date)) obj.joined_date = todayStr();
   }
   await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error; markDataChanged();
+  // تعديل ترقيم محفوظ يصير افتراضي الإضافة التالية (آخر حفظ تم) — لا تحديثات الحالة وحدها
+  if (key === 'animals' && obj && ['code', 'tag_color', 'tag_shape', 'tag_place'].some(f => f in obj)) {
+    const rec = C.animals.find(x => x.id === id) || {};
+    rememberLastTag(Object.assign({}, rec, obj));
+  }
 }
 async function dbDelete(key, id) {
   if (isEditLocked()) throw lockedError('🔒 الحذف مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
@@ -1816,17 +1823,30 @@ function tagHtml(a) {
   }
   return `<span class="ear-tag ${cls}${white}${place === 'neck' ? ' place-neck' : ''}" style="--tag-bg:${bg};--tag-fg:${fg}" title="${esc(title)}" aria-label="${esc(title + ' رقم ' + a.code)}"><span class="ear-tag-hole" aria-hidden="true"></span><span class="ear-tag-num">${esc(a.code)}</span></span>`;
 }
+// منتقي لون/شكل الوسم قائمة منسدلة تنكمش وتتمدد (قرار مالك): منكمشة افتراضياً تعرض المختار
+// (افتراضيه آخر حفظ تم في الإضافة)، والضغط يمددها والاختيار يطويها — لا شبكة مفتوحة دائماً.
+function tagColorNameHtml(v) {
+  if (!v) return '<span class="tag-color-name tag-color-none">— بدون —</span>';
+  const hex = COLOR_HEX[v] || '#455a64';
+  const light = TAG_DARK_TEXT.includes(v) || !COLOR_HEX[v];
+  return `<span class="tag-color-name${light ? ' light' : ''}${v === 'أبيض' ? ' white' : ''}" style="color:${hex}">${esc(v)}</span>`;
+}
+function tagShapeSummaryHtml(v, color) {
+  if (!v) return '<span class="tag-shape-name tag-shape-none">بدون</span>';
+  return `<span class="tag-pick-current-tag">${tagHtml({ code: '12', tag_shape: v, tag_color: color || OWNER_TAG.tag_color, tag_place: 'ear' })}</span><span class="tag-shape-name">${esc(v)}</span>`;
+}
+function tagPickWrap(label, id, kind, sel, currentHtml, bodyHtml, previewColor) {
+  return `<div class="field tag-pick-field"><label>${label}</label><input type="hidden" id="${id}" value="${esc(sel)}">`
+    + `<div class="tag-pick-wrap" data-pick-kind="${kind}" data-pick-for="${id}"${previewColor != null ? ` data-preview-color="${esc(previewColor)}"` : ''}>`
+    + `<button type="button" class="tag-pick-toggle" aria-expanded="false" aria-haspopup="listbox"><span class="tag-pick-current">${currentHtml}</span><span class="tag-pick-arrow" aria-hidden="true">▾</span></button>`
+    + `<div class="tag-pick tag-${kind}-pick" data-pick-for="${id}" role="listbox" hidden>${bodyHtml}</div></div></div>`;
+}
 // منتقي لون الوسم: اسم اللون مكتوب بلونه (الأصفر أصفر والأحمر أحمر) والأبيض بحدود واضحة
 function tagColorField(label, id, selected) {
   const sel = String(selected || '');
   const list = tagColors(); if (sel && !list.includes(sel)) list.push(sel);
-  const chip = (v) => {
-    if (!v) return `<button type="button" class="tag-color-chip${sel === '' ? ' sel' : ''}" data-v=""><span class="tag-color-name tag-color-none">— بدون —</span></button>`;
-    const hex = COLOR_HEX[v] || '#455a64';
-    const light = TAG_DARK_TEXT.includes(v) || !COLOR_HEX[v];
-    return `<button type="button" class="tag-color-chip${sel === v ? ' sel' : ''}" data-v="${esc(v)}" aria-label="لون ${esc(v)}"><span class="tag-color-name${light ? ' light' : ''}${v === 'أبيض' ? ' white' : ''}" style="color:${hex}">${esc(v)}</span></button>`;
-  };
-  return `<div class="field tag-pick-field"><label>${label}</label><input type="hidden" id="${id}" value="${esc(sel)}"><div class="tag-pick tag-color-pick" data-pick-for="${id}">${chip('')}${list.map(chip).join('')}</div></div>`;
+  const chip = (v) => `<button type="button" class="tag-color-chip${sel === v ? ' sel' : ''}" data-v="${esc(v)}" role="option" aria-selected="${sel === v}"${v ? ` aria-label="لون ${esc(v)}"` : ''}>${tagColorNameHtml(v)}</button>`;
+  return tagPickWrap(label, id, 'color', sel, tagColorNameHtml(sel), chip('') + list.map(chip).join(''));
 }
 // منتقي شكل الوسم: كل شكل مرسوم برقم نموذجي بلون الوسم المختار واسمه تحته — لا قائمة نصية
 function tagShapeField(label, id, selected, previewColor) {
@@ -1834,27 +1854,54 @@ function tagShapeField(label, id, selected, previewColor) {
   const list = tagShapes(); if (sel && !list.includes(sel)) list.push(sel);
   const pc = String(previewColor || '').trim() || OWNER_TAG.tag_color;
   const chip = (v) => {
-    if (!v) return `<button type="button" class="tag-shape-chip${sel === '' ? ' sel' : ''}" data-v=""><span class="tag-shape-preview tag-shape-none">—</span><span class="tag-shape-name">بدون</span></button>`;
-    return `<button type="button" class="tag-shape-chip${sel === v ? ' sel' : ''}" data-v="${esc(v)}" data-shape="${esc(v)}" aria-label="شكل ${esc(v)}"><span class="tag-shape-preview">${tagHtml({ code: '12', tag_shape: v, tag_color: pc, tag_place: 'ear' })}</span><span class="tag-shape-name">${esc(v)}</span></button>`;
+    if (!v) return `<button type="button" class="tag-shape-chip${sel === '' ? ' sel' : ''}" data-v="" role="option" aria-selected="${sel === ''}"><span class="tag-shape-preview tag-shape-none">—</span><span class="tag-shape-name">بدون</span></button>`;
+    return `<button type="button" class="tag-shape-chip${sel === v ? ' sel' : ''}" data-v="${esc(v)}" data-shape="${esc(v)}" role="option" aria-selected="${sel === v}" aria-label="شكل ${esc(v)}"><span class="tag-shape-preview">${tagHtml({ code: '12', tag_shape: v, tag_color: pc, tag_place: 'ear' })}</span><span class="tag-shape-name">${esc(v)}</span></button>`;
   };
-  return `<div class="field tag-pick-field"><label>${label}</label><input type="hidden" id="${id}" value="${esc(sel)}"><div class="tag-pick tag-shape-pick" data-pick-for="${id}">${chip('')}${list.map(chip).join('')}</div></div>`;
+  return tagPickWrap(label, id, 'shape', sel, tagShapeSummaryHtml(sel, pc), chip('') + list.map(chip).join(''), pc);
 }
-// اختيار لون/شكل بالضغط: يحدّث الحقل المخفي (نفس معرّفه القديم فتقرأه val كما كان) ويعلّم المختار،
-// واختيار لون يعيد رسم معاينات الأشكال المجاورة بنفس اللون
+// تمديد/انكماش القائمة، واختيار لون/شكل: يحدّث الحقل المخفي (نفس معرّفه القديم فتقرأه val كما كان)
+// ويعلّم المختار ويطوي القائمة، واختيار لون يعيد رسم معاينات الأشكال المجاورة ورأسها بنفس اللون
 document.addEventListener('click', (e) => {
+  const tg = e.target.closest && e.target.closest('.tag-pick-toggle');
+  if (tg) {
+    const wrap = tg.closest('.tag-pick-wrap');
+    const box = wrap && wrap.querySelector('.tag-pick');
+    if (!box) return;
+    const open = box.hidden;
+    // قائمة واحدة مفتوحة في كل مرة حتى لا تطول الشاشة
+    document.querySelectorAll('.tag-pick-wrap .tag-pick:not([hidden])').forEach(x => { if (x !== box) { x.hidden = true; const t = x.closest('.tag-pick-wrap').querySelector('.tag-pick-toggle'); if (t) t.setAttribute('aria-expanded', 'false'); } });
+    box.hidden = !open;
+    tg.setAttribute('aria-expanded', String(open));
+    if (open) { const selBtn = box.querySelector('button.sel'); if (selBtn) selBtn.scrollIntoView({ block: 'nearest' }); }
+    return;
+  }
   const b = e.target.closest && e.target.closest('.tag-pick button[data-v]');
   if (!b) return;
   const box = b.closest('.tag-pick');
+  const wrap = b.closest('.tag-pick-wrap');
   const input = box && document.getElementById(box.dataset.pickFor);
   if (!input) return;
   input.value = b.dataset.v;
-  box.querySelectorAll('button[data-v]').forEach(x => x.classList.toggle('sel', x === b));
+  box.querySelectorAll('button[data-v]').forEach(x => { x.classList.toggle('sel', x === b); x.setAttribute('aria-selected', String(x === b)); });
+  if (wrap) {
+    const cur = wrap.querySelector('.tag-pick-current');
+    if (cur) cur.innerHTML = wrap.dataset.pickKind === 'color' ? tagColorNameHtml(b.dataset.v) : tagShapeSummaryHtml(b.dataset.v, wrap.dataset.previewColor || OWNER_TAG.tag_color);
+    box.hidden = true;
+    const t = wrap.querySelector('.tag-pick-toggle'); if (t) t.setAttribute('aria-expanded', 'false');
+  }
   input.dispatchEvent(new Event('change', { bubbles: true }));
   if (box.classList.contains('tag-color-pick')) {
     const scope = box.closest('.num-box') || box.closest('.card') || document;
+    const newColor = b.dataset.v || OWNER_TAG.tag_color;
     scope.querySelectorAll('.tag-shape-chip[data-shape] .tag-shape-preview').forEach((p) => {
       const sh = p.closest('.tag-shape-chip').dataset.shape;
-      p.innerHTML = tagHtml({ code: '12', tag_shape: sh, tag_color: b.dataset.v || OWNER_TAG.tag_color, tag_place: 'ear' });
+      p.innerHTML = tagHtml({ code: '12', tag_shape: sh, tag_color: newColor, tag_place: 'ear' });
+    });
+    scope.querySelectorAll('.tag-pick-wrap[data-pick-kind="shape"]').forEach((w) => {
+      w.dataset.previewColor = newColor;
+      const inp = document.getElementById(w.dataset.pickFor);
+      const cur = w.querySelector('.tag-pick-current');
+      if (cur && inp) cur.innerHTML = tagShapeSummaryHtml(inp.value, newColor);
     });
   }
 });
@@ -5302,9 +5349,9 @@ function screenConflicts() {
     <div class="card"><h3>🧪 اختبار رقم وشكل ولون قبل الإضافة</h3>
       <div class="muted" style="margin-bottom:8px">اكتب الرقم واختر الشكل واللون والمكان، واختبر هل هو موجود في الحظيرة بنفس الرقم والشكل واللون. نفس الرقم بشكل أو لون مختلف مسموح.</div>
       ${fInput('الرقم', 'cf_code', '')}
-      ${tagShapeField('شكل الرقم/الوسم', 'cf_shape', OWNER_TAG.tag_shape, OWNER_TAG.tag_color)}
-      ${tagColorField('لون الرقم/الوسم', 'cf_color', OWNER_TAG.tag_color)}
-      ${fSelect('مكان الرقم', 'cf_place', TAG_PLACES, OWNER_TAG.tag_place, '— غير محدّد —')}
+      ${tagShapeField('شكل الرقم/الوسم', 'cf_shape', lastTagDefaults().tag_shape, lastTagDefaults().tag_color)}
+      ${tagColorField('لون الرقم/الوسم', 'cf_color', lastTagDefaults().tag_color)}
+      ${fSelect('مكان الرقم', 'cf_place', TAG_PLACES, lastTagDefaults().tag_place, '— غير محدّد —')}
       <button class="btn" id="cf_test">🧪 اختبار</button>
       <div id="cf_result" style="margin-top:8px"></div>
     </div>

@@ -453,3 +453,22 @@ test('وسم الأذن العريض مثل صورة المالك والأشكا
   assert.ok(css.includes('.tag-pick button.sel'));
   assert.ok(css.includes('.ear-tag.shape-flag') && css.includes('.ear-tag.shape-long'));
 });
+
+test('الأشكال والألوان قائمة منسدلة تنكمش وتتمدد وافتراضيها آخر حفظ تم', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'app.css'), 'utf8');
+  // منكمشة افتراضياً: رأس بالمختار وسهم وشبكة مخفية، والاختيار يطويها
+  assert.ok(app.includes('class="tag-pick-toggle" aria-expanded="false"'));
+  assert.ok(app.includes('role="listbox" hidden'));
+  assert.ok(app.includes("closest('.tag-pick-toggle')"));
+  assert.ok(app.includes('box.hidden = true;'));
+  assert.ok(css.includes('.tag-pick-toggle'));
+  assert.ok(css.includes('.tag-pick-wrap .tag-pick[hidden]'));
+  // آخر حفظ تم: إضافة وتعديل ترقيم يحدّثان الافتراضي، واختبار الإدارة يبدأ منه
+  assert.ok(app.includes('function rememberLastTag(a)'));
+  assert.ok(app.includes("if (key === 'animals') rememberLastTag(obj);"));
+  assert.ok(app.includes('rememberLastTag(Object.assign({}, rec, obj))'));
+  assert.ok(app.includes("tagColorField('لون الرقم/الوسم', 'cf_color', lastTagDefaults().tag_color)"));
+  assert.ok(app.includes("tagShapeField('شكل الرقم/الوسم', 'cf_shape', lastTagDefaults().tag_shape"));
+});
