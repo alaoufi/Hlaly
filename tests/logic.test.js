@@ -396,11 +396,16 @@ test('معاينة توحيد الوسم الأصفر العريض: أعداد �
     A(3, { code: '49', tag_color: 'أصفر', tag_shape: 'وسم أذن عريض', tag_place: 'ear' }),
     A(4, { code: '', tag_color: '', tag_shape: '', tag_place: '' }),
     A(5, { code: '50', status: 'sold', tag_color: '', tag_shape: '', tag_place: '' }),
+    A(6, { code: '60', idkind: 'tag', tag_color: '', tag_shape: 'كي ناري', tag_place: 'body' }),
+    A(7, { code: '70', idkind: 'chip', tag_color: '', tag_shape: '', tag_place: '' }),
+    A(8, { code: 'أم الخير', idkind: 'name', tag_color: '', tag_shape: '', tag_place: '' }),
   ];
   const p = L.bulkTagPreview(arr, target);
-  assert.equal(p.numbered, 3);
+  assert.equal(p.numbered, 4);                    // أي مرقّمة في كل السجلات، والمباعة ضمنها
+  assert.equal(p.numberedPresent, 3);
+  assert.equal(p.numberedOther, 1);
   assert.equal(p.already, 1);
-  assert.deepEqual(ids(p.toChange), [1, 2]);
+  assert.deepEqual(ids(p.toChange), [1, 2, 5]);   // الوسم/الشريحة/الاسم لا تُمسّ
   assert.equal(p.numbered, p.already + p.toChange.length);
   assert.equal(p.conflictGroups.length, 1);       // 48 و٤٨ يتعارضان بعد التوحيد
   assert.equal(p.conflictAnimals, 2);

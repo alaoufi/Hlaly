@@ -5387,15 +5387,15 @@ function screenConflicts() {
   const bulk = MrahiLogic.bulkTagPreview(C.animals, OWNER_TAG);
   view().innerHTML = `
     <div class="card"><h3>🏷️ توحيد الترقيم: وسم أذن عريض أصفر</h3>
-      <div style="display:flex;align-items:center;gap:10px;margin:6px 0">${tagHtml({ code: '012', tag_color: OWNER_TAG.tag_color, tag_shape: OWNER_TAG.tag_shape, tag_place: OWNER_TAG.tag_place })}<span class="muted">نفس شكل ولون وسمك في الصورة، على الأذن. لو أضفت ترقيماً مختلفاً لاحقاً تختار شكله ولونه ويُعرض بهما.</span></div>
+      <div style="display:flex;align-items:center;gap:10px;margin:6px 0">${tagHtml({ code: '012', tag_color: OWNER_TAG.tag_color, tag_shape: OWNER_TAG.tag_shape, tag_place: OWNER_TAG.tag_place })}<span class="muted">أي بهيمة عليها رقم في كل السجلات تُجعَل نفس شكل ولون وسمك في الصورة، على الأذن (${bulk.numberedPresent} حاضرة${bulk.numberedOther ? ' و' + bulk.numberedOther + ' في الأرشيف' : ''}). الوسم الصورة والشريحة والاسم لا تُمسّ.</span></div>
       <div class="stats" style="grid-template-columns:repeat(3,1fr)">
-        <div class="stat"><div class="n">${bulk.numbered}</div><div class="l">مرقّمة في الحظيرة</div></div>
+        <div class="stat"><div class="n">${bulk.numbered}</div><div class="l">مرقّمة في كل السجلات</div></div>
         <div class="stat ${bulk.toChange.length ? 'amber' : 'green'}"><div class="n">${bulk.toChange.length}</div><div class="l">ستتغيّر</div></div>
         <div class="stat green"><div class="n">${bulk.already}</div><div class="l">أصفر عريض أصلاً</div></div>
       </div>
       ${bulk.conflictGroups.length ? `<div class="card" style="margin:8px 0;background:#fff8e1"><div class="li-title">⚠️ بعد التوحيد: ${bulk.conflictGroups.length} مجموعة تعارض (${bulk.conflictAnimals} بهيمة) بنفس الرقم والشكل واللون</div><div class="li-sub">${bulk.conflictGroups.map(g => 'الرقم «' + esc(g.code) + '» (' + g.items.length + ')').join(' • ')}</div></div>` : '<div class="muted" style="margin:6px 0">بعد التوحيد لا تعارض رقم وشكل ولون ✅</div>'}
       ${bulk.toChange.length
-        ? '<button class="btn" id="cf_bulk">🏷️ وحّد الكل أصفر عريضاً (نسخة خارجية أولاً)</button><div class="muted" style="font-size:.82rem;margin-top:6px">لا يُنفَّذ إلا بعد نسخة احتياطية خارجية متحققة وتأكيدك، ولا يتغيّر تاريخ الترقيم المسجل.</div>'
+        ? '<button class="btn" id="cf_bulk">🏷️ وحّد كل مرقّمة أصفر عريضاً (نسخة خارجية أولاً)</button><div class="muted" style="font-size:.82rem;margin-top:6px">لا يُنفَّذ إلا بعد نسخة احتياطية خارجية متحققة وتأكيدك، ولا يتغيّر تاريخ الترقيم المسجل.</div>'
         : '<div class="center-empty">كل الترقيم أصفر عريض على الأذن ✅</div>'}
       <div id="cf_bulk_result" style="margin-top:8px"></div>
     </div>
@@ -5428,11 +5428,11 @@ function screenConflicts() {
     const prev = MrahiLogic.bulkTagPreview(C.animals, OWNER_TAG);
     if (!prev.toChange.length) { toast('كل الترقيم أصفر عريض أصلاً'); screenConflicts(); return; }
     const warn = prev.conflictGroups.length ? `\nبعد التوحيد ${prev.conflictGroups.length} مجموعة تعارض (${prev.conflictAnimals} بهيمة) بنفس الرقم والشكل واللون — راجعها بعد التنفيذ في فحص التعارضات.` : '';
-    if (!await confirm2(`توحيد ${prev.toChange.length} من ${prev.numbered} مرقّمة إلى وسم أذن عريض أصفر على الأذن؟\nتُؤخذ نسخة احتياطية خارجية أولاً، ولا يتغيّر تاريخ الترقيم المسجل.${warn}`)) return;
+    if (!await confirm2(`توحيد ${prev.toChange.length} من ${prev.numbered} مرقّمة في كل السجلات إلى وسم أذن عريض أصفر على الأذن؟\nتُؤخذ نسخة احتياطية خارجية أولاً، ولا يتغيّر تاريخ الترقيم المسجل.${warn}`)) return;
     bb.disabled = true; bb.textContent = '⏳ انتظر لحظات — نسخة احتياطية خارجية أولاً…';
     const bk = await saveManualBackupExternal('قبل توحيد الوسم الأصفر العريض', true);
     if (!bk.ok) {
-      bb.disabled = false; bb.textContent = '🏷️ وحّد الكل أصفر عريضاً (نسخة خارجية أولاً)';
+      bb.disabled = false; bb.textContent = '🏷️ وحّد كل مرقّمة أصفر عريضاً (نسخة خارجية أولاً)';
       box.innerHTML = `<div class="card" style="margin:0;background:#ffebee"><div class="li-title">⛔ لم يُنفَّذ التوحيد</div><div class="li-sub">تعذّرت النسخة الاحتياطية الخارجية (${esc(bk.reason || 'غير متاحة')}) — اختر مجلد النسخ الخارجي من شاشة النسخ الاحتياطي ثم أعد المحاولة. بياناتك كما هي.</div></div>`;
       return;
     }

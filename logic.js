@@ -425,11 +425,17 @@
     else if (entry) { joined = entry; joinedKind = 'entry'; }
     return { codeDate: codeDate, codeDateIsEntry: !a.code_date && !!entry, joinedDate: joined, joinedKind: joinedKind };
   }
-  // معاينة توحيد الترقيم جماعياً (لون/شكل/مكان واحد لكل مرقّمة في الحظيرة):
-  // أعداد من تعريف واحد تطابق القائمة، والتعارضات الناتجة بعد التوحيد قبل أي تنفيذ.
+  // معاينة توحيد الترقيم جماعياً بقرار المالك 2026-12-27: أي بهيمة عليها رقم
+  // في كل السجلات (حاضرة أو أرشيف) تُجعَل أصفر وسم أذن عريض على الأذن،
+  // ولا يشمل الوسم الصورة/الشريحة/الاسم فهي معرّفات مختلفة. أعداد من تعريف
+  // واحد تطابق القائمة، والتعارضات الناتجة تُحسب في الحظيرة الحالية قبل التنفيذ.
+  function isNumberedAnimal(a) {
+    var kind = String((a && a.idkind) || '').trim();
+    return !!(a && normalizeAnimalCode(a.code) && (kind === '' || kind === 'number'));
+  }
   function bulkTagPreview(animals, target) {
     var t = target || {};
-    var numbered = (animals || []).filter(function (a) { return a && a.status === 'present' && normalizeAnimalCode(a.code); });
+    var numbered = (animals || []).filter(isNumberedAnimal);
     var isTarget = function (a) {
       return String(a.tag_color || '').trim() === String(t.tag_color || '').trim() &&
         String(a.tag_shape || '').trim() === String(t.tag_shape || '').trim() &&
@@ -437,12 +443,14 @@
     };
     var toChange = numbered.filter(function (a) { return !isTarget(a); });
     var transformed = (animals || []).map(function (a) {
-      return (a && a.status === 'present' && normalizeAnimalCode(a.code))
+      return isNumberedAnimal(a)
         ? Object.assign({}, a, { tag_color: t.tag_color || '', tag_shape: t.tag_shape || '', tag_place: t.tag_place || '' }) : a;
     });
     var groups = codeColorConflictGroups(transformed);
     return {
       numbered: numbered.length,
+      numberedPresent: numbered.filter(function (a) { return a.status === 'present'; }).length,
+      numberedOther: numbered.filter(function (a) { return a.status !== 'present'; }).length,
       already: numbered.length - toChange.length,
       toChange: toChange,
       conflictGroups: groups,
