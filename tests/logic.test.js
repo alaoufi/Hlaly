@@ -301,3 +301,23 @@ test('تعارض الرقم واللون: نفس الرقم واللون ممن�
   const batch=L.batchCodeColorConflicts(arr,[{code:'300',tag_color:'أحمر'},{code:'٣٠٠',tag_color:'أحمر'},{code:'100',tag_color:'أزرق'}]);
   assert.equal(batch.length,2); assert.equal(batch[0].withinBatch,true); assert.equal(batch[1].existing[0].id,2);
 });
+
+test('فروقات المتعارضة: تاريخ الترقيم والولادة وانضمامها للحظيرة بلا اختراع', () => {
+  // مولودة: الترقيم من تاريخ إدخالها (لا code_date قديم)، والانضمام ببلوغ عمر الاحتساب
+  const born = L.conflictDates({ source:'born', birth:'2026-09-18', created_at:'2026-09-20T10:00:00' }, 7);
+  assert.equal(born.codeDate, '2026-09-20'); assert.equal(born.codeDateIsEntry, true);
+  assert.equal(born.joinedDate, '2027-04-18'); assert.equal(born.joinedKind, 'maturity');
+  // مشتراة: الانضمام بتاريخ الشراء، والترقيم الصريح يقدَّم على الإدخال
+  const bought = L.conflictDates({ source:'purchased', buy_date:'2025-01-05', code_date:'2025-02-01', created_at:'2025-03-01T00:00:00' }, 7);
+  assert.equal(bought.codeDate, '2025-02-01'); assert.equal(bought.codeDateIsEntry, false);
+  assert.equal(bought.joinedDate, '2025-01-05'); assert.equal(bought.joinedKind, 'buy');
+  // انضمام مسجل صراحة يقدَّم على كل مشتق، وفارغ كلياً يرجع فارغاً (يُحذف من البطاقة)
+  const rec = L.conflictDates({ source:'born', birth:'2026-01-01', joined_date:'2026-06-01' }, 7);
+  assert.equal(rec.joinedDate, '2026-06-01'); assert.equal(rec.joinedKind, 'recorded');
+  const empty = L.conflictDates({}, 7);
+  assert.equal(empty.codeDate, null); assert.equal(empty.joinedDate, null);
+  // نسخة قديمة بلا الحقلين: تُضاف فارغة عند الاستعادة فلا تفشل ولا تُختم
+  const norm = L.normalizeRestorePayload({ animals:[{ id:1, code:'48', status:'present' }] });
+  assert.equal(norm.payload.animals[0].code_date, null);
+  assert.equal(norm.payload.animals[0].joined_date, null);
+});

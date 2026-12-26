@@ -401,14 +401,45 @@ function codeColorBlocked(candidates, excludeId) {
   if (!conflicts.length) return false;
   const lines = conflicts.map(c => {
     const col = String(c.candidate.tag_color || '').trim();
-    const who = c.withinBatch ? 'مكرّر داخل الدفعة نفسها' : c.existing.map(a => animalLink(a) + (animalPenName(a) ? ' • ' + esc(animalPenName(a)) : '')).join('، ');
-    return `<div class="card" style="margin:6px 0"><div class="li-title">⚠️ الرقم «${esc(c.candidate.code)}»${col ? ' • اللون ' + esc(col) + colorDot(col) : ' • بلا لون'}</div><div class="li-sub">موجود في الحظيرة: ${who}</div></div>`;
+    const who = c.withinBatch ? '<div class="li-sub">مكرّر داخل الدفعة نفسها</div>' : '<div class="li-sub">موجود في الحظيرة:</div>' + c.existing.map(conflictCard).join('');
+    return `<div class="card" style="margin:6px 0"><div class="li-title">⚠️ الرقم «${esc(c.candidate.code)}»${col ? ' • اللون ' + esc(col) + colorDot(col) : ' • بلا لون'}</div>${who}</div>`;
   }).join('');
   openModal('⛔ تعارض رقم ولون', `<div class="muted" style="margin-bottom:8px">لا يُحفظ رقم موجود بنفس الرقم واللون في الحظيرة. غيّر الرقم أو اللون ثم احفظ.</div>${lines}<button class="btn outline" id="cc_close" style="margin-top:8px">فهمت</button>`,
     () => { bindCards(document.getElementById('modalRoot')); const b = document.getElementById('cc_close'); if (b) b.addEventListener('click', closeModal); });
   return true;
 }
 const penLink = (a, icon) => { const n = animalPenName(a); const pre = icon === false ? '' : '🏠 '; return n ? (a.status === 'present' && a.pen_id != null ? `<span class="alink" data-penlink="${a.pen_id}" data-pentype="${esc(a.type || '')}" role="link" tabindex="0">${pre}${esc(n)}</span>` : pre + esc(n)) : ''; };   // الرقم الداخلي للنظام لا يُعرض في الواجهة (داخلي فقط)
+
+// بطاقة بهيمة متعارضة بفروقاتها الظاهرة حتى تُميَّز عن صاحبة نفس الرقم واللون:
+// تاريخ الترقيم، تاريخ الولادة، تاريخ انضمامها للحظيرة، العمر، الأم، الأب، المصدر، الحظيرة وغيرها.
+// الحقول الفارغة محذوفة، والضغط على البطاقة ينقل لبطاقة البهيمة، وروابط الأم/الأب/الحظيرة تعمل داخلها.
+function conflictCard(a) {
+  const d = MrahiLogic.conflictDates(a, matureAgeFor(a.type));
+  const mother = motherAnimalOf(a), father = fatherAnimalOf(a);
+  const off = C.animals.filter(x => x.mother_id === a.id || x.father_id === a.id).length;
+  const joinedNote = d.joinedKind === 'buy' ? ' (تاريخ الشراء)'
+    : d.joinedKind === 'maturity' ? (daysUntil(d.joinedDate) > 0 ? ' (متوقّع عند بلوغ عمر الاحتساب)' : ' (بلوغ عمر الاحتساب)')
+    : d.joinedKind === 'entry' ? ' (تاريخ إدخالها)' : '';
+  const rows = [
+    d.codeDate ? row('🏷️ تاريخ الترقيم', fmtDate(d.codeDate) + (d.codeDateIsEntry ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : '',
+    a.birth ? row('🎂 تاريخ الولادة', fmtDate(a.birth)) : '',
+    d.joinedDate ? row('🏠 تاريخ انضمامها للحظيرة', fmtDate(d.joinedDate) + (joinedNote ? ' <span class="muted">' + joinedNote.trim() + '</span>' : '')) : '',
+    a.birth && ageText(a.birth) ? row('🎂 العمر', ageText(a.birth)) : '',
+    mother || a.mother_name ? row('🤱 الأم', mother ? animalLink(mother) : esc(a.mother_name)) : '',
+    father || a.father_name ? row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)) : '',
+    row('المصدر', arOf(SOURCE, a.source || 'purchased') + ((a.source || 'purchased') === 'purchased' && a.buy_date && d.joinedKind !== 'buy' ? ' • شراء ' + fmtDate(a.buy_date) : '')),
+    animalPenName(a) ? row('🏠 الحظيرة', penLink(a, false)) : '',
+    a.name ? row('الاسم', esc(a.name)) : '',
+    a.color ? row('لون البهيمة', esc(a.color)) : '',
+    a.tag_shape ? row('🔷 شكل الوسم', esc(a.tag_shape)) : '',
+    a.sex === 'male' && a.purpose ? row('غرض الذكر', arOf(MALE_PURPOSE, a.purpose)) : '',
+    a.designation ? row('الغرض', arOf(DESIGN, a.designation)) : '',
+    row('الاحتساب في الحظيرة', inHerdCount(a) ? 'محتسَبة' : 'تتبع أمّها (غير محتسَبة)'),
+    off ? row('👶 عدد إنجابها', String(off)) : '',
+    a.notes ? row('ملاحظات', esc(a.notes)) : '',
+  ].filter(Boolean).join('');
+  return `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div>${rows}</div>`;
+}
 // مصطلحات الذكر/الأنثى حسب النوع والعمر (قابلة للتخصيص من الإعدادات؛ العمر غير المعروف = بالغ «أكثر من الحدّ»)
 let _terms = null;
 function loadTerms() { try { return JSON.parse(localStorage.getItem('mrahi_terms') || '{}') || {}; } catch (e) { return {}; } }
@@ -821,11 +852,23 @@ async function logFieldChanges(key, id, obj) {
     try { await sb.from('mrahi_edit_log').insert({ tbl: key, rec_id: id, field, old_value: oldV, new_value: newV, actor_name }); } catch (e) { /* أفضل جهد */ }
   }
 }
-async function dbInsert(key, obj) { const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; markDataChanged(); return data; }
+async function dbInsert(key, obj) {
+  // ختم تاريخ الترقيم/الانضمام للحظيرة من الآن فصاعداً لتمييز المتعارضات لاحقاً.
+  // الاستعادة تمرّر الحقلين صراحة (ولو فارغين) فلا تُختم بتاريخ الاستعادة.
+  if (key === 'animals' && obj && !('code_date' in obj) && String(obj.code || '').trim()) obj.code_date = todayStr();
+  if (key === 'animals' && obj && !('joined_date' in obj) && obj.status === 'present' && obj.source && obj.source !== 'born') obj.joined_date = obj.buy_date || todayStr();
+  const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; markDataChanged(); return data;
+}
 function lockedError(msg) { const e = new Error(msg); e.locked = true; return e; }
 // bypassLock: تستخدمها فقط تحديثات «إضافة» ضمنية (تسجيل ولادة/سونار/إجهاض/مكتبة تلقائية) — كل تعديل/حذف حقيقي يُقفل افتراضياً
 async function dbUpdate(key, id, obj, bypassLock) {
   if (!bypassLock && isEditLocked()) throw lockedError('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
+  if (key === 'animals' && obj) {
+    const rec = C.animals.find(x => x.id === id);
+    // تغيير الرقم = ترقيم جديد بتاريخ اليوم؛ وإضافة يدوية لعدد الحظيرة = تاريخ انضمامها إن لم يُسجَّل
+    if (!('code_date' in obj) && 'code' in obj && String(obj.code || '').trim() && String((rec && rec.code) || '').trim() !== String(obj.code).trim()) obj.code_date = todayStr();
+    if (!('joined_date' in obj) && obj.counted === true && !(rec && rec.joined_date)) obj.joined_date = todayStr();
+  }
   await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error; markDataChanged();
 }
 async function dbDelete(key, id) {
@@ -834,7 +877,7 @@ async function dbDelete(key, id) {
 }
 // تسميات وقيم الحقول للعرض داخل سجل التعديلات (عربي مفهوم بدل أسماء الأعمدة التقنية)
 const EDIT_LOG_FIELD_LABELS = {
-  animals: { type: 'نوع الحلال', pen_id: 'الحظيرة', idkind: 'نوع المعرّف الخارجي', code: 'المعرّف الخارجي/الوسم', name: 'الاسم/المسمى', tag_color: 'لون الوسم', tag_shape: 'شكل الوسم', sex: 'الجنس', purpose: 'غرض الذكر', source: 'المصدر', designation: 'الغرض', buy_price: 'سعر الشراء', birth: 'تاريخ الميلاد', color: 'اللون', status: 'الحالة', mother_id: 'الأم', mother_name: 'الأم (نصّ)', father_name: 'الأب/الفحل', notes: 'ملاحظات', sale_date: 'تاريخ البيع', sale_price: 'سعر البيع', dead_date: 'تاريخ النفوق', gift_date: 'تاريخ الإهداء', gift_to: 'أُهديت إلى', missing_date: 'تاريخ الفقد', slaughter_date: 'تاريخ الذبح' },
+  animals: { type: 'نوع الحلال', pen_id: 'الحظيرة', idkind: 'نوع المعرّف الخارجي', code: 'المعرّف الخارجي/الوسم', name: 'الاسم/المسمى', tag_color: 'لون الوسم', tag_shape: 'شكل الوسم', sex: 'الجنس', purpose: 'غرض الذكر', source: 'المصدر', designation: 'الغرض', buy_price: 'سعر الشراء', birth: 'تاريخ الميلاد', color: 'اللون', status: 'الحالة', mother_id: 'الأم', mother_name: 'الأم (نصّ)', father_name: 'الأب/الفحل', notes: 'ملاحظات', sale_date: 'تاريخ البيع', sale_price: 'سعر البيع', dead_date: 'تاريخ النفوق', gift_date: 'تاريخ الإهداء', gift_to: 'أُهديت إلى', missing_date: 'تاريخ الفقد', slaughter_date: 'تاريخ الذبح', code_date: 'تاريخ الترقيم', joined_date: 'تاريخ الانضمام للحظيرة', buy_date: 'تاريخ الشراء' },
 };
 function editLogFieldLabel(tbl, field) { return (EDIT_LOG_FIELD_LABELS[tbl] && EDIT_LOG_FIELD_LABELS[tbl][field]) || field; }
 function editLogValueDisplay(tbl, field, v) {
@@ -4753,7 +4796,7 @@ function renderInspect() {
   if (inspectTab === 'dups') {
     const dups = MrahiLogic.codeColorConflictGroups(C.animals);
     body.innerHTML = dups.length
-      ? `<div class="muted" style="margin:4px 0 8px">تعارضات الرقم واللون في الحظيرة (${dups.length} مجموعة) — نفس الرقم بلون مختلف مسموح.</div>` + dups.map(g => `<div class="card"><div class="li-title">⚠️ الرقم «${esc(g.code)}»${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} مكرّر (${g.items.length})</div>${g.items.map(aMini).join('')}</div>`).join('')
+      ? `<div class="muted" style="margin:4px 0 8px">تعارضات الرقم واللون في الحظيرة (${dups.length} مجموعة) — نفس الرقم بلون مختلف مسموح.</div>` + dups.map(g => `<div class="card"><div class="li-title">⚠️ الرقم «${esc(g.code)}»${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} مكرّر (${g.items.length})</div>${g.items.map(conflictCard).join('')}</div>`).join('')
       : '<div class="center-empty">لا يوجد تعارض رقم ولون في الحظيرة ✅</div>';
     bindCards(body); return;
   }
@@ -5033,7 +5076,7 @@ function screenConflicts() {
       </div>
       <button class="btn outline" id="cf_run" style="margin-top:8px">🔍 إعادة الفحص</button>
       ${groups.length
-        ? groups.map(g => `<div class="card" style="margin:8px 0"><div class="li-title">⚠️ الرقم «${esc(g.code)}»${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} (${g.items.length})</div>${g.items.map(a => `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div></div>`).join('')}</div>`).join('')
+        ? groups.map(g => `<div class="card" style="margin:8px 0"><div class="li-title">⚠️ الرقم «${esc(g.code)}»${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} (${g.items.length})</div>${g.items.map(conflictCard).join('')}</div>`).join('')
         : '<div class="center-empty">لا يوجد تعارض رقم ولون في الحظيرة ✅</div>'}
     </div>`;
   bindCards(view());
@@ -5044,7 +5087,7 @@ function screenConflicts() {
     if (!code) { box.innerHTML = '<div class="muted">اكتب الرقم أولاً.</div>'; return; }
     const hits = MrahiLogic.findCodeColorConflicts(C.animals, { code, tag_color: color }, null);
     box.innerHTML = hits.length
-      ? `<div class="card" style="margin:0;background:#fff8e1"><div class="li-title">⛔ موجود — الرقم «${esc(code)}»${color ? ' باللون ' + esc(color) : ' بلا لون'} (${hits.length})</div>${hits.map(a => `<div class="li-sub">في الحظيرة: ${animalLink(a)}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div>`).join('')}</div>`
+      ? `<div class="card" style="margin:0;background:#fff8e1"><div class="li-title">⛔ موجود — الرقم «${esc(code)}»${color ? ' باللون ' + esc(color) : ' بلا لون'} (${hits.length})</div><div class="li-sub">في الحظيرة:</div>${hits.map(conflictCard).join('')}</div>`
       : `<div class="card" style="margin:0;background:#e8f5e9"><div class="li-title">✅ متاح — الرقم «${esc(code)}»${color ? ' باللون ' + esc(color) : ' بلا لون'} غير موجود في الحظيرة</div></div>`;
     bindCards(box);
   });

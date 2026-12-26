@@ -211,7 +211,7 @@
     animals: { code:'', name:'', type:'', sex:'', status:'present', source:'purchased',
       birth:null, pen:'', pen_id:null, mother_id:null, father_id:null, mother_name:'',
       father_name:'', color:'', notes:'', designation:'', purpose:'', idkind:'',
-      tag_color:'', tag_shape:'', buy_date:null, buy_price:null, sale_date:null,
+      tag_color:'', tag_shape:'', buy_date:null, buy_price:null, code_date:null, joined_date:null, sale_date:null,
       sale_price:null, dead_date:null, gift_date:null, gift_to:'', missing_date:null,
       slaughter_date:null },
     matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'' },
@@ -380,6 +380,28 @@
       .map(function (k) { return { key: k, code: map[k][0].code, color: String(map[k][0].tag_color || '').trim(), items: map[k] }; })
       .sort(function (x, y) { return normalizeAnimalCode(x.code).localeCompare(normalizeAnimalCode(y.code), 'ar', { numeric: true }); });
   }
+  function addMonthsIso(iso, months) {
+    var d = new Date(asciiDigits(iso).slice(0, 10) + 'T00:00:00');
+    if (isNaN(d.getTime()) || !months) return null;
+    d.setMonth(d.getMonth() + months);
+    return d.toISOString().slice(0, 10);
+  }
+  // تواريخ تمييز البهائم المتعارضة من بيانات موجودة فعلاً، بلا اختراع:
+  // تاريخ الترقيم الصريح (code_date، يُختم عند الترقيم/تغيير الرقم) وإلا تاريخ إدخالها،
+  // وتاريخ انضمامها للحظيرة الصريح (joined_date) وإلا تاريخ الشراء للمشتراة،
+  // وللمولودة تاريخ بلوغ عمر الاحتساب/البلوغ (birth + عمر النوع)، وإلا تاريخ إدخالها.
+  // kind يوضح مصدر كل تاريخ للواجهة حتى لا يُعرض المشتق كأنه مسجل.
+  function conflictDates(a, matureMonths) {
+    a = a || {};
+    var entry = a.created_at ? asciiDigits(a.created_at).slice(0, 10) : null;
+    var codeDate = a.code_date ? asciiDigits(a.code_date).slice(0, 10) : entry;
+    var joined = null, joinedKind = '';
+    if (a.joined_date) { joined = asciiDigits(a.joined_date).slice(0, 10); joinedKind = 'recorded'; }
+    else if ((a.source || 'purchased') === 'purchased' && a.buy_date) { joined = asciiDigits(a.buy_date).slice(0, 10); joinedKind = 'buy'; }
+    else if (a.source === 'born' && a.birth && matureMonths) { joined = addMonthsIso(a.birth, matureMonths); joinedKind = 'maturity'; }
+    else if (entry) { joined = entry; joinedKind = 'entry'; }
+    return { codeDate: codeDate, codeDateIsEntry: !a.code_date && !!entry, joinedDate: joined, joinedKind: joinedKind };
+  }
   // تعارضات دفعة مرشّحة: ضد الموجود في الحظيرة وداخل الدفعة نفسها
   function batchCodeColorConflicts(animals, candidates, excludeId) {
     var out = [], seen = {};
@@ -400,6 +422,7 @@
     findCodeColorConflicts: findCodeColorConflicts,
     codeColorConflictGroups: codeColorConflictGroups,
     batchCodeColorConflicts: batchCodeColorConflicts,
+    conflictDates: conflictDates,
     uniqueAnimalByText: uniqueAnimalByText,
     filterPrintText: filterPrintText,
     filterPrintDetail: filterPrintDetail,
