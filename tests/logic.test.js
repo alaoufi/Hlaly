@@ -428,7 +428,10 @@ test('كل الألوان والأشكال المعروفة للترقيم مو�
   const fs = require('node:fs'); const path = require('node:path');
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   for (const c of ['أصفر','فيروزي','ذهبي','فضي','كحلي','عنابي','زيتوني','ليموني','مرجاني','خزامي','بيج','كريمي']) assert.ok(app.includes(`'${c}'`), c);
-  for (const sh of ['وسم أذن عريض','وسم أذن صغير','راية/علم','معيّن','خماسي','سداسي','ثماني','شبه منحرف','درع','قطرة','ورقة شجر','هلال','سهم','مدالية','طوق عريض','سلسلة']) assert.ok(app.includes(`'${sh}'`), sh);
+  for (const sh of ['وسم أذن عريض','وسم طويل ضيق','وسم أذن صغير','راية عريضة','زر/قرص','زر إلكتروني','شريط حلقي','مشبك معدني','سوار رجل','بطاقة طوق','مدالية','طوق عريض','سلسلة']) assert.ok(app.includes(`'${sh}'`), sh);
+  // لا أشكال اجتهادية ما تباع في السوق في قائمة الخيارات
+  const def = app.match(/const TAG_SHAPES_DEF = \[(.*?)\];/)[1];
+  for (const sh of ['مثلث','معيّن','خماسي','سداسي','ثماني','شبه منحرف','درع','قطرة','ورقة شجر','هلال','سهم','نجمة','قلب','دائري','بيضاوي','مربع','مستطيل']) assert.ok(!def.includes(`'${sh}'`), sh);
 });
 
 test('وسم الأذن العريض مثل صورة المالك والأشكال والألوان ظاهرة في الإضافة والتعديل', () => {
@@ -444,14 +447,19 @@ test('وسم الأذن العريض مثل صورة المالك والأشكا
   assert.ok(!app.includes("fSelect('شكل الرقم/الوسم'"));
   // المنتقيان في المداخل الستة: مواليد/إضافة وتعديل/نتاج/ولادة/جماعية/إدارة
   for (const id of ['f_tagcolor', 'f_tagshape', 'of_tagcolor', 'of_tagshape', 'b_tagcolor', 'b_tagshape', 'bk_tagcolor', 'bk_tagshape', 'cf_color', 'cf_shape']) assert.ok(app.includes("'" + id + "'"), id);
-  assert.ok(app.includes("tagColorField('لون الرقم/الوسم', prefix + '_tagcolor_' + i"));
-  assert.ok(app.includes("tagShapeField('شكل الرقم/الوسم', prefix + '_tagshape_' + i"));
+  assert.ok(app.includes("tagColorField('لون الرقم', prefix + '_tagcolor_' + i"));
+  assert.ok(app.includes("tagShapeField('شكل الرقم/الوسم (صورة)', prefix + '_tagshape_' + i"));
   // اللون مكتوب بلونه والأبيض بحدود، والشكل مرسوم بمعاينة
   assert.ok(app.includes('class="tag-color-name'));
   assert.ok(css.includes('.tag-color-name.white'));
   assert.ok(app.includes('tag-shape-preview'));
   assert.ok(css.includes('.tag-pick button.sel'));
   assert.ok(css.includes('.ear-tag.shape-flag') && css.includes('.ear-tag.shape-long'));
+  // أشكال أخرى حقيقية مرسومة SVG + أشكال وسم صورة بلا لون + أماكن أوسع
+  for (const sh of ['وسم طويل ضيق','راية عريضة','زر إلكتروني','شريط حلقي','مشبك معدني','سوار رجل','بطاقة طوق','كي بارد','كي ناري','قص أذن','وشم أذن','دهان']) assert.ok(app.includes(sh), sh);
+  assert.ok(app.includes('function shapeTagSvg') && app.includes('function wasmSvg'));
+  assert.ok(app.includes("a.idkind === 'name'") && app.includes("a.idkind === 'tag'"));
+  for (const pl of ['سوار بالرجل','على الجسم','على القرن']) assert.ok(app.includes(pl), pl);
 });
 
 test('الأشكال والألوان قائمة منسدلة تنكمش وتتمدد وافتراضيها آخر حفظ تم', () => {
@@ -469,6 +477,13 @@ test('الأشكال والألوان قائمة منسدلة تنكمش وتت�
   assert.ok(app.includes('function rememberLastTag(a)'));
   assert.ok(app.includes("if (key === 'animals') rememberLastTag(obj);"));
   assert.ok(app.includes('rememberLastTag(Object.assign({}, rec, obj))'));
-  assert.ok(app.includes("tagColorField('لون الرقم/الوسم', 'cf_color', lastTagDefaults().tag_color)"));
-  assert.ok(app.includes("tagShapeField('شكل الرقم/الوسم', 'cf_shape', lastTagDefaults().tag_shape"));
+  assert.ok(app.includes("tagColorField('لون الرقم', 'cf_color', lastTagDefaults().tag_color)"));
+  assert.ok(app.includes("tagShapeField('شكل الرقم/الوسم (صورة)', 'cf_shape', lastTagDefaults().tag_shape"));
+});
+
+test('فصل المعرّف: رقم لون وشكل ومكان، وسم شكل صورة ومكان بلا لون، اسم وحده', () => {
+  assert.deepEqual(L.idKindFields('number'), { code: true, color: true, shape: true, place: true, date: true });
+  assert.deepEqual(L.idKindFields('tag'), { code: true, color: false, shape: true, place: true, date: true });
+  assert.deepEqual(L.idKindFields('name'), { code: true, color: false, shape: false, place: false, date: false });
+  assert.deepEqual(L.idKindFields('none'), { code: false, color: false, shape: false, place: false, date: false });
 });

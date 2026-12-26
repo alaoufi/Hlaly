@@ -463,7 +463,20 @@
     return out;
   }
 
+  // فصل المعرّف بقرار المالك: رقم له مكان ولون وشكل، وسم له شكل صورة ومكان (بلا لون)،
+  // اسم وحده، شريحة برقمها فقط، و«لون/علامة» قديم يبقى كما كان حتى لا تنكسر بياناته.
+  function idKindFields(kind) {
+    switch (kind || 'number') {
+      case 'number': return { code: true, color: true, shape: true, place: true, date: true };
+      case 'tag': return { code: true, color: false, shape: true, place: true, date: true };
+      case 'color': return { code: false, color: true, shape: true, place: true, date: true };
+      case 'name': case 'chip': return { code: true, color: false, shape: false, place: false, date: false };
+      default: return { code: false, color: false, shape: false, place: false, date: false };
+    }
+  }
+
   return {
+    idKindFields: idKindFields,
     normalizeAnimalCode: normalizeAnimalCode,
     codeColorKey: codeColorKey,
     findCodeColorConflicts: findCodeColorConflicts,

@@ -492,3 +492,12 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .tag-pick-toggle[aria-expanded="true"] .tag-pick-arrow { transform:rotate(180deg); }
 .tag-pick-wrap .tag-pick { margin-top:0; border-top:none; border-radius:0 0 var(--radius-sm) var(--radius-sm); }
 .tag-pick-wrap .tag-pick[hidden] { display:none; }
+
+/* أشكال ترقيم/وسم SVG الجديدة وفصل الرقم/الوسم/الاسم */
+.ear-tag .shape-svg { height:48px; width:auto; display:block; filter:drop-shadow(0 1px 1px rgba(0,0,0,.22)); }
+.ear-tag.shape-long-narrow .shape-svg { height:56px; }
+.ear-tag.shape-flag-wide .shape-svg, .ear-tag.shape-loop .shape-svg, .ear-tag.shape-legband .shape-svg, .ear-tag.shape-metal-clip .shape-svg { height:36px; }
+.tag-shape-preview .shape-svg { height:46px; }
+.tag-shape-preview .ear-tag.shape-long-narrow .shape-svg { height:54px; }
+.id-name { font-weight:800; }
+.id-chip { font-weight:700; background:#eceff1; border:1px solid #b0bec5; border-radius:999px; padding:2px 9px; }
