@@ -492,3 +492,34 @@ test('فصل المعرّف: رقم لون وشكل ومكان، وسم شكل �
   assert.deepEqual(L.idKindFields('name'), { code: true, color: false, shape: false, place: false, date: false });
   assert.deepEqual(L.idKindFields('none'), { code: false, color: false, shape: false, place: false, date: false });
 });
+
+test('الأم والأب من نفس نوع الحلال فقط: إبل لا تظهر لها أرقام الماعز', () => {
+  const arr = [
+    A(1, { type: 'camel', sex: 'female', code: '10' }),
+    A(2, { type: 'goat', sex: 'female', code: '48' }),
+    A(3, { type: 'camel', sex: 'male', purpose: 'sire', code: '7' }),
+    A(4, { type: 'goat', sex: 'male', purpose: 'sire', code: '9' }),
+    A(5, { type: 'sheep', sex: 'female', code: '48' }),
+  ];
+  assert.deepEqual(ids(L.parentCandidates(arr, 'camel', 'female', 0)), [1]);
+  assert.deepEqual(ids(L.parentCandidates(arr, 'camel', 'male', 0)), [3]);
+  assert.deepEqual(ids(L.parentCandidates(arr, 'goat', 'female', 2)), []);   // استثناء نفسها
+  assert.deepEqual(L.parentCandidates(arr, '', 'female', 0), []);            // بلا نوع مختار لا قائمة أصلاً
+  assert.equal(L.parentCandidates(arr, 'camel', 'female', 0).length, 1);     // العدد يطابق القائمة
+  // فحل خارجي: نفس النوع فقط، ومجهول النوع لا يظهر لأي نوع
+  assert.equal(L.sireMatchesType({ type: 'camel' }, 'camel'), true);
+  assert.equal(L.sireMatchesType({ type: 'goat' }, 'camel'), false);
+  assert.equal(L.sireMatchesType({ type: '' }, 'camel'), false);
+  assert.equal(L.sireMatchesType({ type: 'camel' }, ''), false);
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  // الإضافة/التعديل: الأم مفلترة بالنوع وتُبنى من جديد عند تغييره، وحماية عند الحفظ
+  assert.ok(app.includes("mothersOfType(a ? a.type : (animalFilter || 'sheep'), id)"));
+  assert.ok(app.includes("rebuildMotherSelect(val('f_type'), id)"));
+  assert.ok(app.includes("toast('الأم يجب أن تكون من نفس نوع الحلال')"));
+  // النتاج والولادة والتلقيح: الفحل بنوع الأم، والتلقيح بلا أم مختارة بلا قائمة فحول
+  assert.ok(app.includes("sireSelectHtml('of_fatherSel'") && app.includes('mother.type'));
+  assert.ok(app.includes("sireSelectHtml('b_sireSel'") && app.includes('mother ? mother.type : null'));
+  assert.ok(app.includes("rebuildSireSelect('m_sireSel', mom ? mom.type : null"));
+  assert.ok(!app.includes('!s.type || s.type === type'));   // لا فحل خارجي مجهول النوع في أي قائمة
+});

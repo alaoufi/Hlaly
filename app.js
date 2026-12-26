@@ -246,9 +246,19 @@ function fSelect(label, id, options, selected, blank, extra = '', cls = '') {
   const opts = (blank ? `<option value="">${blank}</option>` : '') + options.map(o => `<option value="${o.k}" ${o.k === selected ? 'selected' : ''}>${o.ar}</option>`).join('');
   return `<div class="field ${cls}"><label>${label}</label><select id="${id}" ${extra}>${opts}</select></div>`;
 }
-function fAnimalSelect(label, id, selectedId, list, blank = '— اختر —') {
-  const opts = `<option value="">${blank}</option>` + list.map(a => `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.code || '—')}${a.name ? ' • ' + esc(a.name) : ''}</option>`).join('');
+function fAnimalSelect(label, id, selectedId, list, blank = '— اختر —', showType = false) {
+  const opts = `<option value="">${blank}</option>` + list.map(a => `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.code || '—')}${a.name ? ' • ' + esc(a.name) : ''}${showType && a.type ? ' • ' + esc(arOf(TYPES, a.type)) : ''}</option>`).join('');
   return `<div class="field"><label>${label}</label><select id="${id}">${opts}</select></div>`;
+}
+// أمهات نفس نوع الحلال فقط (قرار المالك 2026-12-27): اختيار إبل لا تظهر فيه أرقام الماعز أبداً.
+const mothersOfType = (type, excludeId) => MrahiLogic.parentCandidates(C.animals, type, 'female', excludeId);
+// إعادة بناء قائمة الأم عند تغيير نوع الحلال، مع إبقاء المختارة إن كانت من النوع الجديد ومسحها إن لم تكن
+function rebuildMotherSelect(type, excludeId) {
+  const el = document.getElementById('f_mother'); if (!el) return;
+  const prev = parseInt(el.value, 10) || 0;
+  const list = mothersOfType(type, excludeId);
+  el.innerHTML = `<option value="">— بدون —</option>` + list.map(a => `<option value="${a.id}">${esc(a.code || '—')}${a.name ? ' • ' + esc(a.name) : ''}</option>`).join('');
+  el.value = list.some(a => a.id === prev) ? String(prev) : '';
 }
 // فحول الحظيرة الموجودة حالياً (ملك صاحب الحظيرة) — تُستخدم لملء حقل الفحل تلقائياً في التلقيح/الولادة
 const siresList = () => C.animals.filter(a => a.sex === 'male' && a.purpose === 'sire' && a.status === 'present');
@@ -281,10 +291,11 @@ function sireLineageChain(nameOrCode) {
   return chain;
 }
 // الفحل لا يمكن أن يكون من نوع حلال غير نوع البهيمة (لا فحل ماعز لأب إبل مثلاً) — type يحصر الخيارات بنوع واحد فقط.
-// الفحول الخارجية القديمة المُضافة قبل وجود حقل النوع (type غائب) تبقى ظاهرة لكل الأنواع احتياطاً حتى تُعدَّل يدوياً.
+// قرار المالك 2026-12-27: ما يظهر إلا من نفس النوع، فالفحل الخارجي مجهول النوع لا يظهر حتى يُحدَّد نوعه من سجله،
+// وبلا نوع مختار بعد لا تظهر قائمة فحول أصلاً حتى لا تختلط أرقام الأنواع.
 function sireOptionsInner(type, placeholder) {
-  const sires = siresList().filter(s => !type || s.type === type);
-  const ext = loadExternalSires().filter(s => !type || !s.type || s.type === type);
+  const sires = MrahiLogic.parentCandidates(siresList(), type, 'male', 0);
+  const ext = loadExternalSires().filter(s => MrahiLogic.sireMatchesType(s, type));
   if (!sires.length && !ext.length) return '';
   const ph = placeholder || '— اختر فحلاً (من الحظيرة أو خارجها)، أو اترك فارغاً واكتب يدوياً —';
   return `<option value="">${ph}</option>`
@@ -296,11 +307,11 @@ function sireSelectHtml(id, placeholder, type, label) {
   return `<div class="field${inner ? '' : ' hidden'}" id="${id}_wrap">${inner ? `${label ? `<label>${label}</label>` : ''}<select id="${id}">${inner}</select>` : ''}</div>`;
 }
 // يعيد بناء قائمة الفحول عند تغيّر نوع الحلال (مثلاً في نموذج إضافة/تعديل بهيمة) — onRebind تُعاد فيها ربط أحداث التغيير لأن العنصر استُبدل
-function rebuildSireSelect(id, type, placeholder, onRebind) {
+function rebuildSireSelect(id, type, placeholder, onRebind, label) {
   const wrap = document.getElementById(id + '_wrap'); if (!wrap) return;
   const inner = sireOptionsInner(type, placeholder);
   wrap.classList.toggle('hidden', !inner);
-  wrap.innerHTML = inner ? `<select id="${id}">${inner}</select>` : '';
+  wrap.innerHTML = inner ? `${label ? `<label>${label}</label>` : ''}<select id="${id}">${inner}</select>` : '';
   if (inner && onRebind) onRebind();
 }
 // يحلّ قيمة اختيار موحّدة (a:<id> داخلي أو e:<id> خارجي) إلى {code, name} جاهزَين لملء الحقول
@@ -440,9 +451,9 @@ const internalNo = () => '';
 // رابط لأي بهيمة قابلة للانتقال: الضغط يفتح بطاقتها، ويوقف انتشار الضغط حتى لا يفتح البطاقة الحاوية بدلها
 const animalLink = (a, label) => a ? `<span class="alink" data-alink="${a.id}" role="link" tabindex="0">${label != null ? label : display(a)}</span>` : '—';
 // الأم: بالربط المباشر أولاً، وإلا مطابقة نصّية فريدة (رقم/اسم) لأنثى من نفس النوع
-const motherAnimalOf = (a) => (a && a.mother_id ? animalById(a.mother_id) : null) || (a ? MrahiLogic.uniqueAnimalByText(C.animals, a.mother_name, 'female', a.type) : null);
+const motherAnimalOf = (a) => { const m = a && a.mother_id ? animalById(a.mother_id) : null; return (m && m.type === a.type && m.sex === 'female' ? m : null) || (a ? MrahiLogic.uniqueAnimalByText(C.animals, a.mother_name, 'female', a.type) : null); };
 // الأب/الفحل: بالربط المباشر إن وُجد، وإلا مطابقة نصّية فريدة لذكر من نفس النوع
-const fatherAnimalOf = (a) => (a && a.father_id ? animalById(a.father_id) : null) || (a ? MrahiLogic.uniqueAnimalByText(C.animals, a.father_name, 'male', a.type) : null);
+const fatherAnimalOf = (a) => { const f = a && a.father_id ? animalById(a.father_id) : null; return (f && f.type === a.type && f.sex === 'male' ? f : null) || (a ? MrahiLogic.uniqueAnimalByText(C.animals, a.father_name, 'male', a.type) : null); };
 // رابط الحظيرة: ينقل لقائمة الحلال مفلترة بنوع البهيمة وحظيرتها (للموجودة فقط، حتى لا تختفي من القائمة)
 // فحص تعارض الرقم والشكل واللون قبل أي إضافة/تعديل رقم: نفس الثلاثة في الحظيرة ممنوع،
  // ولون مختلف مسموح. يرجع true إن وُجد تعارض (ويعرضه بروابط للموجود) فيتوقف الحفظ.
@@ -2077,7 +2088,7 @@ function screenAnimalEdit(arg) {
   const forceSire = arg === 'sire';
   const id = forceSire ? 0 : (parseInt(arg, 10) || 0);
   const a = id ? animalById(id) : null;
-  const females = C.animals.filter(x => x.sex === 'female' && x.id !== id);
+  const females = mothersOfType(a ? a.type : (animalFilter || 'sheep'), id);   // نفس النوع فقط — لا أرقام ماعز عند اختيار الإبل
   document.getElementById('screenTitle').textContent = id ? 'تعديل بهيمة' : (forceSire ? 'إضافة فحل' : 'إضافة بهيمة');
   // «تفاصيل إضافية» (لون/شكل الوسم، لون البهيمة، الغرض) مطوية افتراضياً عند إضافة بهيمة جديدة (تسريع الإدخال المتكرّر)،
   // ومفتوحة افتراضياً عند تعديل بهيمة معها بالفعل أيّ من هذه القيم (حتى لا تبدو بياناتها "مفقودة" لمجرّد الطيّ)
@@ -2225,8 +2236,9 @@ function screenAnimalEdit(arg) {
   bindSireSelectSingle('f_fatherSel', 'f_father');
   document.getElementById('f_type').addEventListener('change', () => {
     rebuildPen('f_pen', val('f_type'));   // حظائر النوع المحدّد فقط
+    rebuildMotherSelect(val('f_type'), id);   // أمهات النوع المحدّد فقط — تُمسح أم من نوع آخر إن كانت مختارة
     // فحول النوع المحدّد فقط — لا يصحّ أب من نوع حلال آخر (ماعز/إبل/غنم...)
-    rebuildSireSelect('f_fatherSel', val('f_type'), '— يختار الأب من داخل أو خارج الحظيرة، أو اترك فارغاً واكتب يدوياً —', () => bindSireSelectSingle('f_fatherSel', 'f_father'));
+    rebuildSireSelect('f_fatherSel', val('f_type'), '— يختار الأب من داخل أو خارج الحظيرة، أو اترك فارغاً واكتب يدوياً —', () => bindSireSelectSingle('f_fatherSel', 'f_father'), 'اختيار الفحل');
   });
   // إدخال صوتي ومسح بالكاميرا للحقول المناسبة (تظهر الأزرار فقط إن دعمها الجهاز)
   attachMic('f_code', { digits: true }); attachScan('f_code');
@@ -2256,6 +2268,8 @@ function screenAnimalEdit(arg) {
     if (!['number', 'tag', 'chip', 'name'].includes(obj.idkind)) obj.code = '';
     if (obj.idkind === 'tag') obj.tag_color = ''; if (!['number', 'tag', 'color'].includes(obj.idkind)) { obj.tag_color = ''; obj.tag_shape = ''; obj.tag_place = ''; obj.code_date = null; }
     if (!obj.code) obj.code_date = null;   // تاريخ ترقيم بلا رقم لا يُحفظ
+    // الأم من نفس نوع الحلال فقط — حماية أخيرة عند الحفظ حتى لو بقيت قيمة قديمة من نوع آخر
+    if (obj.mother_id) { const mom = animalById(obj.mother_id); if (!mom || mom.type !== obj.type || mom.sex !== 'female' || mom.id === id) { toast('الأم يجب أن تكون من نفس نوع الحلال'); return; } }
     { const n0 = !a && obj.source === 'born' ? Math.max(1, parseInt(val('f_bcount'), 10) || 1) : 1;
       const cands = n0 > 1
         ? Array.from({ length: n0 }, (_, i) => { const k = val('b_kind_' + (i + 1)) || 'number'; return { code: ['number', 'tag', 'chip', 'name'].includes(k) ? val('b_code_' + (i + 1)).trim() : '', tag_color: ['number', 'tag', 'color'].includes(k) ? val('b_tagcolor_' + (i + 1)) : '', tag_shape: ['number', 'tag', 'color'].includes(k) ? val('b_tagshape_' + (i + 1)) : '', tag_place: ['number', 'tag', 'color'].includes(k) ? val('b_tagplace_' + (i + 1)) : '' }; })
@@ -2853,7 +2867,7 @@ function screenMating(arg) {
   const females = C.animals.filter(a => a.sex === 'female');
   const preset = animalId ? animalById(animalId) : null;
   view().innerHTML = `<div class="card"><h3>سجل التلقيح</h3>
-    ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة (الأم)', 'm_animal', 0, females)}
+    ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة (الأم)', 'm_animal', 0, females, '— اختر —', true)}
     ${fInput('تاريخ التلقيح', 'm_date', todayStr(), 'date')}
     ${sireSelectHtml('m_sireSel', null, preset ? preset.type : null)}
     ${fInput('رقم الفحل', 'm_sireCode', '')}
@@ -2867,6 +2881,12 @@ function screenMating(arg) {
   ['m_date', 'm_animal'].forEach(i => { const el = document.getElementById(i); if (el) el.addEventListener('change', upd); });
   upd();
   bindSireSelect('m_sireSel', 'm_sireCode', 'm_sireName');
+  // الفحل من نفس نوع الأم المختارة فقط: قبل اختيار الأم لا قائمة، وعند تغييرها تُبنى القائمة بنوعها ويُمسح فحل سابق
+  { const ma = document.getElementById('m_animal'); if (ma) ma.addEventListener('change', () => {
+      const mom = animalById(parseInt(val('m_animal'), 10));
+      setVal('m_sireCode', ''); setVal('m_sireName', '');
+      rebuildSireSelect('m_sireSel', mom ? mom.type : null, null, () => bindSireSelect('m_sireSel', 'm_sireCode', 'm_sireName'));
+    }); }
   document.getElementById('m_save').addEventListener('click', async () => {
     const a = preset || animalById(parseInt(val('m_animal'), 10)); const d = val('m_date');
     if (!a) { toast('اختر البهيمة'); return; } if (!d) { toast('أدخل التاريخ'); return; }
@@ -4117,6 +4137,8 @@ function renderBulkBody() {
 async function bulkApply() {
   const ids = [...bulkSel];
   if (!ids.length) { toast('اختر بهيمة واحدة على الأقل'); return; }
+  // تلقيح جماعي بفحل واحد: المحدد من نوع حلال واحد فقط، حتى لا يلقّح فحل نوعاً آخر
+  if (bulkOp === 'mate') { const types = [...new Set(ids.map(id => (animalById(id) || {}).type).filter(Boolean))]; if (types.length > 1) { toast('اختر إناثاً من نوع حلال واحد للتلقيح الجماعي بفحل واحد'); return; } }
   const d = val('bk_date');
   if (!d) { toast('أدخل التاريخ'); return; }
   let vt = null;

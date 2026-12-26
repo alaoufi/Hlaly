@@ -363,6 +363,20 @@
 
   // مطابقة نصّ (رقم/اسم) ببهيمة واحدة فقط من جنس/نوع محدّدين — إن تعدّدت المطابقة أو انعدمت ترجع null
   // حتى لا يتحوّل اسم الأم/الفحل النصّي إلى رابط لبهيمة غير مقصودة عند تشابه الأسماء/الأرقام.
+  // مرشّحو الأم/الأب: نفس نوع الحلال فقط حتماً (لا أم ماعز لإبل ولا فحل غنم لماعز).
+  // type فارغ = لم يُختَر نوع بعد فلا مرشّحين، حتى لا تظهر أرقام أنواع أخرى أصلاً.
+  function parentCandidates(animals, type, sex, excludeId) {
+    if (!type) return [];
+    return (animals || []).filter(function (a) {
+      return a && a.type === type && (!sex || a.sex === sex) && Number(a.id) !== Number(excludeId || 0);
+    });
+  }
+  // فحل خارجي: لا يظهر إلا إن سُجّل نوعه وطابق نوع البهيمة؛ مجهول النوع لا يُعرض
+  // لأي نوع حتى يُعدَّل ويُحدَّد نوعه، التزاماً بقرار المالك «ما يظهر إلا من نفس النوع».
+  function sireMatchesType(sire, type) {
+    return !!sire && !!type && sire.type === type;
+  }
+
   function uniqueAnimalByText(animals, text, sex, type) {
     var t = asciiDigits(text).trim();
     if (!t) return null;
@@ -493,6 +507,8 @@
     bulkTagPreview: bulkTagPreview,
     conflictDates: conflictDates,
     uniqueAnimalByText: uniqueAnimalByText,
+    parentCandidates: parentCandidates,
+    sireMatchesType: sireMatchesType,
     filterPrintText: filterPrintText,
     filterPrintDetail: filterPrintDetail,
     asciiDigits: asciiDigits,
