@@ -387,3 +387,46 @@ test('شريط الترتيب ظاهر فوق قوائم الفلاتر كلها
   assert.ok((app.match(/bindSortBar\(screen/g) || []).length >= 5);
   assert.ok(css.includes('.sort-bar select') && css.includes('min-height:44px'));
 });
+
+test('معاينة توحيد الوسم الأصفر العريض: أعداد متطابقة وتعرض ناتج قبل التنفيذ', () => {
+  const target = { tag_color: 'أصفر', tag_shape: 'وسم أذن عريض', tag_place: 'ear' };
+  const arr = [
+    A(1, { code: '48', tag_color: '', tag_shape: '', tag_place: '' }),
+    A(2, { code: '٤٨', tag_color: 'أحمر', tag_shape: 'دائري', tag_place: 'ear' }),
+    A(3, { code: '49', tag_color: 'أصفر', tag_shape: 'وسم أذن عريض', tag_place: 'ear' }),
+    A(4, { code: '', tag_color: '', tag_shape: '', tag_place: '' }),
+    A(5, { code: '50', status: 'sold', tag_color: '', tag_shape: '', tag_place: '' }),
+  ];
+  const p = L.bulkTagPreview(arr, target);
+  assert.equal(p.numbered, 3);
+  assert.equal(p.already, 1);
+  assert.deepEqual(ids(p.toChange), [1, 2]);
+  assert.equal(p.numbered, p.already + p.toChange.length);
+  assert.equal(p.conflictGroups.length, 1);       // 48 و٤٨ يتعارضان بعد التوحيد
+  assert.equal(p.conflictAnimals, 2);
+  assert.equal(arr[0].tag_color, '');              // المعاينة لا تغيّر البيانات
+});
+
+test('الرقم يُعرض كوسم بشكله ولونه، وافتراضي الإضافة آخر إضافة ثم وسم المالك', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'app.css'), 'utf8');
+  assert.ok(app.includes("OWNER_TAG = { tag_color: 'أصفر', tag_shape: 'وسم أذن عريض', tag_place: 'ear' }"));
+  assert.ok(app.includes('function tagHtml(a)'));
+  assert.ok(app.includes("tagHtml(a) + (a.name"));          // display يعرض الوسم بدل رقم عادي
+  assert.ok(app.includes('displayText(a)'));                 // النصي للتنبيهات والطباعة والمشاركة
+  for (const cls of ['shape-paddle', 'shape-paddle-sm', 'shape-round', 'shape-square', 'shape-oval', 'shape-triangle', 'shape-diamond', 'shape-hexagon', 'shape-octagon', 'shape-shield', 'shape-drop', 'shape-leaf', 'shape-crescent', 'shape-arrow', 'shape-medal', 'shape-strip', 'shape-collar', 'shape-chain']) assert.ok(css.includes('.ear-tag.' + cls), cls);
+  assert.ok(app.includes('mrahi_last_tag'));                 // افتراضي آخر إضافة
+  assert.ok((app.match(/lastTagDefaults\(\)/g) || []).length >= 8);
+  // التوحيد الجماعي: نسخة خارجية قبل التنفيذ ولا تغيير لتاريخ الترقيم
+  assert.ok(app.includes("saveManualBackupExternal('قبل توحيد الوسم الأصفر العريض', true)"));
+  assert.ok(app.includes('_keepCodeDate: true'));
+  assert.ok(app.includes('bulkTagPreview(C.animals, OWNER_TAG)'));
+});
+
+test('كل الألوان والأشكال المعروفة للترقيم موجودة ولكل شكل رسمه', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  for (const c of ['أصفر','فيروزي','ذهبي','فضي','كحلي','عنابي','زيتوني','ليموني','مرجاني','خزامي','بيج','كريمي']) assert.ok(app.includes(`'${c}'`), c);
+  for (const sh of ['وسم أذن عريض','وسم أذن صغير','راية/علم','معيّن','خماسي','سداسي','ثماني','شبه منحرف','درع','قطرة','ورقة شجر','هلال','سهم','مدالية','طوق عريض','سلسلة']) assert.ok(app.includes(`'${sh}'`), sh);
+});

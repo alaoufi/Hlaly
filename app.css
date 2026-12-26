@@ -420,3 +420,40 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .sort-bar select { min-height:44px; padding:8px 10px; border:1px solid var(--green-l); border-radius:10px; background:#fff; color:var(--green-d); font:inherit; font-weight:700; flex:1 1 0; min-width:0; }
 .sort-bar #sortMode { flex-grow:1.6; } .sort-bar .li-title { white-space:nowrap; }
 .sort-bar .sort-basis { flex:1 1 100%; font-size:.82rem; }
+
+/* الرقم المعروض كوسم بشكله ولونه المختارين (وسم المالك: أذن عريض أصفر) */
+.ear-tag { --tag-bg:#fdd835; --tag-fg:#263238; display:inline-flex; flex-direction:column; align-items:center; justify-content:center; vertical-align:middle; background:var(--tag-bg); color:var(--tag-fg); font-weight:800; line-height:1.15; box-shadow:inset 0 -3px 0 rgba(0,0,0,.14), inset 0 2px 0 rgba(255,255,255,.35), 0 1px 2px rgba(0,0,0,.18); }
+.ear-tag-num { font-size:1rem; letter-spacing:.5px; padding:0 2px; }
+.ear-tag-hole { display:none; }
+.ear-tag.shape-paddle { min-width:46px; padding:1px 10px 4px; border-radius:7px 7px 9px 9px; }
+.ear-tag.shape-paddle .ear-tag-hole { display:block; width:15px; height:13px; margin-bottom:1px; border-radius:50% 50% 45% 45%; background:var(--tag-bg); box-shadow:inset 0 0 0 3px rgba(0,0,0,.18), inset 0 0 0 6px rgba(255,255,255,.25); }
+.ear-tag.shape-round { width:44px; height:44px; border-radius:50%; padding:2px; }
+.ear-tag.shape-round .ear-tag-num, .ear-tag.shape-oval .ear-tag-num { font-size:.92rem; }
+.ear-tag.shape-square { min-width:44px; min-height:40px; border-radius:6px; padding:4px 8px; }
+.ear-tag.shape-rect { min-width:52px; min-height:34px; border-radius:6px; padding:4px 10px; }
+.ear-tag.shape-oval { min-width:52px; min-height:38px; border-radius:50%; padding:4px 12px; }
+.ear-tag.shape-strip { flex-direction:row; min-width:58px; min-height:30px; border-radius:999px; padding:3px 12px 3px 8px; }
+.ear-tag.shape-strip .ear-tag-hole { display:block; width:10px; height:10px; margin-inline-end:6px; border-radius:50%; background:rgba(255,255,255,.75); box-shadow:inset 0 0 0 2px rgba(0,0,0,.2); }
+.ear-tag.shape-triangle { min-width:56px; min-height:46px; padding:16px 8px 4px; clip-path:polygon(50% 0,100% 100%,0 100%); border-radius:0; }
+.ear-tag.shape-star { min-width:56px; min-height:50px; padding:8px; clip-path:polygon(50% 0,62% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,38% 35%); border-radius:0; }
+.ear-tag.shape-heart { min-width:54px; min-height:48px; padding:6px 8px 12px; clip-path:path('M27 46 C8 32 2 22 2 13 C2 5 8 1 14 1 C20 1 25 5 27 10 C29 5 34 1 40 1 C46 1 52 5 52 13 C52 22 46 32 27 46 Z'); border-radius:0; }
+.ear-tag.place-neck { outline:2px dashed rgba(0,0,0,.25); outline-offset:2px; }
+.tag-name { vertical-align:middle; }
+.ear-tag.shape-paddle-sm { min-width:40px; padding:0 7px 3px; border-radius:6px 6px 8px 8px; }
+.ear-tag.shape-paddle-sm .ear-tag-hole { display:block; width:12px; height:10px; margin-bottom:0; border-radius:50%; background:var(--tag-bg); box-shadow:inset 0 0 0 3px rgba(0,0,0,.18), inset 0 0 0 5px rgba(255,255,255,.25); }
+.ear-tag.shape-paddle-sm .ear-tag-num { font-size:.9rem; }
+.ear-tag.shape-diamond { min-width:54px; min-height:48px; padding:8px 14px; clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); border-radius:0; }
+.ear-tag.shape-pentagon { min-width:54px; min-height:50px; padding:12px 8px 6px; clip-path:polygon(50% 0,100% 38%,81% 100%,19% 100%,0 38%); border-radius:0; }
+.ear-tag.shape-hexagon { min-width:58px; min-height:48px; padding:6px 14px; clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); border-radius:0; }
+.ear-tag.shape-octagon { min-width:54px; min-height:50px; padding:8px; clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%); border-radius:0; }
+.ear-tag.shape-trapezoid { min-width:60px; min-height:42px; padding:8px 14px 6px; clip-path:polygon(18% 0,82% 0,100% 100%,0 100%); border-radius:0; }
+.ear-tag.shape-shield { min-width:52px; min-height:52px; padding:6px 8px 14px; clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%); border-radius:0; }
+.ear-tag.shape-drop { min-width:46px; min-height:54px; padding:18px 6px 6px; border-radius:0 50% 50% 50%; transform:rotate(0deg); }
+.ear-tag.shape-leaf { min-width:58px; min-height:44px; padding:6px 12px; border-radius:0 50% 0 50%; }
+.ear-tag.shape-crescent { min-width:52px; min-height:50px; padding:8px 6px 8px 18px; border-radius:50%; box-shadow:inset -14px 0 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(0,0,0,.14); }
+.ear-tag.shape-arrow { min-width:64px; min-height:42px; padding:6px 18px 6px 8px; clip-path:polygon(0 18%,68% 18%,68% 0,100% 50%,68% 100%,68% 82%,0 82%); border-radius:0; }
+.ear-tag.shape-medal { min-width:46px; min-height:52px; padding:14px 6px 6px; border-radius:50% 50% 46% 46%; }
+.ear-tag.shape-medal .ear-tag-hole { display:block; width:11px; height:11px; margin-top:-11px; margin-bottom:2px; border-radius:50%; background:rgba(255,255,255,.8); box-shadow:inset 0 0 0 2px rgba(0,0,0,.25); }
+.ear-tag.shape-collar { flex-direction:row; min-width:66px; min-height:40px; border-radius:12px; padding:5px 14px; }
+.ear-tag.shape-collar .ear-tag-hole { display:block; width:12px; height:12px; margin-inline-end:7px; border-radius:50%; background:rgba(255,255,255,.8); box-shadow:inset 0 0 0 2px rgba(0,0,0,.25); }
+.ear-tag.shape-chain { flex-direction:row; min-width:62px; min-height:34px; border-radius:999px; padding:4px 12px; outline:3px dotted rgba(0,0,0,.35); outline-offset:2px; }

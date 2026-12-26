@@ -23,13 +23,14 @@ const IDKIND = [{ k: 'number', ar: 'رقم' }, { k: 'tag', ar: 'وسم' }, { k: 
 const KIND_LABEL = { number: 'الرقم', tag: 'الوسم', chip: 'رقم الشريحة', name: 'الاسم/المسمى' };
 // بطاقة حقول مولود واحد ضمن تعدّد المواليد (نفس البنية في شاشة الإضافة ونافذة النتاج) — prefix: 'b'|'ob'
 function newbornFieldsHtml(prefix, i, defSex, defBirth) {
+  const dt = lastTagDefaults();
   return `<div class="card compact-form"><h3>👶 المولود ${i}</h3>`
     + `<div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">`
     + fSelect('نوع المعرّف الخارجي', prefix + '_kind_' + i, IDKIND, 'number')
     + fInput('المعرّف الخارجي / الوسم (اختياري)', prefix + '_code_' + i, '')
-    + fSelect('لون الرقم/الوسم', prefix + '_tagcolor_' + i, strOpts(tagColors()), '')
-    + fSelect('شكل الرقم/الوسم', prefix + '_tagshape_' + i, strOpts(tagShapes()), '')
-    + fSelect('مكان الرقم', prefix + '_tagplace_' + i, TAG_PLACES, '', '— غير محدّد —')
+    + fSelect('لون الرقم/الوسم', prefix + '_tagcolor_' + i, strOpts(tagColors(), dt.tag_color), dt.tag_color)
+    + fSelect('شكل الرقم/الوسم', prefix + '_tagshape_' + i, strOpts(tagShapes(), dt.tag_shape), dt.tag_shape)
+    + fSelect('مكان الرقم', prefix + '_tagplace_' + i, TAG_PLACES, dt.tag_place, '— غير محدّد —')
     + fInput('تاريخ الترقيم', prefix + '_codedate_' + i, todayStr(), 'date')
     + `</div></div>`
     + `<div class="form-grid">`
@@ -287,7 +288,7 @@ function sireOptionsInner(type, placeholder) {
   if (!sires.length && !ext.length) return '';
   const ph = placeholder || '— اختر فحلاً (من الحظيرة أو خارجها)، أو اترك فارغاً واكتب يدوياً —';
   return `<option value="">${ph}</option>`
-    + (sires.length ? '<optgroup label="🏠 داخل المراح">' + sires.map(s => `<option value="a:${s.id}">${display(s)}</option>`).join('') + '</optgroup>' : '')
+    + (sires.length ? '<optgroup label="🏠 داخل المراح">' + sires.map(s => `<option value="a:${s.id}">${esc(displayText(s))}</option>`).join('') + '</optgroup>' : '')
     + (ext.length ? '<optgroup label="🌍 خارج المراح">' + ext.map(s => `<option value="e:${s.id}">${externalSireLabel(s)}</option>`).join('') + '</optgroup>' : '');
 }
 function sireSelectHtml(id, placeholder, type, label) {
@@ -432,7 +433,9 @@ const isSys = () => !!(me && me.is_active && me.is_sysadmin);
 function mineHerdRow(r) { return !!(me && (me.role === 'admin' || r.owner_id === me.user_id)); }
 const animalById = (id) => C.animals.find(a => a.id === id);
 // المعرّف الخارجي (الوسم) إن وُجد، وإلا الاسم، وإلا الرقم الداخلي الثابت #id
-function display(a) { if (!a) return '—'; if (a.code) return esc(a.code) + (a.name ? ' • ' + esc(a.name) : ''); if (a.name) return esc(a.name); return 'غير مرقّمة'; }
+function displayText(a) { if (!a) return '—'; if (a.code) return String(a.code) + (a.name ? ' • ' + a.name : ''); if (a.name) return String(a.name); return 'غير مرقّمة'; }
+// الرقم المعروض كوسم بشكله ولونه المختارين بدل رقم عادي (قرار المالك 2026-12-26)
+function display(a) { if (!a) return '—'; if (a.code) return tagHtml(a) + (a.name ? ' <span class="tag-name">• ' + esc(a.name) + '</span>' : ''); if (a.name) return esc(a.name); return 'غير مرقّمة'; }
 const internalNo = () => '';
 // رابط لأي بهيمة قابلة للانتقال: الضغط يفتح بطاقتها، ويوقف انتشار الضغط حتى لا يفتح البطاقة الحاوية بدلها
 const animalLink = (a, label) => a ? `<span class="alink" data-alink="${a.id}" role="link" tabindex="0">${label != null ? label : display(a)}</span>` : '—';
@@ -909,7 +912,12 @@ async function dbInsert(key, obj) {
     if (obj.source && obj.source !== 'born') obj.joined_date = obj.buy_date || obj.gift_date || todayStr();
     else if (obj.birth && matureAgeFor(obj.type)) { const md = addMonths(obj.birth, matureAgeFor(obj.type)); if (md && md <= todayStr()) obj.joined_date = md; }
   }
-  const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; markDataChanged(); return data;
+  const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; markDataChanged();
+  // افتراضي الإضافة التالية: لون وشكل ومكان آخر ترقيم أُضيف فعلاً
+  if (key === 'animals' && obj && String(obj.code || '').trim() && (obj.tag_color || obj.tag_shape || obj.tag_place)) {
+    try { localStorage.setItem('mrahi_last_tag', JSON.stringify({ tag_color: obj.tag_color || '', tag_shape: obj.tag_shape || '', tag_place: obj.tag_place || '' })); } catch (e) {}
+  }
+  return data;
 }
 function lockedError(msg) { const e = new Error(msg); e.locked = true; return e; }
 // bypassLock: تستخدمها فقط تحديثات «إضافة» ضمنية (تسجيل ولادة/سونار/إجهاض/مكتبة تلقائية) — كل تعديل/حذف حقيقي يُقفل افتراضياً
@@ -921,7 +929,8 @@ async function dbUpdate(key, id, obj, bypassLock) {
     // وإضافة يدوية لعدد الحظيرة = تاريخ انضمامها إن لم يُسجَّل
     const tagChanged = ['code', 'tag_shape', 'tag_color', 'tag_place'].some(f => f in obj && String(obj[f] || '').trim() !== String((rec && rec[f]) || '').trim());
     const codeDateExplicit = 'code_date' in obj && String(obj.code_date || '') !== String((rec && rec.code_date) || '');
-    if (tagChanged && String(obj.code != null ? obj.code : (rec && rec.code) || '').trim() && !codeDateExplicit) obj.code_date = todayStr();
+    if (tagChanged && String(obj.code != null ? obj.code : (rec && rec.code) || '').trim() && !codeDateExplicit && !obj._keepCodeDate) obj.code_date = todayStr();
+    delete obj._keepCodeDate;   // علم داخلي لتوحيد جماعي لا يغيّر تاريخ الترقيم المسجل
     if (!('joined_date' in obj) && obj.counted === true && !(rec && rec.joined_date)) obj.joined_date = todayStr();
   }
   await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error; markDataChanged();
@@ -1335,32 +1344,32 @@ async function refreshNotifications() {
   (C.pregnancies || []).filter(p => p.status === 'monitoring' && p.expected).forEach(p => {
     const a = animalById(p.animal_id); if (!a) return;
     const soon = notifAt(addDays(p.expected, -2));
-    if (soon) notifs.push({ id: 1500000 + p.id, title: '🤰 اقتربت الولادة', body: `${display(a)} — الولادة المتوقّعة بعد يومين`, schedule: { at: soon } });
+    if (soon) notifs.push({ id: 1500000 + p.id, title: '🤰 اقتربت الولادة', body: `${displayText(a)} — الولادة المتوقّعة بعد يومين`, schedule: { at: soon } });
     const today = notifAt(p.expected);
-    if (today) notifs.push({ id: 1000000 + p.id, title: '🤰 الولادة المتوقّعة اليوم', body: display(a), schedule: { at: today } });
+    if (today) notifs.push({ id: 1000000 + p.id, title: '🤰 الولادة المتوقّعة اليوم', body: displayText(a), schedule: { at: today } });
   });
   // مواعيد التطعيم
   (C.vaccinations || []).filter(v => v.next_due).forEach(v => {
     const at = notifAt(v.next_due); if (!at) return;
     const a = animalById(v.animal_id); if (!a) return;
-    notifs.push({ id: 2000000 + v.id, title: '💉 موعد تطعيم اليوم', body: `${display(a)} — ${vtName(v.type_id)}`, schedule: { at } });
+    notifs.push({ id: 2000000 + v.id, title: '💉 موعد تطعيم اليوم', body: `${displayText(a)} — ${vtName(v.type_id)}`, schedule: { at } });
   });
   // جرعات العلاج القادمة
   (C.treatments || []).filter(t => t.next_due).forEach(t => {
     const at = notifAt(t.next_due); if (!at) return;
     const a = animalById(t.animal_id); if (!a) return;
-    notifs.push({ id: 3000000 + t.id, title: '💊 جرعة علاج اليوم', body: `${display(a)} — ${t.med_name || ''}`, schedule: { at } });
+    notifs.push({ id: 3000000 + t.id, title: '💊 جرعة علاج اليوم', body: `${displayText(a)} — ${t.med_name || ''}`, schedule: { at } });
   });
   // انتهاء فترة التحريم (علاجات وتطعيمات كلاهما يحمل withdrawal_end)
   (C.treatments || []).filter(t => t.withdrawal_end).forEach(t => {
     const at = notifAt(t.withdrawal_end); if (!at) return;
     const a = animalById(t.animal_id); if (!a) return;
-    notifs.push({ id: 4000000 + t.id, title: '⛔ انتهاء فترة التحريم اليوم', body: `${display(a)} — ${t.med_name || ''}`, schedule: { at } });
+    notifs.push({ id: 4000000 + t.id, title: '⛔ انتهاء فترة التحريم اليوم', body: `${displayText(a)} — ${t.med_name || ''}`, schedule: { at } });
   });
   (C.vaccinations || []).filter(v => v.withdrawal_end).forEach(v => {
     const at = notifAt(v.withdrawal_end); if (!at) return;
     const a = animalById(v.animal_id); if (!a) return;
-    notifs.push({ id: 4500000 + v.id, title: '⛔ انتهاء فترة التحريم اليوم', body: `${display(a)} — ${vtName(v.type_id)}`, schedule: { at } });
+    notifs.push({ id: 4500000 + v.id, title: '⛔ انتهاء فترة التحريم اليوم', body: `${displayText(a)} — ${vtName(v.type_id)}`, schedule: { at } });
   });
   // تنبيهات مخصّصة (تذكير مفتوح): شرط تاريخ محدَّد (إشعار واحد)، أو عمر مُحدَّد (إشعار لكل بهيمة ضمن النطاق تبلغه مستقبلاً)
   activeReminders().forEach(r => {
@@ -1375,7 +1384,7 @@ async function refreshNotifications() {
       scope.forEach(a => {
         if (!a.birth) return;
         const at = notifAt(addMonths(a.birth, r.months));
-        if (at) notifs.push({ id: 5000000 + (r.id % 9000) * 100000 + (a.id % 100000), title, body: `${title} — ${display(a)}`, schedule: { at } });
+        if (at) notifs.push({ id: 5000000 + (r.id % 9000) * 100000 + (a.id % 100000), title, body: `${title} — ${displayText(a)}`, schedule: { at } });
       });
     }
   });
@@ -1384,7 +1393,7 @@ async function refreshNotifications() {
   (C.animals || []).filter(a => a.status === 'present' && a.birth).forEach(a => {
     const days = careReminderFor(a.type).weaningDays; if (!days) return;
     const at = notifAt(addDays(a.birth, days)); if (!at) return;
-    notifs.push({ id: 6000000 + a.id, title: '🍼 موعد الفطام اليوم', body: display(a), schedule: { at } });
+    notifs.push({ id: 6000000 + a.id, title: '🍼 موعد الفطام اليوم', body: displayText(a), schedule: { at } });
   });
   { const lastMating = {}; (C.matings || []).forEach(m => { const cur = lastMating[m.animal_id]; if (!cur || (m.date || '') > (cur.date || '')) lastMating[m.animal_id] = m; });
     Object.values(lastMating).forEach(m => {
@@ -1393,14 +1402,14 @@ async function refreshNotifications() {
       const already = (C.pregnancies || []).some(p => p.animal_id === m.animal_id && (!p.mating_date || p.mating_date >= m.date));
       if (already) return;
       const at = notifAt(addDays(m.date, days)); if (!at) return;
-      notifs.push({ id: 6500000 + m.id, title: '🔬 وقت التحقق من الحمل اليوم', body: display(a), schedule: { at } });
+      notifs.push({ id: 6500000 + m.id, title: '🔬 وقت التحقق من الحمل اليوم', body: displayText(a), schedule: { at } });
     });
   }
   (C.pregnancies || []).filter(p => p.status === 'monitoring' && p.expected).forEach(p => {
     const a = animalById(p.animal_id); if (!a || a.status !== 'present') return;
     const days = careReminderFor(a.type).dryOffDays; if (!days) return;
     const at = notifAt(addDays(p.expected, -days)); if (!at) return;
-    notifs.push({ id: 7000000 + p.id, title: '🥛 وقت التجفيف اليوم', body: display(a), schedule: { at } });
+    notifs.push({ id: 7000000 + p.id, title: '🥛 وقت التجفيف اليوم', body: displayText(a), schedule: { at } });
   });
 
   if (!notifs.length) return;
@@ -1478,7 +1487,7 @@ function bindCards(root) {
 function offspringListModal(motherId) {
   const mother = animalById(motherId);
   const off = C.animals.filter(x => x.mother_id === motherId || x.father_id === motherId).sort((a, b) => (b.birth || '').localeCompare(a.birth || ''));
-  animalListModal('مواليد ' + (mother ? display(mother) : ''), off);
+  animalListModal('مواليد ' + (mother ? displayText(mother) : ''), off);
 }
 // نافذة عامة تعرض قائمة بهائم قابلة للنقر (فتح سجل كل واحدة)
 function animalListModal(title, list) {
@@ -1530,7 +1539,7 @@ function filterPrintRows(list) {
     const mother = a.mother_id ? animalById(a.mother_id) : null;
     const groups = [arOf(TYPES, a.type), animalPenName(a) || 'بدون حظيرة', sexTerm(a), arOf(STATUS, a.status)];
     const withAge = C.animals.map(x => Object.assign({}, x, { _age: x.birth ? ageText(x.birth) : '' }));
-    return { title: display(a), groups, fields: MrahiLogic.filterPrintDetail(a, withAge, mother, a.birth ? ageText(a.birth) : '', sexTerm) };
+    return { title: displayText(a), groups, fields: MrahiLogic.filterPrintDetail(a, withAge, mother, a.birth ? ageText(a.birth) : '', sexTerm) };
   });
 }
 function filterPrintHtml(list) {
@@ -1736,16 +1745,62 @@ function screenArchive() {
 
 /* ===== قوائم شكل/لون الوسم (قابلة للتعديل من الإعدادات) ===== */
 // ألوان وأشكال ترقيم حقيقية معروفة لأوسمة الأذن وأطواق الرقبة، وقابلة للإضافة من الإعدادات
-const TAG_COLORS_DEF = ['أحمر', 'أزرق', 'أصفر', 'أخضر', 'أبيض', 'أسود', 'برتقالي', 'بنفسجي', 'وردي', 'بني', 'رمادي', 'سماوي'];
-const TAG_SHAPES_DEF = ['دائري', 'مربع', 'مستطيل', 'بيضاوي', 'مثلث', 'نجمة', 'قلب', 'زر/قرص', 'راية/علم', 'شريط/طوق', 'طويل', 'أذن', 'علامة'];
+const TAG_COLORS_DEF = ['أصفر', 'أحمر', 'أزرق', 'أخضر', 'أبيض', 'أسود', 'برتقالي', 'بنفسجي', 'وردي', 'بني', 'رمادي', 'سماوي', 'فيروزي', 'ذهبي', 'فضي', 'كحلي', 'عنابي', 'زيتوني', 'ليموني', 'خوخي', 'مرجاني', 'خزامي', 'بيج', 'كريمي', 'أخضر فاتح', 'أخضر غامق', 'أزرق فاتح', 'أزرق غامق', 'أحمر غامق', 'أصفر فاتح', 'وردي فاتح', 'رمادي غامق'];
+const TAG_SHAPES_DEF = ['وسم أذن عريض', 'وسم أذن صغير', 'راية/علم', 'طويل', 'دائري', 'بيضاوي', 'مربع', 'مستطيل', 'مثلث', 'معيّن', 'خماسي', 'سداسي', 'ثماني', 'شبه منحرف', 'درع', 'قطرة', 'ورقة شجر', 'هلال', 'سهم', 'نجمة', 'قلب', 'زر/قرص', 'مدالية', 'شريط/طوق', 'طوق عريض', 'سلسلة', 'أذن', 'علامة'];
 const TAG_PLACES = [{ k: 'neck', ar: 'طوق بالرقبة' }, { k: 'ear', ar: 'على الأذن' }];
 const tagPlaceLabel = (v) => v === 'neck' ? 'طوق بالرقبة' : v === 'ear' ? 'على الأذن' : String(v || '');
-const COLOR_HEX = { 'أحمر': '#e53935', 'أزرق': '#1e88e5', 'أصفر': '#fdd835', 'أخضر': '#43a047', 'أبيض': '#ffffff', 'أسود': '#222', 'برتقالي': '#fb8c00', 'بنفسجي': '#8e24aa', 'وردي': '#ec407a', 'بني': '#6d4c41', 'رمادي': '#9e9e9e', 'سماوي': '#4fc3f7' };
+const COLOR_HEX = { 'أحمر': '#e53935', 'أزرق': '#1e88e5', 'أصفر': '#fdd835', 'أخضر': '#43a047', 'أبيض': '#ffffff', 'أسود': '#222222', 'برتقالي': '#fb8c00', 'بنفسجي': '#8e24aa', 'وردي': '#ec407a', 'بني': '#6d4c41', 'رمادي': '#9e9e9e', 'سماوي': '#4fc3f7', 'فيروزي': '#00acc1', 'ذهبي': '#c9a227', 'فضي': '#c0c6cc', 'كحلي': '#1a237e', 'عنابي': '#7b1e3b', 'زيتوني': '#808000', 'ليموني': '#cddc39', 'خوخي': '#ffccbc', 'مرجاني': '#ff7043', 'خزامي': '#b39ddb', 'بيج': '#d7ccc8', 'كريمي': '#fff8e1', 'أخضر فاتح': '#a5d6a7', 'أخضر غامق': '#1b5e20', 'أزرق فاتح': '#90caf9', 'أزرق غامق': '#0d47a1', 'أحمر غامق': '#b71c1c', 'أصفر فاتح': '#fff59d', 'وردي فاتح': '#f8bbd0', 'رمادي غامق': '#616161' };
 function loadList(key) { try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { return []; } }
 function saveList(key, a) { try { localStorage.setItem(key, JSON.stringify(a)); } catch (e) {} }
 const tagColors = () => TAG_COLORS_DEF.concat(loadList('mrahi_tag_colors'));
 const tagShapes = () => TAG_SHAPES_DEF.concat(loadList('mrahi_tag_shapes'));
 const strOpts = (arr, current) => [{ k: '', ar: '— بدون —' }].concat((current && !arr.includes(current) ? arr.concat([current]) : arr).map(s => ({ k: s, ar: s })));
+// وسم المالك الفعلي في صورته: أذن عريض أصفر على الأذن — افتراضي كل ترقيم جديد ما لم يختر غيره
+const OWNER_TAG = { tag_color: 'أصفر', tag_shape: 'وسم أذن عريض', tag_place: 'ear' };
+// افتراضي الإضافة: نفس لون وشكل ومكان آخر إضافة، وإلا وسم المالك الأصفر
+function lastTagDefaults() {
+  try { const v = JSON.parse(localStorage.getItem('mrahi_last_tag') || 'null'); if (v && (v.tag_color || v.tag_shape || v.tag_place)) return { tag_color: v.tag_color || '', tag_shape: v.tag_shape || '', tag_place: v.tag_place || '' }; } catch (e) {}
+  if (typeof lastAnimal !== 'undefined' && lastAnimal && (lastAnimal.tag_color || lastAnimal.tag_shape || lastAnimal.tag_place)) return { tag_color: lastAnimal.tag_color || '', tag_shape: lastAnimal.tag_shape || '', tag_place: lastAnimal.tag_place || '' };
+  return Object.assign({}, OWNER_TAG);
+}
+const TAG_DARK_TEXT = ['أصفر', 'أبيض', 'سماوي', 'وردي', 'رمادي', 'ذهبي', 'فضي', 'ليموني', 'خوخي', 'خزامي', 'بيج', 'كريمي', 'أخضر فاتح', 'أزرق فاتح', 'أصفر فاتح', 'وردي فاتح', 'فيروزي'];
+function tagShapeClass(shape) {
+  const sh = String(shape || '').trim();
+  if (['دائري', 'زر/قرص'].includes(sh)) return 'shape-round';
+  if (sh === 'مربع') return 'shape-square';
+  if (sh === 'مستطيل') return 'shape-rect';
+  if (sh === 'بيضاوي') return 'shape-oval';
+  if (sh === 'مثلث') return 'shape-triangle';
+  if (sh === 'معيّن') return 'shape-diamond';
+  if (sh === 'خماسي') return 'shape-pentagon';
+  if (sh === 'سداسي') return 'shape-hexagon';
+  if (sh === 'ثماني') return 'shape-octagon';
+  if (sh === 'شبه منحرف') return 'shape-trapezoid';
+  if (sh === 'درع') return 'shape-shield';
+  if (sh === 'قطرة') return 'shape-drop';
+  if (sh === 'ورقة شجر') return 'shape-leaf';
+  if (sh === 'هلال') return 'shape-crescent';
+  if (sh === 'سهم') return 'shape-arrow';
+  if (sh === 'نجمة') return 'shape-star';
+  if (sh === 'قلب') return 'shape-heart';
+  if (sh === 'مدالية') return 'shape-medal';
+  if (sh === 'وسم أذن صغير') return 'shape-paddle-sm';
+  if (sh === 'شريط/طوق') return 'shape-strip';
+  if (sh === 'طوق عريض') return 'shape-collar';
+  if (sh === 'سلسلة') return 'shape-chain';
+  return 'shape-paddle';   // وسم أذن عريض/راية/علم/طويل/أذن/علامة/مخصّص: شكل صورة المالك
+}
+// رسم الرقم كوسم حقيقي: لونه وشكله المختاران، وإن لم يُسجلا فوسم المالك الأصفر العريض على الأذن
+function tagHtml(a) {
+  if (!a || !String(a.code || '').trim()) return '';
+  const color = String(a.tag_color || '').trim() || OWNER_TAG.tag_color;
+  const shape = String(a.tag_shape || '').trim() || OWNER_TAG.tag_shape;
+  const place = String(a.tag_place || '').trim() || OWNER_TAG.tag_place;
+  const bg = COLOR_HEX[color] || '#f5f5f5';
+  const fg = TAG_DARK_TEXT.includes(color) || !COLOR_HEX[color] ? '#263238' : '#fff';
+  const title = 'وسم ' + color + ' • ' + shape + ' • ' + tagPlaceLabel(place);
+  return `<span class="ear-tag ${tagShapeClass(shape)}${place === 'neck' ? ' place-neck' : ''}" style="--tag-bg:${bg};--tag-fg:${fg}" title="${esc(title)}" aria-label="${esc(title + ' رقم ' + a.code)}"><span class="ear-tag-hole" aria-hidden="true"></span><span class="ear-tag-num">${esc(a.code)}</span></span>`;
+}
 const colorDot = (name) => COLOR_HEX[name] ? `<span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${COLOR_HEX[name]};border:1px solid #bbb;vertical-align:middle;margin-inline-start:4px"></span>` : '';
 
 /* ===== الحظائر: مرتبطة بنوع الحلال، قائمة منسدلة قابلة للإدارة ===== */
@@ -1897,9 +1952,9 @@ function screenAnimalEdit(arg) {
     <div class="card" id="numCard"><div class="num-box" style="margin:0"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
       ${fSelect('نوع المعرّف الخارجي', 'f_kind', IDKIND, a ? a.idkind : 'number')}
       ${fInput('المعرّف الخارجي / الوسم (اختياري — قد يتغيّر أو يسقط)', 'f_code', a && a.code)}
-      ${fSelect('لون الرقم/الوسم', 'f_tagcolor', strOpts(tagColors(), a && a.tag_color), a ? (a.tag_color || '') : '')}
-      ${fSelect('شكل الرقم/الوسم', 'f_tagshape', strOpts(tagShapes(), a && a.tag_shape), a ? (a.tag_shape || '') : '')}
-      ${fSelect('مكان الرقم', 'f_tagplace', TAG_PLACES, a ? (a.tag_place || '') : '', '— غير محدّد —')}
+      ${fSelect('لون الرقم/الوسم', 'f_tagcolor', strOpts(tagColors(), a ? a.tag_color : lastTagDefaults().tag_color), a ? (a.tag_color || '') : lastTagDefaults().tag_color)}
+      ${fSelect('شكل الرقم/الوسم', 'f_tagshape', strOpts(tagShapes(), a ? a.tag_shape : lastTagDefaults().tag_shape), a ? (a.tag_shape || '') : lastTagDefaults().tag_shape)}
+      ${fSelect('مكان الرقم', 'f_tagplace', TAG_PLACES, a ? (a.tag_place || '') : lastTagDefaults().tag_place, '— غير محدّد —')}
       ${fInput('تاريخ الترقيم', 'f_codedate', a ? a.code_date : todayStr(), 'date')}
       ${fInput('تاريخ الانضمام للحظيرة', 'f_joineddate', a ? a.joined_date : todayStr(), 'date', '', 'num-span')}
     </div></div></div>
@@ -2328,7 +2383,7 @@ function screenAnimalDetail(arg) {
   const lastBirth = birthDates.length ? birthDates[birthDates.length - 1] : null;
   const fertilityPct = matings.length ? Math.round((parities / matings.length) * 100) : null;
   const offStats = offspring.length ? `<div class="muted" style="margin:2px 0 6px;font-size:.85rem">🟢 في الحظيرة ${offspring.filter(o => o.status === 'present').length} • 💰 مباعة ${offspring.filter(o => o.status === 'sold').length} • 📉 نافقة ${offspring.filter(o => o.status === 'dead').length} • 🎁 اهداء ${offspring.filter(o => o.status === 'given').length}</div>` : '';
-  const offCard = o => { const ic = STATUS_ICON[o.status] || ''; return `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${String(o.code || '').trim() ? 'الرقم ' + esc(o.code) : 'غير مرقّمة'} • ${esc(sexTerm(o))}${o.birth ? ' • العمر ' + esc(ageText(o.birth)) : ''} • ${ic} ${arOf(STATUS, o.status)}</div></div>`; };
+  const offCard = o => { const ic = STATUS_ICON[o.status] || ''; return `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${String(o.code || '').trim() ? '' : 'غير مرقّمة • '}${esc(sexTerm(o))}${o.birth ? ' • العمر ' + esc(ageText(o.birth)) : ''} • ${ic} ${arOf(STATUS, o.status)}</div></div>`; };
   const offNumbered = offspring.filter(o => String(o.code || '').trim());
   const offUnnumbered = offspring.filter(o => !String(o.code || '').trim());
   const offList = offspring.length
@@ -2394,7 +2449,7 @@ function screenAnimalDetail(arg) {
 
   REC.basic = `<div class="card"><h3>📋 البيانات الأساسية</h3>
       ${row('النوع', arOf(TYPES, a.type))}
-      ${row('المعرّف الخارجي (الوسم)', a.code ? esc(a.code) + ' • ' + arOf(IDKIND, a.idkind) : '— غير مرقّمة —')}
+      ${row('المعرّف الخارجي (الوسم)', a.code ? tagHtml(a) + ' ' + arOf(IDKIND, a.idkind) : '— غير مرقّمة —')}
       ${(a.tag_color || a.tag_shape || a.tag_place) ? row('🏷️ الرقم: اللون/الشكل/المكان', [a.tag_color ? esc(a.tag_color) + colorDot(a.tag_color) : '', a.tag_shape ? esc(a.tag_shape) : '', a.tag_place ? esc(tagPlaceLabel(a.tag_place)) : ''].filter(Boolean).join(' • ')) : ''}
       ${a.code_date ? row('🏷️ تاريخ الترقيم', fmtDate(a.code_date)) : ''}
       ${(() => { const d = MrahiLogic.conflictDates(a, matureAgeFor(a.type)); return d.joinedDate ? row('🏠 تاريخ الانضمام للحظيرة', fmtDate(d.joinedDate) + (d.joinedKind === 'maturity' ? ' <span class="muted">(بلوغ عمر الاحتساب)</span>' : d.joinedKind === 'buy' ? ' <span class="muted">(تاريخ الشراء)</span>' : d.joinedKind === 'entry' ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : ''; })()}
@@ -2524,7 +2579,7 @@ async function fixStaleMonitoringPregnancies() {
 }
 /* ===== إضافة نتاج (مواليد) للأم — عند العدد > 1 تُفتح حقول كاملة مستقلّة لكل مولود، وربط بالأم ===== */
 function addOffspringModal(mother) {
-  openModal('مواليد ' + display(mother), `<div class="compact-form"><div class="form-grid">
+  openModal('مواليد ' + displayText(mother), `<div class="compact-form"><div class="form-grid">
     ${fSelect('الجنس', 'of_sex', SEX, 'female')}
     ${fInput('العدد', 'of_count', '', 'number', 'min="1" inputmode="numeric"')}
     ${fInput('تاريخ الميلاد', 'of_birth', todayStr(), 'date')}
@@ -2541,9 +2596,9 @@ function addOffspringModal(mother) {
       <div id="ofNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'of_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة قبل الرقم (اختياري)', 'of_prefix', '')}
-        ${fSelect('لون الرقم/الوسم', 'of_tagcolor', strOpts(tagColors()), '')}
-        ${fSelect('شكل الرقم/الوسم', 'of_tagshape', strOpts(tagShapes()), '')}
-        ${fSelect('مكان الرقم', 'of_tagplace', TAG_PLACES, '', '— غير محدّد —')}
+        ${fSelect('لون الرقم/الوسم', 'of_tagcolor', strOpts(tagColors(), lastTagDefaults().tag_color), lastTagDefaults().tag_color)}
+        ${fSelect('شكل الرقم/الوسم', 'of_tagshape', strOpts(tagShapes(), lastTagDefaults().tag_shape), lastTagDefaults().tag_shape)}
+        ${fSelect('مكان الرقم', 'of_tagplace', TAG_PLACES, lastTagDefaults().tag_place, '— غير محدّد —')}
         ${fInput('تاريخ الترقيم', 'of_codedate', todayStr(), 'date')}
         </div><div id="of_hint" class="muted" style="font-size:.82rem;margin-top:4px"></div></div></div>
     </div>
@@ -2590,7 +2645,7 @@ function addOffspringModal(mother) {
       if (n > 1) {
         { const cands = Array.from({ length: n }, (_, i) => { const k = val('ob_kind_' + (i + 1)) || 'number'; return { code: ['number', 'tag', 'chip', 'name'].includes(k) ? val('ob_code_' + (i + 1)).trim() : '', tag_color: ['number', 'tag', 'color'].includes(k) ? val('ob_tagcolor_' + (i + 1)) : '', tag_shape: ['number', 'tag', 'color'].includes(k) ? val('ob_tagshape_' + (i + 1)) : '', tag_place: ['number', 'tag', 'color'].includes(k) ? val('ob_tagplace_' + (i + 1)) : '' }; });
           if (codeColorBlocked(cands, null)) return; }
-        if (!await confirm2(`إضافة ${n} مولوداً وربطها بـ${display(mother)}؟`)) return;
+        if (!await confirm2(`إضافة ${n} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
         const ok = await guard(async () => {
           for (let i = 1; i <= n; i++) {
             const o = Object.assign({}, base);
@@ -2625,7 +2680,7 @@ function addOffspringModal(mother) {
       } else {
         codes = new Array(n).fill('');   // بدون ترقيم
       }
-      if (!await confirm2(`إضافة ${codes.length} مولوداً وربطها بـ${display(mother)}؟`)) return;
+      if (!await confirm2(`إضافة ${codes.length} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
       const sex = val('of_sex');
       const single = Object.assign({}, base, { sex, purpose: sex === 'male' ? val('of_purpose') : '', designation: val('of_des'), color: '', birth: val('of_birth') || null });
       const ok = await guard(async () => { for (const code of codes) await dbInsert('animals', { ...single, idkind: idkindFor(code), code, name: '', tag_color: code ? val('of_tagcolor') : '', tag_shape: code ? val('of_tagshape') : '', tag_place: code ? val('of_tagplace') : '', code_date: code ? (val('of_codedate') || todayStr()) : null }); await closeMotherMonitoringPregnancy(mother.id); });
@@ -2661,7 +2716,7 @@ function screenMating(arg) {
     const wantsPreg = document.getElementById('m_preg').checked;
     // إن كان لديها حمل تحت المتابعة من تلقيح سابق ونريد بدء متابعة جديدة: نسأل قبل إنهاء القديم (لا يبقى تلقيحان نشطان معاً)
     const activePreg = wantsPreg ? C.pregnancies.filter(p => p.animal_id === a.id && p.status === 'monitoring').sort((x, y) => y.id - x.id)[0] : null;
-    if (activePreg && !await confirm2(`لدى ${display(a)} حمل تحت المتابعة من تلقيح ${fmtDate(activePreg.mating_date)} — إنهاؤه (لم يثبت) وبدء متابعة التلقيح الجديد؟`)) return;
+    if (activePreg && !await confirm2(`لدى ${displayText(a)} حمل تحت المتابعة من تلقيح ${fmtDate(activePreg.mating_date)} — إنهاؤه (لم يثبت) وبدء متابعة التلقيح الجديد؟`)) return;
     const ok = await guard(async () => {
       if (activePreg) await dbUpdate('pregnancies', activePreg.id, { status: 'not_confirmed' }, true);   // جزء من بدء تلقيح جديد (إضافة) — لا يُقفل
       const matingRow = await dbInsert('matings', { animal_id: a.id, date: d, sire_code: val('m_sireCode').trim(), sire_name: val('m_sireName').trim(), notes: val('m_notes').trim() });
@@ -2858,7 +2913,7 @@ function animalSonarModal(a) {
   const g = gestOf(a.type);
   const defExp = existing && existing.expected ? existing.expected : addDays(todayStr(), g);
   const existingAgeDays = existing && existing.mating_date ? Math.max(0, -daysUntil(existing.mating_date)) : '';
-  openModal('🔊 فحص حمل بالسونار — ' + display(a), `
+  openModal('🔊 فحص حمل بالسونار — ' + displayText(a), `
     ${fSelect('النتيجة', 'as_res', [{ k: 'pregnant', ar: 'حامل ✅' }, { k: 'empty', ar: 'فارغة' }], 'pregnant')}
     ${fInput('تاريخ الفحص', 'as_date', todayStr(), 'date')}
     <div id="as_ageBox">
@@ -2896,7 +2951,7 @@ function animalSonarModal(a) {
 function sonarModal(preg) {
   if (!preg) return;
   const mother = animalById(preg.animal_id);
-  openModal('🔊 فحص الحمل بالسونار — ' + display(mother), `
+  openModal('🔊 فحص الحمل بالسونار — ' + displayText(mother), `
     ${fInput('تاريخ الفحص', 's_date', todayStr(), 'date')}
     ${fSelect('النتيجة', 's_res', [{ k: 'pregnant', ar: 'حامل ✅' }, { k: 'empty', ar: 'فارغة (لم يثبت)' }], 'pregnant')}
     <button class="btn" id="s_save" style="margin-top:6px">حفظ الفحص</button>`, () => {
@@ -2939,7 +2994,7 @@ function openBirthModal(preg) {
   // فقط إن لم يكن هذا الحمل مرتبطاً بتلقيح مسجَّل (نادر — مثلاً حمل بدأ بالسونار مباشرة) تظهر قائمة الاختيار كبديل.
   const linkedMating = preg.mating_id ? C.matings.find(m => m.id === preg.mating_id) : null;
   const knownFather = linkedMating ? (linkedMating.sire_name || linkedMating.sire_code || '') : '';
-  openModal('تسجيل ولادة — ' + display(mother), `
+  openModal('تسجيل ولادة — ' + displayText(mother), `
     ${fInput('عدد المواليد', 'b_count', '1', 'number', 'min="1" inputmode="numeric"')}
     ${fInput('تاريخ الولادة', 'b_date', todayStr(), 'date')}
     ${knownFather
@@ -2954,9 +3009,9 @@ function openBirthModal(preg) {
       <div id="bomNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'b_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة (اختياري)', 'b_prefix', '')}
-        ${fSelect('لون الرقم/الوسم', 'b_tagcolor', strOpts(tagColors()), '')}
-        ${fSelect('شكل الرقم/الوسم', 'b_tagshape', strOpts(tagShapes()), '')}
-        ${fSelect('مكان الرقم', 'b_tagplace', TAG_PLACES, '', '— غير محدّد —')}
+        ${fSelect('لون الرقم/الوسم', 'b_tagcolor', strOpts(tagColors(), lastTagDefaults().tag_color), lastTagDefaults().tag_color)}
+        ${fSelect('شكل الرقم/الوسم', 'b_tagshape', strOpts(tagShapes(), lastTagDefaults().tag_shape), lastTagDefaults().tag_shape)}
+        ${fSelect('مكان الرقم', 'b_tagplace', TAG_PLACES, lastTagDefaults().tag_place, '— غير محدّد —')}
         ${fInput('تاريخ الترقيم', 'b_codedate', todayStr(), 'date')}
         </div><div id="b_hint" class="muted" style="font-size:.82rem"></div></div></div>
     </div>
@@ -2996,7 +3051,7 @@ function openBirthModal(preg) {
       if (n > 1) {
         if (create) { const cands = Array.from({ length: n }, (_, i) => { const k = val('nb_kind_' + (i + 1)) || 'number'; return { code: ['number', 'tag', 'chip', 'name'].includes(k) ? val('nb_code_' + (i + 1)).trim() : '', tag_color: ['number', 'tag', 'color'].includes(k) ? val('nb_tagcolor_' + (i + 1)) : '', tag_shape: ['number', 'tag', 'color'].includes(k) ? val('nb_tagshape_' + (i + 1)) : '', tag_place: ['number', 'tag', 'color'].includes(k) ? val('nb_tagplace_' + (i + 1)) : '' }; });
           if (codeColorBlocked(cands, null)) return; }
-        if (!await confirm2(`تسجيل ولادة ${n} مولوداً وربطها بـ${display(mother)}؟`)) return;
+        if (!await confirm2(`تسجيل ولادة ${n} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
         const ok = await guard(async () => {
           for (let i = 1; i <= n; i++) {
             const sex = val('nb_sex_' + i) || 'female';
@@ -3037,7 +3092,7 @@ function openBirthModal(preg) {
 // تسجيل إجهاض — أرشيف فقط (لا يُحتسب مواليد)؛ يُحسب منه عمر الحمل عند الإجهاض
 function abortModal(preg) {
   const mother = animalById(preg.animal_id);
-  openModal('تسجيل إجهاض — ' + display(mother), `
+  openModal('تسجيل إجهاض — ' + displayText(mother), `
     <div class="muted" style="font-size:.82rem;margin-bottom:6px">يُسجَّل للأرشيف فقط (لا يُحتسب مواليد) — لمعرفة عدد الإجهاضات وأسبابها. ويُحسب منه عمر الحمل عند الإجهاض.</div>
     ${fInput('سبب الإجهاض (اختياري)', 'ab_cause', '')}
     ${fInput('تاريخ الإجهاض', 'ab_date', todayStr(), 'date')}
@@ -3438,13 +3493,13 @@ async function shareAnimalCard(a) {
   if (a.joined_date) L.push('تاريخ الانضمام للحظيرة: ' + fmtDate(a.joined_date));
   if (a.color) L.push('اللون: ' + a.color);
   if (a.birth) L.push('الميلاد: ' + fmtDate(a.birth) + (ageText(a.birth) ? ' (' + ageText(a.birth) + ')' : ''));
-  L.push('النسب: الأم ' + (mother ? display(mother) : (a.mother_name || '—')) + ' • الأب ' + (a.father_name || '—'));
+  L.push('النسب: الأم ' + (mother ? displayText(mother) : (a.mother_name || '—')) + ' • الأب ' + (a.father_name || '—'));
   if (off) L.push('النتاج: ' + off + ' مولود');
   L.push('الحالة: ' + arOf(STATUS, a.status));
   if (a.notes) L.push('ملاحظات: ' + a.notes);
   const text = L.join('\n');
   try {
-    if (navigator.share) { await navigator.share({ title: 'بطاقة ' + display(a), text }); return; }
+    if (navigator.share) { await navigator.share({ title: 'بطاقة ' + displayText(a), text }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   const ok = await copyText(text);
   toast(ok ? 'نُسخت البطاقة — الصقها في أي تطبيق ✅' : 'تعذّرت المشاركة على هذا الجهاز');
@@ -3605,8 +3660,8 @@ function screenSires() {
   bindSortBar(screenSires);
   bindTypeChips(screenSires); bindPenFilter(screenSires);
   bindFilterPrint('الفحول', currentTypePenDesc() + ' • ' + sortBasisLabel(), present.concat(extSires.map(s => Object.assign({ _extSire: true }, s))));
-  view().querySelectorAll('[data-kids]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.kids, 10)); if (s) animalListModal('أبناء وبنات 🐏 ' + display(s), sireOffspring(s)); }));
-  view().querySelectorAll('[data-dams]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.dams, 10)); if (s) animalListModal('الإناث التي لقّحها 🐏 ' + display(s), sireMatedFemales(s)); }));
+  view().querySelectorAll('[data-kids]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.kids, 10)); if (s) animalListModal('أبناء وبنات 🐏 ' + displayText(s), sireOffspring(s)); }));
+  view().querySelectorAll('[data-dams]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.dams, 10)); if (s) animalListModal('الإناث التي لقّحها 🐏 ' + displayText(s), sireMatedFemales(s)); }));
   const ab = document.getElementById('s_addbuy'); if (ab) ab.addEventListener('click', () => { setHash('#/animal-edit/sire'); });
   const ae = document.getElementById('s_addext'); if (ae) ae.addEventListener('click', () => externalSireModal(null, animalFilter));
   view().querySelectorAll('[data-exedit]').forEach(b => b.addEventListener('click', () => { const s = loadExternalSires().find(x => String(x.id) === b.dataset.exedit); if (s) externalSireModal(s); }));
@@ -3790,9 +3845,9 @@ function renderBulkBody() {
       <div id="bmNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'bk_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة قبل الرقم (اختياري)', 'bk_prefix', '')}
-        ${fSelect('لون الرقم/الوسم', 'bk_tagcolor', strOpts(tagColors()), '')}
-        ${fSelect('شكل الرقم/الوسم', 'bk_tagshape', strOpts(tagShapes()), '')}
-        ${fSelect('مكان الرقم', 'bk_tagplace', TAG_PLACES, '', '— غير محدّد —')}
+        ${fSelect('لون الرقم/الوسم', 'bk_tagcolor', strOpts(tagColors(), lastTagDefaults().tag_color), lastTagDefaults().tag_color)}
+        ${fSelect('شكل الرقم/الوسم', 'bk_tagshape', strOpts(tagShapes(), lastTagDefaults().tag_shape), lastTagDefaults().tag_shape)}
+        ${fSelect('مكان الرقم', 'bk_tagplace', TAG_PLACES, lastTagDefaults().tag_place, '— غير محدّد —')}
         ${fInput('تاريخ الترقيم', 'bk_codedate', todayStr(), 'date')}
         ${fInput('تاريخ الانضمام للحظيرة', 'bk_joineddate', todayStr(), 'date', '', 'num-span')}
         </div><div id="bk_hint" class="muted" style="font-size:.82rem;margin-top:4px"></div></div></div>
@@ -4907,7 +4962,7 @@ function renderInspect() {
   if (inspectTab === 'dups') {
     const dups = MrahiLogic.codeColorConflictGroups(C.animals);
     body.innerHTML = dups.length
-      ? `<div class="muted" style="margin:4px 0 8px">تعارضات الرقم والشكل واللون في الحظيرة (${dups.length} مجموعة) — نفس الرقم بشكل أو لون مختلف مسموح.</div>` + dups.map(g => `<div class="card"><div class="li-title">⚠️ الرقم «${esc(g.code)}»${g.shape ? ' • الشكل ' + esc(g.shape) : ' • بلا شكل'}${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} مكرّر (${g.items.length})</div>${g.items.map(conflictCard).join('')}</div>`).join('')
+      ? `<div class="muted" style="margin:4px 0 8px">تعارضات الرقم والشكل واللون في الحظيرة (${dups.length} مجموعة) — نفس الرقم بشكل أو لون مختلف مسموح.</div>` + dups.map(g => `<div class="card"><div class="li-title">⚠️ ${tagHtml({ code: g.code, tag_shape: g.shape, tag_color: g.color })}${g.shape ? ' • الشكل ' + esc(g.shape) : ' • بلا شكل'}${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} مكرّر (${g.items.length})</div>${g.items.map(conflictCard).join('')}</div>`).join('')
       : '<div class="center-empty">لا يوجد تعارض رقم وشكل ولون في الحظيرة ✅</div>';
     bindCards(body); return;
   }
@@ -5049,10 +5104,10 @@ async function financeExportCSV() {
   const cell = (s) => { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const rows = [['النوع', 'البند', 'التاريخ', 'المبلغ', 'ملاحظة']];
   let rev = 0, exp = 0;
-  C.animals.filter(a => a.status === 'sold' && a.sale_price != null && inPeriod(a.sale_date, P)).forEach(a => { rows.push(['إيراد', 'بيع حلال ' + display(a), a.sale_date, +a.sale_price || 0, '']); rev += +a.sale_price || 0; });
+  C.animals.filter(a => a.status === 'sold' && a.sale_price != null && inPeriod(a.sale_date, P)).forEach(a => { rows.push(['إيراد', 'بيع حلال ' + displayText(a), a.sale_date, +a.sale_price || 0, '']); rev += +a.sale_price || 0; });
   (C.expenses || []).filter(e => e.kind === 'income').forEach(e => { const c = e.recurring === 'monthly' ? recurMonths(e.date, P) : (inPeriod(e.date, P) ? 1 : 0); if (!c) return; const t = (+e.amount || 0) * c; rows.push(['إيراد', finCatAr(e.category) + (c > 1 ? ` ×${c}` : ''), e.date, t, e.note || '']); rev += t; });
   (C.expenses || []).filter(e => e.kind !== 'income').forEach(e => { const c = e.recurring === 'monthly' ? recurMonths(e.date, P) : (inPeriod(e.date, P) ? 1 : 0); if (!c) return; const t = (+e.amount || 0) * c; rows.push(['مصروف', finCatAr(e.category) + (c > 1 ? ` ×${c}` : ''), e.date, t, e.note || '']); exp += t; });
-  C.animals.filter(a => a.buy_price != null && inPeriod(a.buy_date, P)).forEach(a => { rows.push(['مصروف', 'مشتريات حلال ' + display(a), a.buy_date, +a.buy_price || 0, '']); exp += +a.buy_price || 0; });
+  C.animals.filter(a => a.buy_price != null && inPeriod(a.buy_date, P)).forEach(a => { rows.push(['مصروف', 'مشتريات حلال ' + displayText(a), a.buy_date, +a.buy_price || 0, '']); exp += +a.buy_price || 0; });
   rows.push([]); rows.push(['—', 'إجمالي الإيرادات', '', rev, '']); rows.push(['—', 'إجمالي المصروفات', '', exp, '']); rows.push(['—', 'الصافي', '', rev - exp, '']);
   const csv = '﻿' + rows.map(r => r.map(cell).join(',')).join('\n');
   const filename = 'حلالي-مالية-' + stamp() + '.csv';
@@ -5171,13 +5226,28 @@ function screenConflicts() {
   const numbered = present.filter(a => MrahiLogic.codeColorKey(a));
   const groups = MrahiLogic.codeColorConflictGroups(C.animals);
   const conflictAnimals = groups.reduce((n, g) => n + g.items.length, 0);
+  // توحيد جماعي لوسم المالك الأصفر العريض على الأذن — معاينة قبل أي تنفيذ
+  const bulk = MrahiLogic.bulkTagPreview(C.animals, OWNER_TAG);
   view().innerHTML = `
+    <div class="card"><h3>🏷️ توحيد الترقيم: وسم أذن عريض أصفر</h3>
+      <div style="display:flex;align-items:center;gap:10px;margin:6px 0">${tagHtml({ code: '012', tag_color: OWNER_TAG.tag_color, tag_shape: OWNER_TAG.tag_shape, tag_place: OWNER_TAG.tag_place })}<span class="muted">نفس شكل ولون وسمك في الصورة، على الأذن. لو أضفت ترقيماً مختلفاً لاحقاً تختار شكله ولونه ويُعرض بهما.</span></div>
+      <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+        <div class="stat"><div class="n">${bulk.numbered}</div><div class="l">مرقّمة في الحظيرة</div></div>
+        <div class="stat ${bulk.toChange.length ? 'amber' : 'green'}"><div class="n">${bulk.toChange.length}</div><div class="l">ستتغيّر</div></div>
+        <div class="stat green"><div class="n">${bulk.already}</div><div class="l">أصفر عريض أصلاً</div></div>
+      </div>
+      ${bulk.conflictGroups.length ? `<div class="card" style="margin:8px 0;background:#fff8e1"><div class="li-title">⚠️ بعد التوحيد: ${bulk.conflictGroups.length} مجموعة تعارض (${bulk.conflictAnimals} بهيمة) بنفس الرقم والشكل واللون</div><div class="li-sub">${bulk.conflictGroups.map(g => 'الرقم «' + esc(g.code) + '» (' + g.items.length + ')').join(' • ')}</div></div>` : '<div class="muted" style="margin:6px 0">بعد التوحيد لا تعارض رقم وشكل ولون ✅</div>'}
+      ${bulk.toChange.length
+        ? '<button class="btn" id="cf_bulk">🏷️ وحّد الكل أصفر عريضاً (نسخة خارجية أولاً)</button><div class="muted" style="font-size:.82rem;margin-top:6px">لا يُنفَّذ إلا بعد نسخة احتياطية خارجية متحققة وتأكيدك، ولا يتغيّر تاريخ الترقيم المسجل.</div>'
+        : '<div class="center-empty">كل الترقيم أصفر عريض على الأذن ✅</div>'}
+      <div id="cf_bulk_result" style="margin-top:8px"></div>
+    </div>
     <div class="card"><h3>🧪 اختبار رقم وشكل ولون قبل الإضافة</h3>
       <div class="muted" style="margin-bottom:8px">اكتب الرقم واختر الشكل واللون والمكان، واختبر هل هو موجود في الحظيرة بنفس الرقم والشكل واللون. نفس الرقم بشكل أو لون مختلف مسموح.</div>
       ${fInput('الرقم', 'cf_code', '')}
-      ${fSelect('شكل الرقم/الوسم', 'cf_shape', strOpts(tagShapes()), '')}
-      ${fSelect('لون الرقم/الوسم', 'cf_color', strOpts(tagColors()), '')}
-      ${fSelect('مكان الرقم', 'cf_place', TAG_PLACES, '', '— غير محدّد —')}
+      ${fSelect('شكل الرقم/الوسم', 'cf_shape', strOpts(tagShapes(), OWNER_TAG.tag_shape), OWNER_TAG.tag_shape)}
+      ${fSelect('لون الرقم/الوسم', 'cf_color', strOpts(tagColors(), OWNER_TAG.tag_color), OWNER_TAG.tag_color)}
+      ${fSelect('مكان الرقم', 'cf_place', TAG_PLACES, OWNER_TAG.tag_place, '— غير محدّد —')}
       <button class="btn" id="cf_test">🧪 اختبار</button>
       <div id="cf_result" style="margin-top:8px"></div>
     </div>
@@ -5189,11 +5259,38 @@ function screenConflicts() {
       </div>
       <button class="btn outline" id="cf_run" style="margin-top:8px">🔍 إعادة الفحص</button>
       ${groups.length
-        ? groups.map(g => `<div class="card" style="margin:8px 0"><div class="li-title">⚠️ الرقم «${esc(g.code)}»${g.shape ? ' • الشكل ' + esc(g.shape) : ' • بلا شكل'}${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} (${g.items.length})</div>${g.items.map(conflictCard).join('')}</div>`).join('')
+        ? groups.map(g => `<div class="card" style="margin:8px 0"><div class="li-title">⚠️ ${tagHtml({ code: g.code, tag_shape: g.shape, tag_color: g.color })}${g.shape ? ' • الشكل ' + esc(g.shape) : ' • بلا شكل'}${g.color ? ' • اللون ' + esc(g.color) + colorDot(g.color) : ' • بلا لون'} (${g.items.length})</div>${g.items.map(conflictCard).join('')}</div>`).join('')
         : '<div class="center-empty">لا يوجد تعارض رقم وشكل ولون في الحظيرة ✅</div>'}
     </div>`;
   bindCards(view());
   document.getElementById('cf_run').addEventListener('click', screenConflicts);
+  { const bb = document.getElementById('cf_bulk'); if (bb) bb.addEventListener('click', async () => {
+    const box = document.getElementById('cf_bulk_result');
+    if (!can('animals', 'edit')) { toast('ليست لديك صلاحية التعديل'); return; }
+    if (isEditLocked()) { toast('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة ثم أعد المحاولة'); return; }
+    const prev = MrahiLogic.bulkTagPreview(C.animals, OWNER_TAG);
+    if (!prev.toChange.length) { toast('كل الترقيم أصفر عريض أصلاً'); screenConflicts(); return; }
+    const warn = prev.conflictGroups.length ? `\nبعد التوحيد ${prev.conflictGroups.length} مجموعة تعارض (${prev.conflictAnimals} بهيمة) بنفس الرقم والشكل واللون — راجعها بعد التنفيذ في فحص التعارضات.` : '';
+    if (!await confirm2(`توحيد ${prev.toChange.length} من ${prev.numbered} مرقّمة إلى وسم أذن عريض أصفر على الأذن؟\nتُؤخذ نسخة احتياطية خارجية أولاً، ولا يتغيّر تاريخ الترقيم المسجل.${warn}`)) return;
+    bb.disabled = true; bb.textContent = '⏳ انتظر لحظات — نسخة احتياطية خارجية أولاً…';
+    const bk = await saveManualBackupExternal('قبل توحيد الوسم الأصفر العريض', true);
+    if (!bk.ok) {
+      bb.disabled = false; bb.textContent = '🏷️ وحّد الكل أصفر عريضاً (نسخة خارجية أولاً)';
+      box.innerHTML = `<div class="card" style="margin:0;background:#ffebee"><div class="li-title">⛔ لم يُنفَّذ التوحيد</div><div class="li-sub">تعذّرت النسخة الاحتياطية الخارجية (${esc(bk.reason || 'غير متاحة')}) — اختر مجلد النسخ الخارجي من شاشة النسخ الاحتياطي ثم أعد المحاولة. بياناتك كما هي.</div></div>`;
+      return;
+    }
+    let done = 0;
+    const ok = await guard(async () => {
+      for (const a of prev.toChange) {
+        await dbUpdate('animals', a.id, { tag_color: OWNER_TAG.tag_color, tag_shape: OWNER_TAG.tag_shape, tag_place: OWNER_TAG.tag_place, _keepCodeDate: true });
+        done++; bb.textContent = `⏳ التوحيد ${done} من ${prev.toChange.length}…`;
+      }
+    });
+    try { localStorage.setItem('mrahi_last_tag', JSON.stringify(OWNER_TAG)); } catch (e) {}
+    await loadAll();
+    if (ok) toast(`✅ وُحّد ${done} ترقيماً أصفر عريضاً — النسخة قبلها: ${bk.filename} في ${bk.folderName || 'المجلد الخارجي'}`);
+    screenConflicts();
+  }); }
   document.getElementById('cf_test').addEventListener('click', () => {
     const code = val('cf_code').trim(), color = val('cf_color'), shape = val('cf_shape'), place = val('cf_place');
     const box = document.getElementById('cf_result');

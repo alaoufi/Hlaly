@@ -425,6 +425,30 @@
     else if (entry) { joined = entry; joinedKind = 'entry'; }
     return { codeDate: codeDate, codeDateIsEntry: !a.code_date && !!entry, joinedDate: joined, joinedKind: joinedKind };
   }
+  // معاينة توحيد الترقيم جماعياً (لون/شكل/مكان واحد لكل مرقّمة في الحظيرة):
+  // أعداد من تعريف واحد تطابق القائمة، والتعارضات الناتجة بعد التوحيد قبل أي تنفيذ.
+  function bulkTagPreview(animals, target) {
+    var t = target || {};
+    var numbered = (animals || []).filter(function (a) { return a && a.status === 'present' && normalizeAnimalCode(a.code); });
+    var isTarget = function (a) {
+      return String(a.tag_color || '').trim() === String(t.tag_color || '').trim() &&
+        String(a.tag_shape || '').trim() === String(t.tag_shape || '').trim() &&
+        String(a.tag_place || '').trim() === String(t.tag_place || '').trim();
+    };
+    var toChange = numbered.filter(function (a) { return !isTarget(a); });
+    var transformed = (animals || []).map(function (a) {
+      return (a && a.status === 'present' && normalizeAnimalCode(a.code))
+        ? Object.assign({}, a, { tag_color: t.tag_color || '', tag_shape: t.tag_shape || '', tag_place: t.tag_place || '' }) : a;
+    });
+    var groups = codeColorConflictGroups(transformed);
+    return {
+      numbered: numbered.length,
+      already: numbered.length - toChange.length,
+      toChange: toChange,
+      conflictGroups: groups,
+      conflictAnimals: groups.reduce(function (n, g) { return n + g.items.length; }, 0),
+    };
+  }
   // تعارضات دفعة مرشّحة: ضد الموجود في الحظيرة وداخل الدفعة نفسها
   function batchCodeColorConflicts(animals, candidates, excludeId) {
     var out = [], seen = {};
@@ -445,6 +469,7 @@
     findCodeColorConflicts: findCodeColorConflicts,
     codeColorConflictGroups: codeColorConflictGroups,
     batchCodeColorConflicts: batchCodeColorConflicts,
+    bulkTagPreview: bulkTagPreview,
     conflictDates: conflictDates,
     uniqueAnimalByText: uniqueAnimalByText,
     filterPrintText: filterPrintText,
