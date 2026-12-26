@@ -140,13 +140,51 @@ function editUnlockRemainingMs() {
 }
 function unlockEditFor(minutes) { try { localStorage.setItem(EDIT_UNLOCK_KEY, String(Date.now() + minutes * 60000)); } catch (e) {} }
 function lockEditNow() { try { localStorage.removeItem(EDIT_UNLOCK_KEY); } catch (e) {} }
-// ترتيب عرض قوائم الحلال (الترقيم/تاريخ الإدخال/العمر) + اتجاه مستقل (تصاعدي/تنازلي) يُطبَّق على الثلاثة — يُضبط من الإعدادات
-const SORT_MODES = [{ k: 'entry', ar: 'تاريخ الإدخال' }, { k: 'code', ar: 'الترقيم' }, { k: 'age', ar: 'العمر' }];
-const SORT_DIRS = [{ k: 'desc', ar: 'تنازلي (الأحدث/الأكبر أولاً)' }, { k: 'asc', ar: 'تصاعدي (الأقدم/الأصغر أولاً)' }];
-function animalSortMode() { try { const v = localStorage.getItem('mrahi_sort'); return ['entry', 'code', 'age'].includes(v) ? v : 'entry'; } catch (e) { return 'entry'; } }
+// ترتيب عرض قوائم الحلال ظاهر فوق كل قائمة (لا مخفياً بالإعدادات فقط):
+// الرقم/العمر/تاريخ الترقيم/تاريخ الانضمام/عدد الإنجاب/تاريخ الإدخال + اتجاه تصاعدي/تنازلي، ويُحفظ اختيار المستخدم
+const SORT_MODES = [{ k: 'code', ar: 'الرقم' }, { k: 'age', ar: 'العمر' }, { k: 'code_date', ar: 'تاريخ الترقيم' }, { k: 'joined_date', ar: 'تاريخ الانضمام للحظيرة' }, { k: 'offspring', ar: 'عدد الإنجاب' }, { k: 'entry', ar: 'تاريخ الإدخال' }];
+const SORT_DIRS = [{ k: 'asc', ar: 'تصاعدي ↑' }, { k: 'desc', ar: 'تنازلي ↓' }];
+function animalSortMode() { try { const v = localStorage.getItem('mrahi_sort'); return SORT_MODES.some(m => m.k === v) ? v : 'entry'; } catch (e) { return 'entry'; } }
 function animalSortDir() { try { const v = localStorage.getItem('mrahi_sort_dir'); return ['asc', 'desc'].includes(v) ? v : 'desc'; } catch (e) { return 'desc'; } }
-// منطق الترتيب النقي في logic.js (مُختبَر آلياً): أرقام عربية في الكود، كاسر تعادل ثابت، عمر بتاريخ الميلاد الفعلي
-function sortAnimals(arr) { return MrahiLogic.sortAnimals(arr, animalSortMode(), animalSortDir()); }
+// شرح الأساس بلغة المربي حتى لا يلتبس معنى الاتجاه لكل أساس
+function sortBasisLabel() {
+  const mode = animalSortMode(), asc = animalSortDir() === 'asc';
+  const mean = {
+    code: asc ? 'الأصغر رقماً أولاً' : 'الأكبر رقماً أولاً',
+    age: asc ? 'الأصغر عمراً أولاً' : 'الأكبر عمراً أولاً',
+    code_date: asc ? 'الأقدم ترقيماً أولاً' : 'الأحدث ترقيماً أولاً',
+    joined_date: asc ? 'الأقدم انضماماً أولاً' : 'الأحدث انضماماً أولاً',
+    offspring: asc ? 'الأقل إنجاباً أولاً' : 'الأكثر إنجاباً أولاً',
+    entry: asc ? 'الأقدم إدخالاً أولاً' : 'الأحدث إدخالاً أولاً',
+  }[mode];
+  const modeAr = (SORT_MODES.find(m => m.k === mode) || {}).ar || mode;
+  return 'الترتيب: ' + modeAr + ' • ' + (asc ? 'تصاعدي' : 'تنازلي') + ' (' + mean + ')';
+}
+// عدد إنجاب كل بهيمة من تعريف الإنتاج نفسه (أم أو أب) في كل البيانات، لا من القائمة المفلترة
+function offspringCounts() {
+  const counts = {};
+  (C.animals || []).forEach(a => {
+    if (a.mother_id) counts[a.mother_id] = (counts[a.mother_id] || 0) + 1;
+    if (a.father_id) counts[a.father_id] = (counts[a.father_id] || 0) + 1;
+  });
+  return counts;
+}
+// منطق الترتيب النقي في logic.js (مُختبَر آلياً): أرقام عربية، بلا رقم/تاريخ آخر القائمة، كاسر تعادل ثابت
+function sortAnimals(arr) { return MrahiLogic.sortAnimals(arr, animalSortMode(), animalSortDir(), offspringCounts()); }
+// شريط ترتيب ظاهر فوق القائمة بنفس هوية الشكل الأول؛ يختفي إن فرغت القائمة
+function sortBarHtml(list) {
+  if (!list || !list.length) return '';
+  const opts = (arr, cur) => arr.map(o => `<option value="${o.k}" ${o.k === cur ? 'selected' : ''}>${o.ar}</option>`).join('');
+  return `<div class="card sort-bar"><span class="li-title" style="margin:0">🔃 الترتيب</span>
+    <select id="sortMode" aria-label="الترتيب حسب">${opts(SORT_MODES, animalSortMode())}</select>
+    <select id="sortDir" aria-label="اتجاه الترتيب">${opts(SORT_DIRS, animalSortDir())}</select>
+    <span class="muted sort-basis">${sortBasisLabel()} — داخل كل مجموعة نوع/حظيرة</span></div>`;
+}
+function bindSortBar(rerender) {
+  const m = document.getElementById('sortMode'), d = document.getElementById('sortDir');
+  if (m) m.addEventListener('change', () => { try { localStorage.setItem('mrahi_sort', m.value); } catch (e) {} rerender(); });
+  if (d) d.addEventListener('change', () => { try { localStorage.setItem('mrahi_sort_dir', d.value); } catch (e) {} rerender(); });
+}
 function inHerdCount(a) {
   if (!a || a.status !== 'present') return false;
   if (a.counted === true) return true;    // أُضيفت يدوياً للعدّ
@@ -1629,9 +1667,10 @@ function screenAnimals() {
       <span class="li-title" style="margin:0">⚙️ فلاتر إضافية (المصدر/الإنتاج/الجنس/الحظيرة) — ${animalFiltersOpen ? 'مفتوحة' : 'مغلقة'}</span>
       <span class="acc-arrow ${animalFiltersOpen ? 'open' : ''}">▸</span></div>`;
   const filtersBody = animalFiltersOpen ? (srcChips + prodChip + sexChips + penChip + unnumberedChip) : '';
-  view().innerHTML = reqBar + chips + codeSearchBox + penFilterHtml() + filtersToggle + filtersBody + countRow + filterPrintHtml(list) + (list.length ? listHtml : empty);
+  view().innerHTML = reqBar + chips + codeSearchBox + penFilterHtml() + filtersToggle + filtersBody + countRow + sortBarHtml(list) + filterPrintHtml(list) + (list.length ? listHtml : empty);
+  bindSortBar(screenAnimals);
   bindPenFilter(screenAnimals);
-  bindFilterPrint('الحلال', RQ ? RQ.label : currentTypePenDesc(), list);
+  bindFilterPrint('الحلال', (RQ ? RQ.label : currentTypePenDesc()) + ' • ' + sortBasisLabel(), list);
   // أي تفاعل مع الفلاتر ينهي العرض المؤقت ويرجع لفلاتر المستخدم المحفوظة
   { const rc = document.getElementById('reqClear'); if (rc) rc.addEventListener('click', () => { animalReq = null; screenAnimals(); }); }
   view().querySelectorAll('[data-f]').forEach(c => c.addEventListener('click', () => { animalReq = null; animalFilter = c.dataset.f; screenAnimals(); }));
@@ -1675,10 +1714,11 @@ function screenArchive() {
   };
   view().innerHTML = typeChipsHtml(k => C.animals.filter(a => ARCHIVE_STATUSES.includes(a.status) && (!k || a.type === k)).length) + `<div class="muted" style="margin:8px 0">الحلال الذي خرج من الحظيرة — لا يظهر في 🐑 الحلال ولا 🐏 الفحول ولا 👶 المواليد ولا الرئيسية. أعِده للحظيرة إن كان الخروج بالخطأ، أو احذفه نهائياً (يُنقل إلى 🗑️ سلة المحذوفات، يمكن استعادته خلال ٣٠ يوماً).</div>
     <div class="chips">${statChip('', 'الكل')}${statChip('sold', '💰 مباعة')}${statChip('dead', '📉 نافقة')}${statChip('given', '🎁 اهداء')}${statChip('missing', '🔎 مفقودة')}${statChip('slaughtered', '🔪 مذبوحة')}</div>
-    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${filterPrintHtml(list)}
+    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${sortBarHtml(list)}${filterPrintHtml(list)}
     ${list.length ? list.map(card).join('') : '<div class="center-empty">الأرشيف فارغ.</div>'}`;
+  bindSortBar(screenArchive);
   bindTypeChips(screenArchive);
-  bindFilterPrint('الأرشيف', (animalFilter ? arOf(TYPES, animalFilter) : 'كل الأنواع') + ' • ' + (archiveStatusFilter ? arOf(STATUS, archiveStatusFilter) : 'كل الحالات'), list);
+  bindFilterPrint('الأرشيف', (animalFilter ? arOf(TYPES, animalFilter) : 'كل الأنواع') + ' • ' + (archiveStatusFilter ? arOf(STATUS, archiveStatusFilter) : 'كل الحالات') + ' • ' + sortBasisLabel(), list);
   view().querySelectorAll('[data-af]').forEach(c => c.addEventListener('click', () => { archiveStatusFilter = c.dataset.af; screenArchive(); }));
   view().querySelectorAll('[data-aid]').forEach(el => el.addEventListener('click', () => setHash('#/animal/' + el.dataset.aid)));
   view().querySelectorAll('[data-arback]').forEach(b => b.addEventListener('click', async (e) => {
@@ -3557,12 +3597,14 @@ function screenSires() {
       ${can('animals', 'add') ? `<button class="btn" id="s_addbuy">➕ إضافة فحل داخل المراح (شراء)</button>` : ''}
       ${canEdit ? `<button class="btn outline" id="s_addext">➕ إضافة فحل خارج المراح</button>` : ''}
     </div>
+    ${sortBarHtml(present)}
     ${present.length ? `<div class="card"><h3>🏠 فحول في الحظيرة (${present.length})</h3>${groupedAnimalsHtml(present, card)}</div>` : ''}
     ${extSires.length ? `<div class="card"><h3>🌍 فحول خارج المراح (${extSires.length})</h3>${extSires.map(extCard).join('')}</div>` : ''}
     <div class="muted" style="font-size:.82rem;margin-top:8px">لتحويل ذكر إلى فحل: افتح سجله ← «✎ تعديل» ← «غرض الذكر» ← «🐏 فحل للقطيع». فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف.<br>الأبناء/البنات والإناث الملقَّحة تُحسَب بمطابقة اسم/رقم الفحل مع حقل «الأب» — راجِعها لو تشابهت الأسماء بين فحلين. عند تسجيل تلقيح، يمكن اختيار أي فحل (داخل أو خارج المراح) من القائمة.</div>`;
   bindCards(view());
+  bindSortBar(screenSires);
   bindTypeChips(screenSires); bindPenFilter(screenSires);
-  bindFilterPrint('الفحول', currentTypePenDesc(), present.concat(extSires.map(s => Object.assign({ _extSire: true }, s))));
+  bindFilterPrint('الفحول', currentTypePenDesc() + ' • ' + sortBasisLabel(), present.concat(extSires.map(s => Object.assign({ _extSire: true }, s))));
   view().querySelectorAll('[data-kids]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.kids, 10)); if (s) animalListModal('أبناء وبنات 🐏 ' + display(s), sireOffspring(s)); }));
   view().querySelectorAll('[data-dams]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.dams, 10)); if (s) animalListModal('الإناث التي لقّحها 🐏 ' + display(s), sireMatedFemales(s)); }));
   const ab = document.getElementById('s_addbuy'); if (ab) ab.addEventListener('click', () => { setHash('#/animal-edit/sire'); });
@@ -3629,10 +3671,11 @@ function screenFemales() {
       <div class="stat amber"><div class="n">${notMated.length}</div><div class="l">لم تُلقّح بعد</div></div>
     </div>
     <div class="chips">${chip('all', 'الكل', all.length)}${chip('mated', 'ملقّحة', mated.length)}${chip('produced', 'معها مواليد', produced.length)}${chip('notmated', 'لم تُلقّح', notMated.length)}</div>
-    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${filterPrintHtml(list)}
+    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${sortBarHtml(list)}${filterPrintHtml(list)}
     ${list.length ? groupedAnimalsHtml(list, card) : noItem()}`;
+  bindSortBar(screenFemales);
   bindPenFilter(screenFemales);
-  bindFilterPrint('الإناث', currentTypePenDesc() + ' • ' + ({all:'الكل',mated:'ملقّحة',produced:'معها مواليد',notmated:'لم تُلقّح'}[femaleFilter] || ''), list);
+  bindFilterPrint('الإناث', currentTypePenDesc() + ' • ' + ({all:'الكل',mated:'ملقّحة',produced:'معها مواليد',notmated:'لم تُلقّح'}[femaleFilter] || '') + ' • ' + sortBasisLabel(), list);
   view().querySelectorAll('[data-ff]').forEach(c => c.addEventListener('click', () => { femaleFilter = c.dataset.ff; screenFemales(); }));
   bindTypeChips(screenFemales);
   bindCards(view());
@@ -3688,10 +3731,11 @@ function screenNewborns() {
     </div>
     <div class="chips">${sexChip('all', 'الكل', all.length)}${sexChip('male', '♂ ذكور', males.length)}${sexChip('female', '♀ إناث', females.length)}</div>
     <div class="chips" style="margin-top:6px">${ageChip('all', 'كل الأعمار')}${ageChip('lt1', 'أقل من شهر')}${ageChip('1to3', '١-٣ أشهر')}${ageChip('3to6', `٣-${lastCut} أشهر`)}${ageChip('gt6', `أكبر من ${lastCut} أشهر`)}</div>
-    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${filterPrintHtml(list)}
+    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${sortBarHtml(list)}${filterPrintHtml(list)}
     ${list.length ? groupedAnimalsHtml(list, card) : noItem()}`;
+  bindSortBar(screenNewborns);
   bindTypeChips(screenNewborns); bindPenFilter(screenNewborns);
-  bindFilterPrint('المواليد', currentTypePenDesc() + ' • ' + ({all:'كل الجنسين',male:'ذكور',female:'إناث'}[newbornSexFilter] || '') + ' • عمر ' + newbornAgeFilter, list);
+  bindFilterPrint('المواليد', currentTypePenDesc() + ' • ' + ({all:'كل الجنسين',male:'ذكور',female:'إناث'}[newbornSexFilter] || '') + ' • عمر ' + newbornAgeFilter + ' • ' + sortBasisLabel(), list);
   view().querySelectorAll('[data-nsex]').forEach(c => c.addEventListener('click', () => { newbornSexFilter = c.dataset.nsex; screenNewborns(); }));
   view().querySelectorAll('[data-nage]').forEach(c => c.addEventListener('click', () => { newbornAgeFilter = c.dataset.nage; screenNewborns(); }));
   bindCards(view());
@@ -3989,7 +4033,7 @@ function herdSettingsCats() {
   if (!can('animals', 'edit')) return [];
   return [
     { key: 'herd', title: '⚙️ إعدادات الحظيرة — عرض القوائم', items: [
-      ['🔃 ترتيب عرض القوائم (الترقيم/العمر/تاريخ الإدخال)', '#/herdsettings', 'فرز تصاعدي تنازلي ترتيب قوائم'],
+      ['🔃 ترتيب عرض القوائم (الرقم/العمر/الترقيم/الانضمام/الإنجاب)', '#/herdsettings', 'فرز تصاعدي تنازلي ترتيب قوائم فلاتر'],
     ] },
     { key: 'herd', title: '⚙️ إعدادات الحظيرة — متابعة الولادات', items: [
       ['📅 عمر حدّ البلوغ (احتساب المولود)، والذكور/الفحول، ونقل الحظيرة عند البلوغ', '#/countage', 'احتساب مولود يتبع امه فطام عدد الحظيرة'],
@@ -5200,7 +5244,7 @@ function screenHerdSettings() {
     + sec(cats[0].title, `<div class="card"><h3>🔃 ترتيب عرض القوائم</h3>
       ${fSelect('الترتيب حسب', 'hs_sort', SORT_MODES, animalSortMode())}
       ${fSelect('الاتجاه', 'hs_sortdir', SORT_DIRS, animalSortDir())}
-      <div class="muted" style="font-size:.8rem">الاتجاه مستقل ويُطبَّق مع أي من الثلاثة (الترقيم/العمر/الإدخال) — على قوائم «الحلال» و«الفحول».</div></div>`)
+      <div class="muted" style="font-size:.8rem">الاتجاه مستقل ويُطبَّق مع أي أساس (الرقم/العمر/تاريخ الترقيم/تاريخ الانضمام/عدد الإنجاب/تاريخ الإدخال) — ويظهر شريط الترتيب نفسه فوق قوائم الحلال والأرشيف والفحول والإناث والمواليد.</div></div>`)
     + cats.slice(1).map(c => sec(c.title, c.items.map(([label, hash]) => `<div class="card click" data-h="${hash}"><div class="li-title">${label}</div></div>`).join(''))).join('');
   { const ss = document.getElementById('hs_sort'); if (ss) ss.addEventListener('change', () => { try { localStorage.setItem('mrahi_sort', ss.value); } catch (e) {} toast('تم تغيير الترتيب'); }); }
   { const sd = document.getElementById('hs_sortdir'); if (sd) sd.addEventListener('change', () => { try { localStorage.setItem('mrahi_sort_dir', sd.value); } catch (e) {} toast('تم تغيير الاتجاه'); }); }

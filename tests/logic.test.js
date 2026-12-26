@@ -359,3 +359,31 @@ test('ترتيب الإدخال: الرقم وكل ما يخصه بمربع وا
   // أسطر متقاربة مع بقاء لمس 44px
   assert.ok(css.includes('.num-grid')); assert.ok(css.includes('min-height: 44px'));
 });
+
+test('ترتيب تاريخ الترقيم والانضمام وعدد الإنجاب بالاتجاهين، وبلا تاريخ آخر القائمة', () => {
+  const arr = [
+    A(1, { code_date: '2026-03-01', joined_date: '2025-01-01' }),
+    A(2, { code_date: '2026-01-01', joined_date: '2026-06-01' }),
+    A(3, { code_date: null, joined_date: null }),
+    A(4, { code_date: '٢٠٢٦-02-01', joined_date: '2025-06-01' }),
+  ];
+  assert.deepEqual(ids(L.sortAnimals(arr, 'code_date', 'asc')), [2, 4, 1, 3]);
+  assert.deepEqual(ids(L.sortAnimals(arr, 'code_date', 'desc')), [1, 4, 2, 3]);
+  assert.deepEqual(ids(L.sortAnimals(arr, 'joined_date', 'asc')), [1, 4, 2, 3]);
+  assert.deepEqual(ids(L.sortAnimals(arr, 'joined_date', 'desc')), [2, 4, 1, 3]);
+  const counts = { 1: 5, 2: 0, 3: 2, 4: 5 };
+  assert.deepEqual(ids(L.sortAnimals(arr, 'offspring', 'desc', counts)), [1, 4, 3, 2]);
+  assert.deepEqual(ids(L.sortAnimals(arr, 'offspring', 'asc', (a) => counts[a.id])), [2, 3, 1, 4]);
+  assert.deepEqual(ids(arr), [1, 2, 3, 4]);   // لا يعدّل الأصل ولا العدد
+});
+
+test('شريط الترتيب ظاهر فوق قوائم الفلاتر كلها بأساسه واتجاهه', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'app.css'), 'utf8');
+  for (const k of ['code', 'age', 'code_date', 'joined_date', 'offspring']) assert.ok(app.includes(`{ k: '${k}'`), k);
+  assert.ok(app.includes('sortBasisLabel()'));
+  assert.ok((app.match(/sortBarHtml\(/g) || []).length >= 6);   // تعريف + الحلال/الأرشيف/الفحول/الإناث/المواليد
+  assert.ok((app.match(/bindSortBar\(screen/g) || []).length >= 5);
+  assert.ok(css.includes('.sort-bar select') && css.includes('min-height:44px'));
+});

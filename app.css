@@ -414,3 +414,9 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
   .toast { animation-duration: .01ms; }
   .card.click:active, .btn:active { transform: none; }
 }
+
+/* شريط ترتيب الفلاتر الظاهر فوق القائمة — نفس هوية الشكل الأول، لمس 44px */
+.sort-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; margin:8px 0; }
+.sort-bar select { min-height:44px; padding:8px 10px; border:1px solid var(--green-l); border-radius:10px; background:#fff; color:var(--green-d); font:inherit; font-weight:700; flex:1 1 0; min-width:0; }
+.sort-bar #sortMode { flex-grow:1.6; } .sort-bar .li-title { white-space:nowrap; }
+.sort-bar .sort-basis { flex:1 1 100%; font-size:.82rem; }

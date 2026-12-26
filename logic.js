@@ -19,15 +19,21 @@
     return m ? parseInt(m[1], 10) : null;
   }
 
-  function birthTime(a) {
-    if (!a || !a.birth) return null;
-    var t = Date.parse(asciiDigits(a.birth).slice(0, 10) + 'T00:00:00');
+  function dateTimeOf(v) {
+    if (!v) return null;
+    var t = Date.parse(asciiDigits(v).slice(0, 10) + 'T00:00:00');
     return isNaN(t) ? null : t;
+  }
+  function birthTime(a) { return dateTimeOf(a && a.birth); }
+  function offspringCountOf(a, offspringOf) {
+    if (typeof offspringOf === 'function') return Number(offspringOf(a)) || 0;
+    if (offspringOf && typeof offspringOf === 'object') return Number(offspringOf[a && a.id]) || 0;
+    return Number(a && a.offspring_count) || 0;
   }
   function idOf(a) { var n = Number(a && a.id); return isNaN(n) ? 0 : n; }
 
   // ترتيب ثابت: كاسر التعادل دائماً برقم السجل تصاعدياً (لا يعتمد على ترتيب الإدخال)
-  function compareAnimals(x, y, mode, dir) {
+  function compareAnimals(x, y, mode, dir, offspringOf) {
     var mul = dir === 'asc' ? 1 : -1;
     if (mode === 'code') {
       var nx = codeNumOf(x), ny = codeNumOf(y);
@@ -47,10 +53,23 @@
       if (tx !== ty) return mul * (ty - tx);   // الأكبر عمراً = الأقدم ميلاداً (بتاريخ فعلي لا أشهر كاملة)
       return idOf(x) - idOf(y);
     }
+    if (mode === 'code_date' || mode === 'joined_date') {
+      var dx = dateTimeOf(x && x[mode]), dy = dateTimeOf(y && y[mode]);
+      if (dx == null && dy == null) return idOf(x) - idOf(y);
+      if (dx == null) return 1;    // بلا تاريخ: آخر القائمة في الاتجاهين
+      if (dy == null) return -1;
+      if (dx !== dy) return mul * (dx - dy);   // تصاعدي = الأقدم أولاً، تنازلي = الأحدث أولاً
+      return idOf(x) - idOf(y);
+    }
+    if (mode === 'offspring') {
+      var ox = offspringCountOf(x, offspringOf), oy = offspringCountOf(y, offspringOf);
+      if (ox !== oy) return mul * (ox - oy);   // تصاعدي = الأقل إنجاباً، تنازلي = الأكثر
+      return idOf(x) - idOf(y);
+    }
     return mul * (idOf(x) - idOf(y));   // تاريخ الإدخال: رقم أكبر = دخول أحدث
   }
-  function sortAnimals(arr, mode, dir) {
-    return (arr || []).slice().sort(function (x, y) { return compareAnimals(x, y, mode, dir); });
+  function sortAnimals(arr, mode, dir, offspringOf) {
+    return (arr || []).slice().sort(function (x, y) { return compareAnimals(x, y, mode, dir, offspringOf); });
   }
 
   function isForSale(a) { return !!a && (a.designation === 'sale' || a.purpose === 'sale'); }
