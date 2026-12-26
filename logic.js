@@ -339,7 +339,20 @@
     return lines.join('\n') + '\n';
   }
 
+  // مطابقة نصّ (رقم/اسم) ببهيمة واحدة فقط من جنس/نوع محدّدين — إن تعدّدت المطابقة أو انعدمت ترجع null
+  // حتى لا يتحوّل اسم الأم/الفحل النصّي إلى رابط لبهيمة غير مقصودة عند تشابه الأسماء/الأرقام.
+  function uniqueAnimalByText(animals, text, sex, type) {
+    var t = asciiDigits(text).trim();
+    if (!t) return null;
+    var hits = (animals || []).filter(function (a) {
+      return a && (!sex || a.sex === sex) && (!type || a.type === type) &&
+        (asciiDigits(a.code).trim() === t || String(a.name || '').trim() === String(text || '').trim());
+    });
+    return hits.length === 1 ? hits[0] : null;
+  }
+
   return {
+    uniqueAnimalByText: uniqueAnimalByText,
     filterPrintText: filterPrintText,
     filterPrintDetail: filterPrintDetail,
     asciiDigits: asciiDigits,

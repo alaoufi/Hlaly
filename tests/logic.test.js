@@ -264,3 +264,20 @@ test('فلتر غير مرقّمة والبحث في الرقم بأعداد ت�
   assert.deepEqual(L.filterAnimals(arr,{...base,codeSearch:'100'},counted).map(a=>a.id),[1]);
   assert.deepEqual(L.filterAnimals(arr,{...base,codeSearch:'١٠'},counted).map(a=>a.id),[1,2]);
 });
+
+test('رابط الأم/الفحل النصّي: مطابقة فريدة فقط، والمتشابه لا يتحول لرابط', () => {
+  const arr=[
+    {id:1,code:'١٠٠',sex:'female',type:'goat'},
+    {id:2,code:'100',sex:'female',type:'sheep'},
+    {id:3,name:'الفحل',sex:'male',type:'goat'},
+    {id:4,name:'الفحل',sex:'male',type:'goat'},
+    {id:5,code:'200',sex:'male',type:'goat'},
+  ];
+  assert.equal(L.uniqueAnimalByText(arr,'100','female','goat').id,1);
+  assert.equal(L.uniqueAnimalByText(arr,'١٠٠','female','sheep').id,2);
+  assert.equal(L.uniqueAnimalByText(arr,'100','female',''),null);
+  assert.equal(L.uniqueAnimalByText(arr,'الفحل','male','goat'),null);
+  assert.equal(L.uniqueAnimalByText(arr,'200','male','goat').id,5);
+  assert.equal(L.uniqueAnimalByText(arr,'','female','goat'),null);
+  assert.equal(L.uniqueAnimalByText(arr,'999','female','goat'),null);
+});

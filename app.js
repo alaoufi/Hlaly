@@ -386,7 +386,15 @@ function mineHerdRow(r) { return !!(me && (me.role === 'admin' || r.owner_id ===
 const animalById = (id) => C.animals.find(a => a.id === id);
 // المعرّف الخارجي (الوسم) إن وُجد، وإلا الاسم، وإلا الرقم الداخلي الثابت #id
 function display(a) { if (!a) return '—'; if (a.code) return esc(a.code) + (a.name ? ' • ' + esc(a.name) : ''); if (a.name) return esc(a.name); return 'غير مرقّمة'; }
-const internalNo = () => '';   // الرقم الداخلي للنظام لا يُعرض في الواجهة (داخلي فقط)
+const internalNo = () => '';
+// رابط لأي بهيمة قابلة للانتقال: الضغط يفتح بطاقتها، ويوقف انتشار الضغط حتى لا يفتح البطاقة الحاوية بدلها
+const animalLink = (a, label) => a ? `<span class="alink" data-alink="${a.id}" role="link" tabindex="0">${label != null ? label : display(a)}</span>` : '—';
+// الأم: بالربط المباشر أولاً، وإلا مطابقة نصّية فريدة (رقم/اسم) لأنثى من نفس النوع
+const motherAnimalOf = (a) => (a && a.mother_id ? animalById(a.mother_id) : null) || (a ? MrahiLogic.uniqueAnimalByText(C.animals, a.mother_name, 'female', a.type) : null);
+// الأب/الفحل: بالربط المباشر إن وُجد، وإلا مطابقة نصّية فريدة لذكر من نفس النوع
+const fatherAnimalOf = (a) => (a && a.father_id ? animalById(a.father_id) : null) || (a ? MrahiLogic.uniqueAnimalByText(C.animals, a.father_name, 'male', a.type) : null);
+// رابط الحظيرة: ينقل لقائمة الحلال مفلترة بنوع البهيمة وحظيرتها (للموجودة فقط، حتى لا تختفي من القائمة)
+const penLink = (a, icon) => { const n = animalPenName(a); const pre = icon === false ? '' : '🏠 '; return n ? (a.status === 'present' && a.pen_id != null ? `<span class="alink" data-penlink="${a.pen_id}" data-pentype="${esc(a.type || '')}" role="link" tabindex="0">${pre}${esc(n)}</span>` : pre + esc(n)) : ''; };   // الرقم الداخلي للنظام لا يُعرض في الواجهة (داخلي فقط)
 // مصطلحات الذكر/الأنثى حسب النوع والعمر (قابلة للتخصيص من الإعدادات؛ العمر غير المعروف = بالغ «أكثر من الحدّ»)
 let _terms = null;
 function loadTerms() { try { return JSON.parse(localStorage.getItem('mrahi_terms') || '{}') || {}; } catch (e) { return {}; } }
@@ -1019,9 +1027,9 @@ function screenHome() {
     ])}` : ''}
     ${hasHerd && can('animals', 'edit') && C.animals.length === 0 ? `<div class="card click hl" data-go="#/animal-edit/0"><div class="li-title">➕ أضف أول بهيمة</div><div class="li-sub">ابدأ بإضافة حلالك — تختار النوع (إبل/غنم/ماعز/بقر) داخل النموذج</div></div>` : ''}
     ${hasHerd ? `<div class="search"><input id="q" placeholder="ابحث برقم/وسم/شريحة/اسم البهيمة"></div><div id="qr"></div>` : ''}
-    ${hasHerd && recent.total ? `<div class="card"><button type="button" class="births-head" id="birthsToggle" aria-expanded="false" aria-controls="birthsBody"><h3>👶 الولادات الجديدة (${recent.total})</h3><span class="births-arrow" id="birthsArrow">▾</span></button><div class="muted" style="margin-bottom:6px">👦 ذكور ${recent.male} • 👧 إناث ${recent.female}</div><div class="births-body" id="birthsBody" hidden>${recent.total > recent.items.length ? `<div class="muted" style="margin-bottom:6px">أحدث ${recent.items.length} ظاهرة</div>` : ''}${recent.items.map(a => { const mom = a.mother_id ? animalById(a.mother_id) : null; return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + display(mom) : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('') + (recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : '')}</div></div>` : ''}
-    ${can('breeding', 'view') && births.length ? `<div class="card"><h3>الولادات القادمة (٧ أيام)</h3>${births.map(p => row(display(animalById(p.animal_id)), `${fmtDate(p.expected)} (بعد ${daysUntil(p.expected)} يوم)`)).join('')}</div>` : ''}
-    ${can('treatments', 'view') && treats.length ? `<div class="card"><h3>العلاجات الحالية (تحت التحريم)</h3>${treats.map(t => row(display(animalById(t.animal_id)), `${esc(t.med_name)} • ينتهي ${fmtDate(t.withdrawal_end)}`)).join('')}</div>` : ''}
+    ${hasHerd && recent.total ? `<div class="card"><button type="button" class="births-head" id="birthsToggle" aria-expanded="false" aria-controls="birthsBody"><h3>👶 الولادات الجديدة (${recent.total})</h3><span class="births-arrow" id="birthsArrow">▾</span></button><div class="muted" style="margin-bottom:6px">👦 ذكور ${recent.male} • 👧 إناث ${recent.female}</div><div class="births-body" id="birthsBody" hidden>${recent.total > recent.items.length ? `<div class="muted" style="margin-bottom:6px">أحدث ${recent.items.length} ظاهرة</div>` : ''}${recent.items.map(a => { const mom = motherAnimalOf(a); return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + animalLink(mom) : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('') + (recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : '')}</div></div>` : ''}
+    ${can('breeding', 'view') && births.length ? `<div class="card"><h3>الولادات القادمة (٧ أيام)</h3>${births.map(p => row(animalLink(animalById(p.animal_id)), `${fmtDate(p.expected)} (بعد ${daysUntil(p.expected)} يوم)`)).join('')}</div>` : ''}
+    ${can('treatments', 'view') && treats.length ? `<div class="card"><h3>العلاجات الحالية (تحت التحريم)</h3>${treats.map(t => row(animalLink(animalById(t.animal_id)), `${esc(t.med_name)} • ينتهي ${fmtDate(t.withdrawal_end)}`)).join('')}</div>` : ''}
     ${tipsHomeCards()}`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
   view().querySelectorAll('[data-sfilter]').forEach(c => c.addEventListener('click', () => {
@@ -1042,6 +1050,7 @@ function screenHome() {
     box.innerHTML = res.length ? res.map(animalCard).join('') : '<div class="muted" style="padding:8px">لا نتائج</div>';
     bindCards(box);
   });
+  bindCards(view());
   bindTipCards();
 }
 
@@ -1330,20 +1339,22 @@ let lastAnimal = (() => { try { return JSON.parse(localStorage.getItem('mrahi_la
 function animalCard(a) {
   const st = a.status === 'sold' ? 'sold' : a.status === 'dead' ? 'dead' : '';
   const off = C.animals.filter(x => x.mother_id === a.id || x.father_id === a.id).length;   // عدد مواليدها
-  const mother = a.mother_id ? animalById(a.mother_id) : null;
+  const mother = motherAnimalOf(a);
   // آخر تطعيم قادم/متأخّر لهذه البهيمة + فترة تحريم حية (من علاج أو تطعيم) إن وُجدت
   const nextVacc = a.status === 'present' ? C.vaccinations.filter(v => v.animal_id === a.id && v.next_due).sort((x, y) => (x.next_due || '').localeCompare(y.next_due || ''))[0] : null;
   const wd = a.status === 'present' ? withdrawalActiveOn(a.id, todayStr()) : null;
   return `<div class="card click" data-aid="${a.id}">
     <div class="li-title">${display(a)}</div>
     <div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${a.sex === 'male' && a.purpose ? ' • ' + arOf(MALE_PURPOSE, a.purpose) : ''} • <span class="badge ${st}">${arOf(STATUS, a.status)}</span></div>
-    ${animalPenName(a) ? `<div class="li-sub">🏠 ${esc(animalPenName(a))}</div>` : ''}
+    ${animalPenName(a) ? `<div class="li-sub">${penLink(a)}</div>` : ''}
     ${off ? `<div class="li-sub link" data-off="${a.id}">👶 المواليد: ${off} — عرض</div>` : ''}
-    ${mother ? `<div class="li-sub link" data-momopen="${a.mother_id}">🤱 الأم: ${display(mother)}</div>` : (a.mother_name ? `<div class="li-sub">🤱 الأم: ${esc(a.mother_name)}</div>` : '')}
+    ${mother ? `<div class="li-sub">🤱 الأم: ${animalLink(mother)}</div>` : (a.mother_name ? `<div class="li-sub">🤱 الأم: ${esc(a.mother_name)}</div>` : '')}
     ${nextVacc || wd ? `<div class="li-sub" style="display:flex;gap:6px;flex-wrap:wrap">${nextVacc ? `<span class="badge">💉 ${daysUntil(nextVacc.next_due) < 0 ? 'تطعيم متأخّر منذ' : 'تطعيم قادم'} ${fmtDate(nextVacc.next_due)}</span>` : ''}${wd ? `<span class="badge dead">⛔ تحت التحريم حتى ${fmtDate(wd)}</span>` : ''}</div>` : ''}
     ${a.status === 'present' && !inHerdCount(a) && can('animals', 'edit') ? `<div class="li-sub link" data-count="${a.id}" style="color:var(--green);font-weight:700">➕ احتسابها في الحظيرة (تتبع أمّها)</div>` : ''}</div>`;
 }
 function bindCards(root) {
+  root.querySelectorAll('[data-alink]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); setHash('#/animal/' + el.dataset.alink); }));
+  root.querySelectorAll('[data-penlink]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); animalFilter = el.dataset.pentype || ''; animalPenFilter = el.dataset.penlink; animalReq = null; try { localStorage.setItem('mrahi_f_pen', animalPenFilter); } catch (err) {} setHash('#/animals'); }));
   root.querySelectorAll('[data-aid]').forEach(c => c.addEventListener('click', () => setHash('#/animal/' + c.dataset.aid)));
   root.querySelectorAll('[data-off]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); offspringListModal(parseInt(el.dataset.off, 10)); }));
   root.querySelectorAll('[data-momopen]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); setHash('#/animal/' + el.dataset.momopen); }));
@@ -2096,7 +2107,8 @@ function screenAnimalDetail(arg) {
   const pregs = C.pregnancies.filter(p => p.animal_id === id);
   const vaccs = C.vaccinations.filter(v => v.animal_id === id).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
   const treats = C.treatments.filter(t => t.animal_id === id).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-  const mother = a.mother_id ? animalById(a.mother_id) : null;
+  const mother = motherAnimalOf(a);
+  const father = fatherAnimalOf(a);
   const vtName = (tid) => { const v = C.vaccineTypes.find(x => x.id === tid); return v ? esc(v.name) : 'تطعيم'; };
   // ملخّص فوري: العمر • المواليد • حالة الحمل • تحت التحريم
   const offCount = C.animals.filter(x => x.mother_id === id || x.father_id === id).length;
@@ -2139,9 +2151,9 @@ function screenAnimalDetail(arg) {
   const summary = `<div class="card" style="display:flex;flex-wrap:wrap;gap:6px">
       ${a.birth ? `<span class="badge">🎂 ${ageText(a.birth)}</span>` : ''}
       <span class="badge">${esc(sexTerm(a))}</span>
-      ${offCount ? `<span class="badge">👶 ${offCount} مولود</span>` : ''}
-      ${a.status === 'present' && !inHerdCount(a) ? `<span class="badge">👶 تتبع أمّها (غير محتسَبة)</span>` : ''}
-      ${monPreg ? `<span class="badge">🤰 حامل • ولادة ${fmtDate(monPreg.expected)}</span>` : ''}
+      ${offCount ? `<span class="badge alink" data-reclink="lineage" role="link" tabindex="0">👶 ${offCount} مولود</span>` : ''}
+      ${a.status === 'present' && !inHerdCount(a) ? (mother ? `<span class="badge alink" data-alink="${mother.id}" role="link" tabindex="0">👶 تتبع أمّها ${display(mother)} (غير محتسَبة)</span>` : `<span class="badge">👶 تتبع أمّها (غير محتسَبة)</span>`) : ''}
+      ${monPreg ? `<span class="badge alink" data-reclink="repro" role="link" tabindex="0">🤰 حامل • ولادة ${fmtDate(monPreg.expected)}</span>` : ''}
       ${withItems.length ? `<span class="badge off">⛔ تحت التحريم حتى ${fmtDate(withItems[0].withdrawal_end)}</span>` : ''}
       ${a.status !== 'present' ? `<span class="badge ${a.status === 'sold' ? 'sold' : a.status === 'dead' ? 'dead' : ''}">${arOf(STATUS, a.status)}</span>` : ''}
     </div>`;
@@ -2175,8 +2187,8 @@ function screenAnimalDetail(arg) {
   // ===== محتوى كل سجل =====
   const REC = {};
   REC.lineage = `<div class="card"><h3>🌳 النسب</h3>
-      ${row('الأم', mother ? display(mother) : (esc(a.mother_name) || '—'))}
-      ${row('الأب / الفحل', esc(a.father_name) || '—')}
+      ${row('🤱 الأم', mother ? animalLink(mother) : (esc(a.mother_name) || '—'))}
+      ${row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : (esc(a.father_name) || '—'))}
       ${a.notes ? row('ملاحظات', esc(a.notes)) : ''}</div>
     <div class="card"><h3>👶 النتاج (${offspring.length})</h3>
       ${offStats}
@@ -2236,7 +2248,9 @@ function screenAnimalDetail(arg) {
       ${row('الجنس', (function () { var s = sexTerm(a), g = arOf(SEX, a.sex); return esc(s) + (s !== g ? ' <span class="muted">(' + g + ')</span>' : ''); })())}
       ${a.sex === 'male' && a.purpose ? row('غرض الذكر', arOf(MALE_PURPOSE, a.purpose)) : ''}
       ${a.designation ? row('الغرض', arOf(DESIGN, a.designation)) : ''}
-      ${row('🏠 المكان', esc(animalPenName(a)) || '—')}
+      ${row('🏠 المكان', penLink(a, false) || '—')}
+      ${mother || a.mother_name ? row('🤱 الأم', mother ? animalLink(mother) : esc(a.mother_name)) : ''}
+      ${father || a.father_name ? row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)) : ''}
       ${row('المصدر', arOf(SOURCE, a.source || 'purchased'))}
       ${((a.source || 'purchased') === 'purchased' && a.buy_price != null) ? row('💵 سعر الشراء', esc(String(a.buy_price))) : ''}
       ${row('تاريخ الميلاد', fmtDate(a.birth))}
@@ -2293,6 +2307,7 @@ function screenAnimalDetail(arg) {
   view().innerHTML = summary + recChips + `<div id="recBody">${REC[animalRecTab] || ''}</div><div style="height:30px"></div>`;
   bindCards(view());
   view().querySelectorAll('[data-rec]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.rec; screenAnimalDetail(String(id)); }));
+  view().querySelectorAll('[data-reclink]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.reclink; screenAnimalDetail(String(id)); }));
   if (animalRecTab === 'media') {
     refreshMediaList(id);
     const mp = document.getElementById('med_photo'); if (mp) mp.addEventListener('change', async () => { if (!mp.files.length) return; await mediaAddFiles(id, mp.files, 'photo'); mp.value = ''; toast('تمت الإضافة'); refreshMediaList(id); });
@@ -3476,7 +3491,7 @@ function screenFemales() {
     return `<div class="card click" data-aid="${a.id}" style="margin:6px 0">
       <div class="li-title">${display(a)}</div>
       <div class="li-sub">${arOf(TYPES, a.type)}${a.birth ? ' • ' + (ageText(a.birth) || '') : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</div>
-      ${offs.length ? `<div class="li-sub link" data-off="${a.id}">👶 إنتاجها: ${offs.length}${sireInfo ? ' • آخر فحل: ' + esc(sireInfo) : ''} — عرض</div>` : (sireInfo ? `<div class="li-sub">🐏 آخر تلقيح: ${esc(sireInfo)}</div>` : '')}</div>`;
+      ${offs.length ? `<div class="li-sub link" data-off="${a.id}">👶 إنتاجها: ${offs.length}${sireInfo ? ' • آخر فحل: ' + (MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type) ? animalLink(MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type), esc(sireInfo)) : esc(sireInfo)) : ''} — عرض</div>` : (sireInfo ? `<div class="li-sub">🐏 آخر تلقيح: ${MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type) ? animalLink(MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type), esc(sireInfo)) : esc(sireInfo)}</div>` : '')}</div>`;
   };
   const chip = (k, label, n) => `<span class="chip ${femaleFilter === k ? 'active' : ''}" data-ff="${k}">${label} (${n})</span>`;
   view().innerHTML = typeChipsHtml(k => C.animals.filter(eligibleFor(k)).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">الإناث البالغات سنّ النضج (منفصلات عن أمّهاتهن، قابلات للتلقيح)</div>
@@ -3528,12 +3543,12 @@ function screenNewborns() {
   if (newbornAgeFilter !== 'all') list = list.filter(a => ageBucket(a) === newbornAgeFilter);
   list = sortAnimals(list);
   const card = (a) => {
-    const mother = a.mother_id ? animalById(a.mother_id) : null;
+    const mother = motherAnimalOf(a);
     return `<div class="card click" data-aid="${a.id}" style="margin:6px 0">
       <div class="li-title">${display(a)}</div>
       <div class="li-sub">${esc(sexTerm(a))}${a.birth ? ' • ' + (ageText(a.birth) || '') : ''}</div>
-      <div class="li-sub">🤱 الأم: ${mother ? display(mother) : (esc(a.mother_name) || '—')}</div>
-      ${a.father_name ? `<div class="li-sub">🐏 الفحل: ${esc(a.father_name)}</div>` : ''}</div>`;
+      <div class="li-sub">🤱 الأم: ${mother ? animalLink(mother) : (esc(a.mother_name) || '—')}</div>
+      ${a.father_name ? `<div class="li-sub">🐏 الفحل: ${fatherAnimalOf(a) ? animalLink(fatherAnimalOf(a), esc(a.father_name)) : esc(a.father_name)}</div>` : ''}</div>`;
   };
   const sexChip = (k, label, n) => `<span class="chip ${newbornSexFilter === k ? 'active' : ''}" data-nsex="${k}">${label} (${n})</span>`;
   const ageChip = (k, label) => `<span class="chip ${newbornAgeFilter === k ? 'active' : ''}" data-nage="${k}">${label} (${byAge[k] ? byAge[k].length : 0})</span>`;
