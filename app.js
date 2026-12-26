@@ -2160,7 +2160,7 @@ function screenAnimalDetail(arg) {
   const lastBirth = birthDates.length ? birthDates[birthDates.length - 1] : null;
   const fertilityPct = matings.length ? Math.round((parities / matings.length) * 100) : null;
   const offStats = offspring.length ? `<div class="muted" style="margin:2px 0 6px;font-size:.85rem">🟢 في الحظيرة ${offspring.filter(o => o.status === 'present').length} • 💰 مباعة ${offspring.filter(o => o.status === 'sold').length} • 📉 نافقة ${offspring.filter(o => o.status === 'dead').length} • 🎁 اهداء ${offspring.filter(o => o.status === 'given').length}</div>` : '';
-  const offCard = o => { const ic = STATUS_ICON[o.status] || ''; return `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${esc(sexTerm(o))}${o.birth ? ' • العمر ' + esc(ageText(o.birth)) + ' • ' + fmtDate(o.birth) : ''} • ${ic} ${arOf(STATUS, o.status)}</div></div>`; };
+  const offCard = o => { const ic = STATUS_ICON[o.status] || ''; return `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${String(o.code || '').trim() ? 'الرقم ' + esc(o.code) : 'غير مرقّمة'} • ${esc(sexTerm(o))}${o.birth ? ' • العمر ' + esc(ageText(o.birth)) : ''} • ${ic} ${arOf(STATUS, o.status)}</div></div>`; };
   const offNumbered = offspring.filter(o => String(o.code || '').trim());
   const offUnnumbered = offspring.filter(o => !String(o.code || '').trim());
   const offList = offspring.length
@@ -2258,7 +2258,7 @@ function screenAnimalDetail(arg) {
           : `<button class="btn sm outline" id="qBack">↩ إعادة للحظيرة</button>`) : ''}
       </div></div>`;
 
-  if (offspring.length) REC.basic += `<div class="card"><h3>👶 الإنجاب (${offspring.length})</h3>${offStats}${offList}</div>`;
+  if (offspring.length) REC.basic += `<div class="card"><h3>👶 الإنتاج — إنجابها (${offspring.length})</h3>${offStats}${offList}</div>`;
 
   REC.media = `<div class="card"><h3>📷 الوسائط</h3>
       <div class="muted" style="font-size:.82rem;margin-bottom:8px">صور وفيديو وتسجيلات صوتية لهذه البهيمة — محفوظة على جهازك فقط، لا تُرفع لأي خادم.</div>
