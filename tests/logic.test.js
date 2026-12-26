@@ -232,3 +232,15 @@ test('عدد كل شريحة فلتر يطابق قائمتها من التعر�
   assert.equal(L.filterCount(arr,base,{noPenOnly:true,penId:''},counted),1);
   assert.equal(L.filterCount(arr,base,{productionOnly:true},counted),1);
 });
+
+
+test('طباعة فلتر TXT: عدد وتوزيع وحقول فارغة محذوفة', () => {
+  const txt = L.filterPrintText('الحلال', 'غنم • حظيرة أ', [
+    { title:'١٠٠', groups:['غنم','حظيرة أ','ذكر'], fields:[['النوع','غنم'],['ملاحظات','']] },
+    { title:'١٠١', groups:['غنم','حظيرة أ','أنثى'], fields:[['النوع','غنم']] },
+  ], '2026-12-26');
+  assert.match(txt, /العدد: 2/);
+  assert.match(txt, /غنم: 2/);
+  assert.match(txt, /ذكر: 1/);
+  assert.doesNotMatch(txt, /ملاحظات/);
+});

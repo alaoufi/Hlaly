@@ -1391,6 +1391,76 @@ function groupedAnimalsHtml(list, cardFn) {
   const groups = MrahiLogic.groupAnimals(list, TYPES.map(t => t.k), animalPenName);
   return groups.map(g => `<div class="li-title" style="margin:12px 2px 6px;color:var(--green)">${esc(arOf(TYPES, g.type) || 'أخرى')} • 🏠 ${esc(g.penName || 'بدون حظيرة')} (${g.items.length})</div>` + g.items.map(cardFn).join('')).join('');
 }
+
+/* ===== طباعة نتائج أي فلتر TXT/PDF بنفس الشكل الأول، وإخفاء الأزرار إن فرغت النتيجة ===== */
+function filterPrintRows(list) {
+  return (list || []).map(a => {
+    if (a && a._extSire) return { title: externalSireLabel(a), groups: [a.type ? arOf(TYPES, a.type) : '', 'فحل خارج المراح'], fields: [['النوع', a.type ? arOf(TYPES, a.type) : ''], ['الصاحب', a.ownerName || ''], ['الجوال', a.ownerPhone || ''], ['الأب', a.fatherName || ''], ['ملاحظات', a.notes || '']] };
+    const mother = a.mother_id ? animalById(a.mother_id) : null;
+    return { title: display(a), groups: [arOf(TYPES, a.type), animalPenName(a) || 'بدون حظيرة', sexTerm(a), arOf(STATUS, a.status)],
+      fields: [['النوع', arOf(TYPES, a.type)], ['الجنس', sexTerm(a)], ['الحظيرة', animalPenName(a)], ['الحالة', arOf(STATUS, a.status)], ['العمر', a.birth ? ageText(a.birth) : ''], ['تاريخ الميلاد', a.birth ? fmtDate(a.birth) : ''], ['المصدر', arOf(SOURCE, a.source || 'purchased')], ['الأم', mother ? display(mother) : (a.mother_name || '')], ['الفحل/الأب', a.father_name || ''], ['اللون', a.color || ''], ['ملاحظات', a.notes || '']] };
+  });
+}
+function filterPrintHtml(list) {
+  if (!list || !list.length) return '';
+  return `<div class="btn-row" style="margin:8px 0"><button class="btn sm outline" data-fprint="txt">🖨️ طباعة TXT</button><button class="btn sm outline" data-fprint="pdf">🖨️ طباعة PDF</button></div>`;
+}
+async function shareBlobFile(filename, blob) {
+  const file = new File([blob], filename, { type: blob.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'طباعة فلتر — حلالي' }); return; } catch (e) {} }
+  const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('تم تنزيل الملف');
+}
+function pdfFromJpegs(pages) {
+  const enc = new TextEncoder(); const chunks = []; let len = 0; const offsets = [];
+  const push = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; chunks.push(b); len += b.length; };
+  push('%PDF-1.4\n');
+  const pageIds = pages.map((_, i) => 3 + i * 3), contentIds = pages.map((_, i) => 4 + i * 3), imageIds = pages.map((_, i) => 5 + i * 3);
+  const obj = (id, body) => { offsets[id] = len; push(id + ' 0 obj\n'); if (typeof body === 'function') body(); else push(body); push('\nendobj\n'); };
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Kids [' + pageIds.map(id => id + ' 0 R').join(' ') + '] /Count ' + pages.length + ' >>');
+  pages.forEach((jpg, i) => {
+    obj(pageIds[i], `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im${i} ${imageIds[i]} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`);
+    const content = `q 595 0 0 842 0 0 cm /Im${i} Do Q`;
+    obj(contentIds[i], () => { push('<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream'); });
+    obj(imageIds[i], () => { push(`<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); push(jpg); push('\nendstream'); });
+  });
+  const xref = len, total = 3 + pages.length * 3;
+  push('xref\n0 ' + total + '\n0000000000 65535 f \n');
+  for (let i = 1; i < total; i++) push(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+  push('trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+async function makeFilterPdf(title, filterDesc, rows) {
+  const lines = MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr())).split('\n');
+  const perPage = 42, pages = [];
+  for (let start = 0; start < lines.length; start += perPage) {
+    const c = document.createElement('canvas'); c.width = 1240; c.height = 1754;
+    const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+    x.fillStyle = '#AFD6AA'; x.fillRect(0, 0, c.width, 110);
+    x.direction = 'rtl'; x.textAlign = 'right'; x.fillStyle = '#1b3a1b'; x.font = 'bold 44px sans-serif';
+    x.fillText('حلالي — ' + title, 1180, 72);
+    x.font = '30px sans-serif'; x.fillStyle = '#222';
+    lines.slice(start, start + perPage).forEach((line, i) => x.fillText(line, 1180, 170 + i * 36, 1120));
+    x.font = '24px sans-serif'; x.fillStyle = '#666'; x.fillText('صفحة ' + (pages.length + 1), 1180, 1700);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+    pages.push(new Uint8Array(await blob.arrayBuffer()));
+  }
+  return pdfFromJpegs(pages);
+}
+function bindFilterPrint(title, filterDesc, list) {
+  const rows = filterPrintRows(list);
+  view().querySelectorAll('[data-fprint]').forEach(b => b.addEventListener('click', async () => {
+    const base = 'حلالي-فلتر-' + title.replace(/[\\/:*?"<>|]/g, '-') + '-' + stamp();
+    if (b.dataset.fprint === 'txt') await shareOrDownload(base + '.txt', '\ufeff' + MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr())), 'text/plain;charset=utf-8');
+    else await shareBlobFile(base + '.pdf', await makeFilterPdf(title, filterDesc, rows));
+  }));
+}
+function currentTypePenDesc() {
+  const pen = animalPenFilter === 'none' ? 'بدون حظيرة' : animalPenFilter ? ((penById(animalPenFilter) || {}).name || '') : 'كل الحظائر';
+  return (animalFilter ? arOf(TYPES, animalFilter) : 'كل الأنواع') + ' • ' + pen;
+}
+
 function screenAnimals() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
   // استهلاك طلب «مواليد حقيقيون فقط» لمرة واحدة (من بطاقات الرئيسية) — يزول عند أي تفاعل لاحق مع المرشّحات
@@ -1442,8 +1512,9 @@ function screenAnimals() {
       <span class="li-title" style="margin:0">⚙️ فلاتر إضافية (المصدر/الإنتاج/الجنس/الحظيرة) — ${animalFiltersOpen ? 'مفتوحة' : 'مغلقة'}</span>
       <span class="acc-arrow ${animalFiltersOpen ? 'open' : ''}">▸</span></div>`;
   const filtersBody = animalFiltersOpen ? (srcChips + prodChip + sexChips + penChip) : '';
-  view().innerHTML = reqBar + chips + penFilterHtml() + filtersToggle + filtersBody + countRow + (list.length ? listHtml : empty);
+  view().innerHTML = reqBar + chips + penFilterHtml() + filtersToggle + filtersBody + countRow + filterPrintHtml(list) + (list.length ? listHtml : empty);
   bindPenFilter(screenAnimals);
+  bindFilterPrint('الحلال', RQ ? RQ.label : currentTypePenDesc(), list);
   // أي تفاعل مع الفلاتر ينهي العرض المؤقت ويرجع لفلاتر المستخدم المحفوظة
   { const rc = document.getElementById('reqClear'); if (rc) rc.addEventListener('click', () => { animalReq = null; screenAnimals(); }); }
   view().querySelectorAll('[data-f]').forEach(c => c.addEventListener('click', () => { animalReq = null; animalFilter = c.dataset.f; screenAnimals(); }));
@@ -1485,9 +1556,10 @@ function screenArchive() {
   };
   view().innerHTML = typeChipsHtml(k => C.animals.filter(a => ARCHIVE_STATUSES.includes(a.status) && (!k || a.type === k)).length) + `<div class="muted" style="margin:8px 0">الحلال الذي خرج من الحظيرة — لا يظهر في 🐑 الحلال ولا 🐏 الفحول ولا 👶 المواليد ولا الرئيسية. أعِده للحظيرة إن كان الخروج بالخطأ، أو احذفه نهائياً (يُنقل إلى 🗑️ سلة المحذوفات، يمكن استعادته خلال ٣٠ يوماً).</div>
     <div class="chips">${statChip('', 'الكل')}${statChip('sold', '💰 مباعة')}${statChip('dead', '📉 نافقة')}${statChip('given', '🎁 اهداء')}${statChip('missing', '🔎 مفقودة')}${statChip('slaughtered', '🔪 مذبوحة')}</div>
-    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>
+    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${filterPrintHtml(list)}
     ${list.length ? list.map(card).join('') : '<div class="center-empty">الأرشيف فارغ.</div>'}`;
   bindTypeChips(screenArchive);
+  bindFilterPrint('الأرشيف', (animalFilter ? arOf(TYPES, animalFilter) : 'كل الأنواع') + ' • ' + (archiveStatusFilter ? arOf(STATUS, archiveStatusFilter) : 'كل الحالات'), list);
   view().querySelectorAll('[data-af]').forEach(c => c.addEventListener('click', () => { archiveStatusFilter = c.dataset.af; screenArchive(); }));
   view().querySelectorAll('[data-aid]').forEach(el => el.addEventListener('click', () => setHash('#/animal/' + el.dataset.aid)));
   view().querySelectorAll('[data-arback]').forEach(b => b.addEventListener('click', async (e) => {
@@ -3297,6 +3369,7 @@ function screenSires() {
     </div>`;
   view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && a.purpose === 'sire' && a.status === 'present' && (!k || a.type === k) && penMatches(a)).length + loadExternalSires().filter(s => !k || !s.type || s.type === k).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
     <div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
+    ${filterPrintHtml(present.concat(extSires))}
     <div class="btn-row" style="margin:8px 0">
       ${can('animals', 'add') ? `<button class="btn" id="s_addbuy">➕ إضافة فحل داخل المراح (شراء)</button>` : ''}
       ${canEdit ? `<button class="btn outline" id="s_addext">➕ إضافة فحل خارج المراح</button>` : ''}
@@ -3306,6 +3379,7 @@ function screenSires() {
     <div class="muted" style="font-size:.82rem;margin-top:8px">لتحويل ذكر إلى فحل: افتح سجله ← «✎ تعديل» ← «غرض الذكر» ← «🐏 فحل للقطيع». فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف.<br>الأبناء/البنات والإناث الملقَّحة تُحسَب بمطابقة اسم/رقم الفحل مع حقل «الأب» — راجِعها لو تشابهت الأسماء بين فحلين. عند تسجيل تلقيح، يمكن اختيار أي فحل (داخل أو خارج المراح) من القائمة.</div>`;
   bindCards(view());
   bindTypeChips(screenSires); bindPenFilter(screenSires);
+  bindFilterPrint('الفحول', currentTypePenDesc(), present.concat(extSires.map(s => Object.assign({ _extSire: true }, s))));
   view().querySelectorAll('[data-kids]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.kids, 10)); if (s) animalListModal('أبناء وبنات 🐏 ' + display(s), sireOffspring(s)); }));
   view().querySelectorAll('[data-dams]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.dams, 10)); if (s) animalListModal('الإناث التي لقّحها 🐏 ' + display(s), sireMatedFemales(s)); }));
   const ab = document.getElementById('s_addbuy'); if (ab) ab.addEventListener('click', () => { setHash('#/animal-edit/sire'); });
@@ -3372,9 +3446,10 @@ function screenFemales() {
       <div class="stat amber"><div class="n">${notMated.length}</div><div class="l">لم تُلقّح بعد</div></div>
     </div>
     <div class="chips">${chip('all', 'الكل', all.length)}${chip('mated', 'ملقّحة', mated.length)}${chip('produced', 'معها مواليد', produced.length)}${chip('notmated', 'لم تُلقّح', notMated.length)}</div>
-    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>
+    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${filterPrintHtml(list)}
     ${list.length ? groupedAnimalsHtml(list, card) : noItem()}`;
   bindPenFilter(screenFemales);
+  bindFilterPrint('الإناث', currentTypePenDesc() + ' • ' + ({all:'الكل',mated:'ملقّحة',produced:'معها مواليد',notmated:'لم تُلقّح'}[femaleFilter] || ''), list);
   view().querySelectorAll('[data-ff]').forEach(c => c.addEventListener('click', () => { femaleFilter = c.dataset.ff; screenFemales(); }));
   bindTypeChips(screenFemales);
   bindCards(view());
@@ -3430,9 +3505,10 @@ function screenNewborns() {
     </div>
     <div class="chips">${sexChip('all', 'الكل', all.length)}${sexChip('male', '♂ ذكور', males.length)}${sexChip('female', '♀ إناث', females.length)}</div>
     <div class="chips" style="margin-top:6px">${ageChip('all', 'كل الأعمار')}${ageChip('lt1', 'أقل من شهر')}${ageChip('1to3', '١-٣ أشهر')}${ageChip('3to6', `٣-${lastCut} أشهر`)}${ageChip('gt6', `أكبر من ${lastCut} أشهر`)}</div>
-    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>
+    <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${filterPrintHtml(list)}
     ${list.length ? groupedAnimalsHtml(list, card) : noItem()}`;
   bindTypeChips(screenNewborns); bindPenFilter(screenNewborns);
+  bindFilterPrint('المواليد', currentTypePenDesc() + ' • ' + ({all:'كل الجنسين',male:'ذكور',female:'إناث'}[newbornSexFilter] || '') + ' • عمر ' + newbornAgeFilter, list);
   view().querySelectorAll('[data-nsex]').forEach(c => c.addEventListener('click', () => { newbornSexFilter = c.dataset.nsex; screenNewborns(); }));
   view().querySelectorAll('[data-nage]').forEach(c => c.addEventListener('click', () => { newbornAgeFilter = c.dataset.nage; screenNewborns(); }));
   bindCards(view());

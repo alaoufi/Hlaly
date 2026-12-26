@@ -305,7 +305,28 @@
     return !!latest && compareVersions(latest, current || '0') > 0;
   }
 
+
+  // طباعة نتائج فلتر: نص عربي مرتب بأعداد تجمع للمجموع، وحقول فارغة تُحذف
+  function filterPrintText(title, filterDesc, rows, dateText) {
+    rows = rows || [];
+    var lines = ['حلالي — ' + (title || 'نتائج الفلتر')];
+    if (filterDesc) lines.push('الفلتر: ' + filterDesc);
+    lines.push('العدد: ' + rows.length);
+    if (dateText) lines.push('التاريخ: ' + dateText);
+    var counts = {};
+    rows.forEach(function(r){ (r.groups||[]).forEach(function(g){ if(g) counts[g]=(counts[g]||0)+1; }); });
+    var groupLines = Object.keys(counts).sort(function(a,b){return a.localeCompare(b,'ar');}).map(function(g){return g + ': ' + counts[g];});
+    if (groupLines.length) lines.push('التوزيع: ' + groupLines.join(' • '));
+    lines.push('');
+    rows.forEach(function(r,i){
+      lines.push((i+1) + '. ' + (r.title || '—'));
+      (r.fields||[]).forEach(function(f){ if(f && f[1] !== '' && f[1] != null) lines.push('   ' + f[0] + ': ' + f[1]); });
+    });
+    return lines.join('\n') + '\n';
+  }
+
   return {
+    filterPrintText: filterPrintText,
     asciiDigits: asciiDigits,
     codeNumOf: codeNumOf,
     compareAnimals: compareAnimals,
