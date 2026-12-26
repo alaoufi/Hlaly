@@ -343,3 +343,19 @@ test('تعارض الرقم والشكل واللون: شكل أو لون مخت
   assert.deepEqual([a.birth,a.code_date,a.joined_date,a.tag_place,a.tag_shape,a.tag_color,a.counted,a.created_at,a.updated_at],
     ['2026-01-01','2026-02-01','2026-03-01','neck','','',null,null,null]);
 });
+
+test('ترتيب الإدخال: الرقم وكل ما يخصه بمربع واحد متقارب، والتواريخ بتاريخ اليوم قابلة للتعديل', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'app.css'), 'utf8');
+  // مربع واحد يجمع نوع المعرّف والرقم واللون والشكل والمكان وتاريخي الترقيم والانضمام في إضافة/تعديل البهيمة
+  const box = app.slice(app.indexOf('id="numCard"'), app.indexOf('id="bornRows"'));
+  for (const id of ['f_kind','f_code','f_tagcolor','f_tagshape','f_tagplace','f_codedate','f_joineddate']) assert.ok(box.includes(id), id);
+  assert.ok(box.includes("a ? a.code_date : todayStr()"));
+  assert.ok(box.includes("a ? a.joined_date : todayStr()"));
+  // بطاقات المواليد ومداخل الترقيم المفردة/الجماعية بالمربع نفسه وتاريخ ترقيم اليوم
+  for (const frag of ["prefix + '_codedate_' + i, todayStr()", "'of_codedate', todayStr()", "'b_codedate', todayStr()", "'bk_codedate', todayStr()", "'bk_joineddate', todayStr()"]) assert.ok(app.includes(frag), frag);
+  assert.ok((app.match(/num-box/g) || []).length >= 5);
+  // أسطر متقاربة مع بقاء لمس 44px
+  assert.ok(css.includes('.num-grid')); assert.ok(css.includes('min-height: 44px'));
+});

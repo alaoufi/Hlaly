@@ -111,6 +111,18 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 }
 .field input:focus, .field select:focus, .field textarea:focus { outline: none; border-color: var(--green); box-shadow: var(--focus-ring); }
 .field textarea { resize: vertical; min-height: 64px; }
+/* إدخال متقارب الأسطر: كل ما يخص الرقم/الترقيم في مربع واحد بهوية الشكل الأول */
+.compact-form .field { margin-bottom: 7px; }
+.compact-form .field label { margin-bottom: 2px; }
+.compact-form .field input, .compact-form .field select, .compact-form .field textarea { padding: 9px 11px; min-height: 44px; }
+.num-box { border: 1.5px solid var(--green-l); background: #F7FBF7; border-radius: var(--radius-sm); padding: 10px; margin: 8px 0; }
+.num-box .num-title { color: var(--green); font-weight: 800; margin-bottom: 6px; }
+.num-grid, .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+.num-grid .field, .form-grid .field { margin-bottom: 2px; min-width: 0; }
+.num-grid .field label, .form-grid .field label { margin-bottom: 2px; font-size: .8rem; }
+.num-grid .field input, .num-grid .field select, .form-grid .field input, .form-grid .field select { padding: 8px 9px; min-height: 44px; }
+.num-grid .num-span, .form-grid .form-span { grid-column: 1 / -1; }
+@media (max-width: 340px) { .num-grid, .form-grid { grid-template-columns: 1fr; } }
 /* حقل بارز مكبَّر (مثل عمر الحمل عند فحص السونار) — أوضح وأسهل قراءةً من الحقل العادي */
 .field input.field-lg, .field select.field-lg {
   font-size: 1.15rem; font-weight: 700; padding: 14px 12px; text-align: center; border-width: 2px; border-color: var(--green);

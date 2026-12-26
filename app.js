@@ -23,18 +23,23 @@ const IDKIND = [{ k: 'number', ar: 'رقم' }, { k: 'tag', ar: 'وسم' }, { k: 
 const KIND_LABEL = { number: 'الرقم', tag: 'الوسم', chip: 'رقم الشريحة', name: 'الاسم/المسمى' };
 // بطاقة حقول مولود واحد ضمن تعدّد المواليد (نفس البنية في شاشة الإضافة ونافذة النتاج) — prefix: 'b'|'ob'
 function newbornFieldsHtml(prefix, i, defSex, defBirth) {
-  return `<div class="card"><h3>👶 المولود ${i}</h3>`
+  return `<div class="card compact-form"><h3>👶 المولود ${i}</h3>`
+    + `<div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">`
     + fSelect('نوع المعرّف الخارجي', prefix + '_kind_' + i, IDKIND, 'number')
     + fInput('المعرّف الخارجي / الوسم (اختياري)', prefix + '_code_' + i, '')
     + fSelect('لون الرقم/الوسم', prefix + '_tagcolor_' + i, strOpts(tagColors()), '')
     + fSelect('شكل الرقم/الوسم', prefix + '_tagshape_' + i, strOpts(tagShapes()), '')
     + fSelect('مكان الرقم', prefix + '_tagplace_' + i, TAG_PLACES, '', '— غير محدّد —')
+    + fInput('تاريخ الترقيم', prefix + '_codedate_' + i, todayStr(), 'date')
+    + `</div></div>`
+    + `<div class="form-grid">`
     + fInput('الاسم / المسمى (اختياري)', prefix + '_name_' + i, '')
     + fSelect('الجنس', prefix + '_sex_' + i, SEX, defSex)
     + `<div id="${prefix}_purposeBox_${i}">${fSelect('غرض الذكر', prefix + '_purpose_' + i, MALE_PURPOSE, '', '— غير محدّد —')}</div>`
     + fSelect('الغرض', prefix + '_des_' + i, DESIGN, '', '— غير محدّد —')
     + fInput('تاريخ الميلاد', prefix + '_birth_' + i, defBirth, 'date')
     + fInput('اللون (اختياري)', prefix + '_color_' + i, '')
+    + `</div>`
     + `</div>`;
 }
 // ربط منطق إظهار حقول نوع المعرّف وغرض الذكر لبطاقة مولود واحدة (بعد إدراجها في DOM)
@@ -49,6 +54,7 @@ function bindNewbornFieldSync(prefix, i) {
     setW(prefix + '_tagcolor_' + i, needsTag);
     setW(prefix + '_tagshape_' + i, needsTag);
     setW(prefix + '_tagplace_' + i, needsTag);
+    setW(prefix + '_codedate_' + i, needsTag);
     if (showCode && KIND_LABEL[k]) { const el = document.getElementById(prefix + '_code_' + i); const L = el && el.closest('.field').querySelector('label'); if (L) L.textContent = KIND_LABEL[k] + ' (اختياري — قد يتغيّر أو يسقط)'; }
   };
   const syncPurpose = () => { const pb = document.getElementById(prefix + '_purposeBox_' + i); if (pb) pb.style.display = val(prefix + '_sex_' + i) === 'male' ? '' : 'none'; };
@@ -195,11 +201,11 @@ async function copyText(text) {
 const val = (id) => asciiDigits((document.getElementById(id) || {}).value || '');
 const num = (id) => parseInt(val(id), 10) || 0;
 
-function fInput(label, id, v, type = 'text', extra = '') { return `<div class="field"><label>${label}</label><input id="${id}" type="${type}" value="${esc(v == null ? '' : v)}" ${extra}></div>`; }
+function fInput(label, id, v, type = 'text', extra = '', cls = '') { return `<div class="field ${cls}"><label>${label}</label><input id="${id}" type="${type}" value="${esc(v == null ? '' : v)}" ${extra}></div>`; }
 function fTextarea(label, id, v) { return `<div class="field"><label>${label}</label><textarea id="${id}">${esc(v || '')}</textarea></div>`; }
-function fSelect(label, id, options, selected, blank, extra = '') {
+function fSelect(label, id, options, selected, blank, extra = '', cls = '') {
   const opts = (blank ? `<option value="">${blank}</option>` : '') + options.map(o => `<option value="${o.k}" ${o.k === selected ? 'selected' : ''}>${o.ar}</option>`).join('');
-  return `<div class="field"><label>${label}</label><select id="${id}" ${extra}>${opts}</select></div>`;
+  return `<div class="field ${cls}"><label>${label}</label><select id="${id}" ${extra}>${opts}</select></div>`;
 }
 function fAnimalSelect(label, id, selectedId, list, blank = '— اختر —') {
   const opts = `<option value="">${blank}</option>` + list.map(a => `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.code || '—')}${a.name ? ' • ' + esc(a.name) : ''}</option>`).join('');
@@ -246,9 +252,9 @@ function sireOptionsInner(type, placeholder) {
     + (sires.length ? '<optgroup label="🏠 داخل المراح">' + sires.map(s => `<option value="a:${s.id}">${display(s)}</option>`).join('') + '</optgroup>' : '')
     + (ext.length ? '<optgroup label="🌍 خارج المراح">' + ext.map(s => `<option value="e:${s.id}">${externalSireLabel(s)}</option>`).join('') + '</optgroup>' : '');
 }
-function sireSelectHtml(id, placeholder, type) {
+function sireSelectHtml(id, placeholder, type, label) {
   const inner = sireOptionsInner(type, placeholder);
-  return `<div class="field${inner ? '' : ' hidden'}" id="${id}_wrap">${inner ? `<select id="${id}">${inner}</select>` : ''}</div>`;
+  return `<div class="field${inner ? '' : ' hidden'}" id="${id}_wrap">${inner ? `${label ? `<label>${label}</label>` : ''}<select id="${id}">${inner}</select>` : ''}</div>`;
 }
 // يعيد بناء قائمة الفحول عند تغيّر نوع الحلال (مثلاً في نموذج إضافة/تعديل بهيمة) — onRebind تُعاد فيها ربط أحداث التغيير لأن العنصر استُبدل
 function rebuildSireSelect(id, type, placeholder, onRebind) {
@@ -1763,8 +1769,8 @@ function penOptions(selectedId, typeKey) {
   return '<option value="">— حدّد الحظيرة —</option>' + opts + '<option value="__new__">➕ حظيرة جديدة…</option>';
 }
 // حقل الحظيرة بلا عنوان (أول خيار «حدّد الحظيرة» يقوم مقام العنوان)
-function penField(id, selectedId, typeKey) {
-  return `<div class="field"><select id="${id}">${penOptions(selectedId, typeKey)}</select>
+function penField(id, selectedId, typeKey, label) {
+  return `<div class="field">${label ? `<label>${label}</label>` : ''}<select id="${id}">${penOptions(selectedId, typeKey)}</select>
     <input id="${id}_new" type="text" placeholder="اكتب اسم الحظيرة الجديدة" style="display:none;margin-top:6px"></div>`;
 }
 function bindPenField(id) {
@@ -1823,55 +1829,60 @@ function screenAnimalEdit(arg) {
   document.getElementById('screenTitle').textContent = id ? 'تعديل بهيمة' : (forceSire ? 'إضافة فحل' : 'إضافة بهيمة');
   // «تفاصيل إضافية» (لون/شكل الوسم، لون البهيمة، الغرض) مطوية افتراضياً عند إضافة بهيمة جديدة (تسريع الإدخال المتكرّر)،
   // ومفتوحة افتراضياً عند تعديل بهيمة معها بالفعل أيّ من هذه القيم (حتى لا تبدو بياناتها "مفقودة" لمجرّد الطيّ)
-  const extraOpen = !!a && !!(a.tag_color || a.tag_shape || a.tag_place || a.code_date || a.joined_date || a.color || a.designation);
-  view().innerHTML = `
+  const extraOpen = !!a && !!(a.name || a.color || a.designation);
+  view().innerHTML = `<div class="compact-form">
     ${!a && lastAnimal ? '<button class="btn outline" id="cloneLast" style="margin-bottom:8px">📋 نسخ بيانات آخر إدخال</button>' : ''}
     <div class="card"><h3>البيانات الأساسية</h3>
       ${a ? '' : '<div class="muted" style="margin-bottom:8px">المعرّف الخارجي (الوسم) اختياري — يمكنك تركه فارغاً وترقيمها لاحقاً.</div>'}
+      <div class="form-grid">
       ${fSelect('نوع الحلال', 'f_type', TYPES, a ? a.type : (animalFilter || 'sheep'))}
-      ${penField('f_pen', a ? a.pen_id : null, a ? a.type : (animalFilter || 'sheep'))}
-      ${fSelect('نوع المعرّف الخارجي', 'f_kind', IDKIND, a ? a.idkind : 'number')}
-      ${fInput('المعرّف الخارجي / الوسم (اختياري — قد يتغيّر أو يسقط)', 'f_code', a && a.code)}
+      ${penField('f_pen', a ? a.pen_id : null, a ? a.type : (animalFilter || 'sheep'), 'الحظيرة')}
       ${forceSire ? '<input type="hidden" id="f_sex" value="male">' : fSelect('الجنس', 'f_sex', SEX, a ? a.sex : 'female')}
-      <div id="purposeBox">${fSelect('غرض الذكر', 'f_purpose', MALE_PURPOSE, a ? (a.purpose || '') : (forceSire ? 'sire' : ''), '— غير محدّد —')}</div>
       ${fSelect('المصدر', 'f_source', SOURCE, a ? (a.source || 'purchased') : 'purchased')}
+      <div id="purposeBox">${fSelect('غرض الذكر', 'f_purpose', MALE_PURPOSE, a ? (a.purpose || '') : (forceSire ? 'sire' : ''), '— غير محدّد —')}</div>
       ${!a ? `<div id="bcountBox">${fInput('عدد المواليد', 'f_bcount', '1', 'number', 'min="1" inputmode="numeric"')}</div>` : ''}
       <div id="buypriceBox">${fInput('سعر الشراء (اختياري)', 'f_buyprice', a && a.buy_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
+      ${fInput('تاريخ الميلاد (اختياري للمشترى)', 'f_birth', a && a.birth, 'date')}
+      </div>
       ${!a ? `<div id="withOffBox" style="display:none">
         <div class="check"><input type="checkbox" id="f_hasoff"><label for="f_hasoff" style="margin:0">هل معها مواليد؟ (جاءت مصحوبة بمواليد عند الشراء)</label></div>
-        <div id="offCountsBox" style="display:none">${fInput('عدد المواليد ذكور', 'f_offmale', '0', 'number', 'min="0" inputmode="numeric"')}${fInput('عدد المواليد إناث', 'f_offfemale', '0', 'number', 'min="0" inputmode="numeric"')}</div>
+        <div id="offCountsBox" class="form-grid" style="display:none">${fInput('عدد المواليد ذكور', 'f_offmale', '0', 'number', 'min="0" inputmode="numeric"')}${fInput('عدد المواليد إناث', 'f_offfemale', '0', 'number', 'min="0" inputmode="numeric"')}</div>
       </div>` : ''}
-      ${fInput('تاريخ الميلاد (اختياري للمشترى)', 'f_birth', a && a.birth, 'date')}
       ${a && a.status !== 'present' ? `${fSelect('الإجراء', 'f_status', EXIT, a.status)}
-      <div id="saleBox">${fInput('تاريخ البيع', 'f_saledate', a.sale_date, 'date')}${fInput('سعر البيع', 'f_saleprice', a.sale_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
+      <div id="saleBox" class="form-grid">${fInput('تاريخ البيع', 'f_saledate', a.sale_date, 'date')}${fInput('سعر البيع', 'f_saleprice', a.sale_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
       <div id="deadBox">${fInput('تاريخ النفوق', 'f_deaddate', a.dead_date, 'date')}</div>
-      <div id="giftBox">${fInput('تاريخ الإهداء', 'f_giftdate', a.gift_date, 'date')}${fInput('أُهديت إلى (اختياري)', 'f_giftto', a.gift_to)}</div>
+      <div id="giftBox" class="form-grid">${fInput('تاريخ الإهداء', 'f_giftdate', a.gift_date, 'date')}${fInput('أُهديت إلى (اختياري)', 'f_giftto', a.gift_to)}</div>
       <div id="missingBox">${fInput('تاريخ الفقد', 'f_missdate', a.missing_date, 'date')}</div>
       <div id="slaughterBox">${fInput('تاريخ الذبح', 'f_slaughterdate', a.slaughter_date, 'date')}</div>` : ''}</div>
+    <div class="card" id="numCard"><div class="num-box" style="margin:0"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
+      ${fSelect('نوع المعرّف الخارجي', 'f_kind', IDKIND, a ? a.idkind : 'number')}
+      ${fInput('المعرّف الخارجي / الوسم (اختياري — قد يتغيّر أو يسقط)', 'f_code', a && a.code)}
+      ${fSelect('لون الرقم/الوسم', 'f_tagcolor', strOpts(tagColors(), a && a.tag_color), a ? (a.tag_color || '') : '')}
+      ${fSelect('شكل الرقم/الوسم', 'f_tagshape', strOpts(tagShapes(), a && a.tag_shape), a ? (a.tag_shape || '') : '')}
+      ${fSelect('مكان الرقم', 'f_tagplace', TAG_PLACES, a ? (a.tag_place || '') : '', '— غير محدّد —')}
+      ${fInput('تاريخ الترقيم', 'f_codedate', a ? a.code_date : todayStr(), 'date')}
+      ${fInput('تاريخ الانضمام للحظيرة', 'f_joineddate', a ? a.joined_date : todayStr(), 'date', '', 'num-span')}
+    </div></div></div>
     <div id="bornRows"></div>
     <div class="acc-head card click" id="extraToggle" style="display:flex;align-items:center;justify-content:space-between">
-      <span class="li-title" style="margin:0">🏷️ تفاصيل إضافية (لون الرقم وشكله ومكانه وتواريخه، لون البهيمة، الغرض) — <span id="extraState">${extraOpen ? 'مفتوحة' : 'مغلقة'}</span></span>
+      <span class="li-title" style="margin:0">🏷️ تفاصيل إضافية (الاسم، لون البهيمة، الغرض) — <span id="extraState">${extraOpen ? 'مفتوحة' : 'مغلقة'}</span></span>
       <span id="extraArrow" class="acc-arrow ${extraOpen ? 'open' : ''}">▸</span></div>
     <div id="extraBox" style="display:${extraOpen ? '' : 'none'}">
-      <div class="card">
-        ${fSelect('لون الرقم/الوسم', 'f_tagcolor', strOpts(tagColors(), a && a.tag_color), a ? (a.tag_color || '') : '')}
-        ${fSelect('شكل الرقم/الوسم', 'f_tagshape', strOpts(tagShapes(), a && a.tag_shape), a ? (a.tag_shape || '') : '')}
-        ${fSelect('مكان الرقم', 'f_tagplace', TAG_PLACES, a ? (a.tag_place || '') : '', '— غير محدّد —')}
-        ${fInput('تاريخ الترقيم', 'f_codedate', a && a.code_date, 'date')}
-        ${fInput('تاريخ الانضمام للحظيرة', 'f_joineddate', a && a.joined_date, 'date')}
+      <div class="card"><div class="form-grid">
         ${fInput('الاسم/المسمى (اختياري)', 'f_name', a && a.name)}
         ${fSelect('الغرض', 'f_design', DESIGN, a ? (a.designation || '') : '', '— غير محدّد —')}
-        ${fInput('اللون', 'f_color', a && a.color)}
-      </div>
+        ${fInput('اللون', 'f_color', a && a.color, 'text', '', 'form-span')}
+      </div></div>
     </div>
-    <div class="card"><h3>النسب</h3>
+    <div class="card"><h3>النسب</h3><div class="form-grid">
       <div id="motherSelectBox">${fAnimalSelect('الأم', 'f_mother', a && a.mother_id, females, '— بدون —')}</div>
       <div id="motherTextBox" style="display:none">${fInput('الأم (اسم/وصف — اختياري، من خارج الحظيرة)', 'f_mother_name', a && a.mother_name)}</div>
-      ${sireSelectHtml('f_fatherSel', '— يختار الأب من داخل أو خارج الحظيرة، أو اترك فارغاً واكتب يدوياً —', a ? a.type : (animalFilter || 'sheep'))}
-      ${fInput('الأب / الفحل (اسم أو رقم)', 'f_father', a && a.father_name)}</div>
+      ${fInput('الأب / الفحل (اسم أو رقم)', 'f_father', a && a.father_name)}
+      <div class="form-span">${sireSelectHtml('f_fatherSel', '— يختار الأب من داخل أو خارج الحظيرة، أو اترك فارغاً واكتب يدوياً —', a ? a.type : (animalFilter || 'sheep'), 'اختيار الفحل')}</div>
+    </div></div>
     <div class="card"><h3>ملاحظات</h3>${fTextarea('ملاحظات', 'f_notes', a && a.notes)}</div>
     <button class="btn" id="saveBtn">حفظ</button>
-    ${id ? '<button class="btn danger" id="delBtn">حذف البهيمة</button>' : ''}`;
+    ${id ? '<button class="btn danger" id="delBtn">حذف البهيمة</button>' : ''}</div>`;
   { const et = document.getElementById('extraToggle'); if (et) et.addEventListener('click', () => {
     const box = document.getElementById('extraBox'), arrow = document.getElementById('extraArrow'), state = document.getElementById('extraState');
     const willOpen = box.style.display === 'none';
@@ -1881,11 +1892,14 @@ function screenAnimalEdit(arg) {
   }); }
   const syncExit = () => {
     const s = val('f_status');
-    const sb = document.getElementById('saleBox'); if (sb) sb.style.display = s === 'sold' ? '' : 'none';
+    const sb = document.getElementById('saleBox'); if (sb) sb.style.display = s === 'sold' ? 'grid' : 'none';
     const db = document.getElementById('deadBox'); if (db) db.style.display = s === 'dead' ? '' : 'none';
-    const gb = document.getElementById('giftBox'); if (gb) gb.style.display = s === 'given' ? '' : 'none';
+    const gb = document.getElementById('giftBox'); if (gb) gb.style.display = s === 'given' ? 'grid' : 'none';
     const mb = document.getElementById('missingBox'); if (mb) mb.style.display = s === 'missing' ? '' : 'none';
     const slb = document.getElementById('slaughterBox'); if (slb) slb.style.display = s === 'slaughtered' ? '' : 'none';
+    const dateId = { sold: 'f_saledate', dead: 'f_deaddate', given: 'f_giftdate', missing: 'f_missdate', slaughtered: 'f_slaughterdate' }[s];
+    const dateEl = dateId && document.getElementById(dateId);
+    if (dateEl && !dateEl.value) dateEl.value = todayStr();   // تاريخ اليوم افتراضياً وقابل للتعديل
   };
   { const fs = document.getElementById('f_status'); if (fs) { fs.addEventListener('change', syncExit); syncExit(); } }
   // غرض الذكر يظهر للذكور فقط
@@ -1905,8 +1919,7 @@ function screenAnimalEdit(arg) {
     setW('f_tagcolor', needsTagColor);
     setW('f_tagshape', needsTagColor);
     setW('f_tagplace', needsTagColor);
-    // لون/شكل الوسم داخل «تفاصيل إضافية» المطويّة — افتحها تلقائياً إن أصبحت ذات صلة حتى لا تختفي عن المستخدم بلا تنبيه
-    if (needsTagColor) { const box = document.getElementById('extraBox'), arrow = document.getElementById('extraArrow'), state = document.getElementById('extraState'); if (box && box.style.display === 'none') { box.style.display = ''; if (arrow) arrow.classList.add('open'); if (state) state.textContent = 'مفتوحة'; } }
+    setW('f_codedate', needsTagColor);
     if (showCode && KIND_LABEL[k]) { const el = document.getElementById('f_code'); const L = el && el.closest('.field').querySelector('label'); if (L) L.textContent = KIND_LABEL[k] + ' (اختياري — قد يتغيّر أو يسقط)'; }
   };
   const renderBornRows = () => {
@@ -1915,6 +1928,7 @@ function screenAnimalEdit(arg) {
     const n = isBorn ? (parseInt(val('f_bcount'), 10) || 1) : 1;
     const multi = !a && isBorn && n > 1;
     identityFields.forEach(fid => { const w = fieldWrap(fid); if (w) w.style.display = multi ? 'none' : ''; });
+    const numCard = document.getElementById('numCard'); if (numCard) numCard.style.display = multi ? 'none' : '';
     const pb = document.getElementById('purposeBox'); if (pb) pb.style.display = multi ? 'none' : (val('f_sex') === 'male' ? '' : 'none');
     if (!multi) { syncKind(); box.innerHTML = ''; return; }
     // كامل حقول الإضافة مستقلّة لكل مولود (نفس عدد المواليد المُدخل)
@@ -1935,12 +1949,25 @@ function screenAnimalEdit(arg) {
     // المشترى: أمّها غالباً من خارج الحظيرة — حقل نصّ حرّ بدل اختيار من القائمة
     const msb = document.getElementById('motherSelectBox'); if (msb) msb.style.display = s === 'purchased' ? 'none' : '';
     const mtb = document.getElementById('motherTextBox'); if (mtb) mtb.style.display = s === 'purchased' ? '' : 'none';
+    if (!a) {
+      const birthEl = document.getElementById('f_birth'), joinedEl = document.getElementById('f_joineddate');
+      if (s === 'born') {
+        if (birthEl && !birthEl.value) { birthEl.value = todayStr(); birthEl.dataset.auto = '1'; }
+        // المولودة تتبع أمها ولا تُحتسب بالحظيرة حتى البلوغ — لا انضمام اليوم ما لم يعدّله المستخدم صراحة
+        if (joinedEl && !joinedEl.dataset.manual && joinedEl.value === todayStr()) joinedEl.value = '';
+      } else {
+        if (birthEl && birthEl.dataset.auto && birthEl.value === todayStr()) { birthEl.value = ''; delete birthEl.dataset.auto; }
+        if (joinedEl && !joinedEl.value && !joinedEl.dataset.manual) joinedEl.value = todayStr();
+      }
+    }
     renderBornRows();
   };
   document.getElementById('f_source').addEventListener('change', syncSource);
   document.getElementById('f_kind').addEventListener('change', syncKind);
   { const bc = document.getElementById('f_bcount'); if (bc) bc.addEventListener('input', renderBornRows); }
-  { const ho = document.getElementById('f_hasoff'); if (ho) ho.addEventListener('change', () => { const ocb = document.getElementById('offCountsBox'); if (ocb) ocb.style.display = ho.checked ? '' : 'none'; }); }
+  { const ho = document.getElementById('f_hasoff'); if (ho) ho.addEventListener('change', () => { const ocb = document.getElementById('offCountsBox'); if (ocb) ocb.style.display = ho.checked ? 'grid' : 'none'; }); }
+  ['f_birth', 'f_codedate', 'f_joineddate'].forEach(fid => { const el = document.getElementById(fid); if (el) el.addEventListener('change', () => { el.dataset.manual = '1'; delete el.dataset.auto; }); });
+  { const codeEl = document.getElementById('f_code'); if (codeEl) codeEl.addEventListener('input', () => { const d = document.getElementById('f_codedate'); if (d && codeEl.value.trim() && !d.value) d.value = todayStr(); }); }
   syncSource();
   bindPenField('f_pen');
   bindSireSelectSingle('f_fatherSel', 'f_father');
@@ -1975,7 +2002,8 @@ function screenAnimalEdit(arg) {
       slaughter_date: status === 'slaughtered' ? (val('f_slaughterdate') || null) : null };
     // نظّف الحقول غير المناسبة لنوع المعرّف («بدون» لا يحفظ رقماً/وسماً)
     if (!['number', 'tag', 'chip', 'name'].includes(obj.idkind)) obj.code = '';
-    if (!['number', 'tag', 'color'].includes(obj.idkind)) { obj.tag_color = ''; obj.tag_shape = ''; obj.tag_place = ''; }
+    if (!['number', 'tag', 'color'].includes(obj.idkind)) { obj.tag_color = ''; obj.tag_shape = ''; obj.tag_place = ''; obj.code_date = null; }
+    if (!obj.code) obj.code_date = null;   // تاريخ ترقيم بلا رقم لا يُحفظ
     { const n0 = !a && obj.source === 'born' ? Math.max(1, parseInt(val('f_bcount'), 10) || 1) : 1;
       const cands = n0 > 1
         ? Array.from({ length: n0 }, (_, i) => { const k = val('b_kind_' + (i + 1)) || 'number'; return { code: ['number', 'tag', 'chip', 'name'].includes(k) ? val('b_code_' + (i + 1)).trim() : '', tag_color: ['number', 'tag', 'color'].includes(k) ? val('b_tagcolor_' + (i + 1)) : '', tag_shape: ['number', 'tag', 'color'].includes(k) ? val('b_tagshape_' + (i + 1)) : '', tag_place: ['number', 'tag', 'color'].includes(k) ? val('b_tagplace_' + (i + 1)) : '' }; })
@@ -2001,11 +2029,12 @@ function screenAnimalEdit(arg) {
           o.tag_color = val('b_tagcolor_' + i);
           o.tag_shape = val('b_tagshape_' + i);
           o.tag_place = val('b_tagplace_' + i);
+          o.code_date = val('b_codedate_' + i) || todayStr();
           o.birth = val('b_birth_' + i) || null;
           o.color = val('b_color_' + i).trim();
           // نظّف الحقول غير المناسبة لنوع المعرّف («بدون» لا يحفظ رقماً/وسماً)
-          if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = '';
-          if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; }
+          if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = ''; if (!o.code) o.code_date = null;
+          if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; o.code_date = null; }
           await dbInsert('animals', o);
         }
         await closeMotherMonitoringPregnancy(obj.mother_id);
@@ -2455,26 +2484,31 @@ async function fixStaleMonitoringPregnancies() {
 }
 /* ===== إضافة نتاج (مواليد) للأم — عند العدد > 1 تُفتح حقول كاملة مستقلّة لكل مولود، وربط بالأم ===== */
 function addOffspringModal(mother) {
-  openModal('مواليد ' + display(mother), `
+  openModal('مواليد ' + display(mother), `<div class="compact-form"><div class="form-grid">
     ${fSelect('الجنس', 'of_sex', SEX, 'female')}
     ${fInput('العدد', 'of_count', '', 'number', 'min="1" inputmode="numeric"')}
     ${fInput('تاريخ الميلاد', 'of_birth', todayStr(), 'date')}
-    ${penField('of_pen', mother.pen_id, mother.type)}
-    <div class="muted" style="font-size:.82rem;margin:6px 0">الفحل اختياري — اتركه فارغاً إن لم يُحدَّد التلقيح مسبقاً.</div>
-    ${sireSelectHtml('of_fatherSel', '— الفحل اختياري: اختر أو اترك فارغاً —', mother.type)}
+    ${penField('of_pen', mother.pen_id, mother.type, 'الحظيرة')}
     ${fInput('الفحل (اختياري — اسم أو رقم)', 'of_father', '')}
-    <div id="ofSingle">
+    <div class="form-span">${sireSelectHtml('of_fatherSel', '— الفحل اختياري: اختر أو اترك فارغاً —', mother.type, 'اختيار الفحل')}</div>
+    </div>
+    <div class="muted" style="font-size:.82rem;margin:6px 0">الفحل اختياري — اتركه فارغاً إن لم يُحدَّد التلقيح مسبقاً.</div>
+    <div id="ofSingle"><div class="form-grid">
       <div id="of_purposeBox">${fSelect('غرض الذكر', 'of_purpose', MALE_PURPOSE, '', '— غير محدّد —')}</div>
-      ${fSelect('الغرض', 'of_des', DESIGN, '', '— غير محدّد —')}
+      ${fSelect('الغرض', 'of_des', DESIGN, '', '— غير محدّد —')}</div>
       <div class="chips"><span class="chip active" data-om="none">⭕ بدون ترقيم</span><span class="chip" data-om="num">🔢 بترقيم</span></div>
       <div id="ofNone" class="muted" style="font-size:.82rem">تُضاف بلا رقم — رقّمها لاحقاً عند الكبر.</div>
-      <div id="ofNum" class="hidden">
+      <div id="ofNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'of_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة قبل الرقم (اختياري)', 'of_prefix', '')}
-        <div id="of_hint" class="muted" style="font-size:.82rem;margin-top:4px"></div></div>
+        ${fSelect('لون الرقم/الوسم', 'of_tagcolor', strOpts(tagColors()), '')}
+        ${fSelect('شكل الرقم/الوسم', 'of_tagshape', strOpts(tagShapes()), '')}
+        ${fSelect('مكان الرقم', 'of_tagplace', TAG_PLACES, '', '— غير محدّد —')}
+        ${fInput('تاريخ الترقيم', 'of_codedate', todayStr(), 'date')}
+        </div><div id="of_hint" class="muted" style="font-size:.82rem;margin-top:4px"></div></div></div>
     </div>
     <div id="ofRows"></div>
-    <button class="btn" id="of_save">➕ إضافة المواليد</button>`, () => {
+    <button class="btn" id="of_save">➕ إضافة المواليد</button></div>`, () => {
     bindPenField('of_pen'); bindSireSelectSingle('of_fatherSel', 'of_father');
     // غرض الذكر (في وضع مولود واحد) يظهر للذكور فقط
     const syncOfPurpose = () => { const pb = document.getElementById('of_purposeBox'); if (pb) pb.style.display = val('of_sex') === 'male' ? '' : 'none'; };
@@ -2529,10 +2563,11 @@ function addOffspringModal(mother) {
             o.tag_color = val('ob_tagcolor_' + i);
             o.tag_shape = val('ob_tagshape_' + i);
             o.tag_place = val('ob_tagplace_' + i);
+            o.code_date = val('ob_codedate_' + i) || todayStr();
             o.birth = val('ob_birth_' + i) || null;
             o.color = val('ob_color_' + i).trim();
-            if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = '';
-            if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; }
+            if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = ''; if (!o.code) o.code_date = null;
+            if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; o.code_date = null; }
             await dbInsert('animals', o);
           }
           await closeMotherMonitoringPregnancy(mother.id);
@@ -2546,14 +2581,14 @@ function addOffspringModal(mother) {
         const startRaw = val('of_start').trim();
         if (startRaw === '') { toast('اكتب بداية الترقيم، أو اختر «بدون ترقيم»'); return; }
         codes = genSeq(val('of_prefix'), startRaw, n);
-        if (codeColorBlocked(codes.map(code => ({ code, tag_color: '', tag_shape: '' })), null)) return;
+        if (codeColorBlocked(codes.map(code => ({ code, tag_color: val('of_tagcolor'), tag_shape: val('of_tagshape') })), null)) return;
       } else {
         codes = new Array(n).fill('');   // بدون ترقيم
       }
       if (!await confirm2(`إضافة ${codes.length} مولوداً وربطها بـ${display(mother)}؟`)) return;
       const sex = val('of_sex');
       const single = Object.assign({}, base, { sex, purpose: sex === 'male' ? val('of_purpose') : '', designation: val('of_des'), color: '', birth: val('of_birth') || null });
-      const ok = await guard(async () => { for (const code of codes) await dbInsert('animals', { ...single, idkind: idkindFor(code), code, name: '' }); await closeMotherMonitoringPregnancy(mother.id); });
+      const ok = await guard(async () => { for (const code of codes) await dbInsert('animals', { ...single, idkind: idkindFor(code), code, name: '', tag_color: code ? val('of_tagcolor') : '', tag_shape: code ? val('of_tagshape') : '', tag_place: code ? val('of_tagplace') : '', code_date: code ? (val('of_codedate') || todayStr()) : null }); await closeMotherMonitoringPregnancy(mother.id); });
       if (ok) { closeModal(); lastPen = pen; try { localStorage.setItem('mrahi_last_pen', pen == null ? '' : String(pen)); } catch (e) {} toast(`أُضيف ${codes.length} مولوداً`); await loadAll(); screenAnimalDetail(String(mother.id)); }
     });
   });
@@ -2871,15 +2906,19 @@ function openBirthModal(preg) {
       ? row('الأب / الفحل', esc(knownFather) + ' <span class="muted">(من سجل التلقيح — لتصحيحه عدّل التلقيح نفسه)</span>') + `<input type="hidden" id="b_father" value="${esc(knownFather)}">`
       : `${sireSelectHtml('b_sireSel', '— يختار الأب من داخل أو خارج الحظيرة، أو اترك فارغاً واكتب يدوياً —', mother ? mother.type : null)}
          ${fInput('الأب / الفحل (اسم أو رقم)', 'b_father', '')}`}
-    <div id="bSingle">
+    <div id="bSingle"><div class="form-grid">
       ${fSelect('الجنس', 'b_sex', SEX, 'female')}
       <div id="b_purposeBox">${fSelect('غرض الذكر', 'b_purpose', MALE_PURPOSE, '', '— غير محدّد —')}</div>
-      ${fSelect('الغرض', 'b_des', DESIGN, '', '— غير محدّد —')}
+      ${fSelect('الغرض', 'b_des', DESIGN, '', '— غير محدّد —')}</div>
       <div class="chips"><span class="chip active" data-bom="none">⭕ بدون ترقيم</span><span class="chip" data-bom="num">🔢 بترقيم</span></div>
-      <div id="bomNum" class="hidden">
+      <div id="bomNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'b_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة (اختياري)', 'b_prefix', '')}
-        <div id="b_hint" class="muted" style="font-size:.82rem"></div></div>
+        ${fSelect('لون الرقم/الوسم', 'b_tagcolor', strOpts(tagColors()), '')}
+        ${fSelect('شكل الرقم/الوسم', 'b_tagshape', strOpts(tagShapes()), '')}
+        ${fSelect('مكان الرقم', 'b_tagplace', TAG_PLACES, '', '— غير محدّد —')}
+        ${fInput('تاريخ الترقيم', 'b_codedate', todayStr(), 'date')}
+        </div><div id="b_hint" class="muted" style="font-size:.82rem"></div></div></div>
     </div>
     <div id="bRows"></div>
     <div class="check"><input type="checkbox" id="b_create" checked><label for="b_create" style="margin:0">إضافة المواليد كبهائم جديدة (مربوطة بالأم)</label></div>
@@ -2925,9 +2964,9 @@ function openBirthModal(preg) {
             const code = val('nb_code_' + i).trim();
             let offId = null;
             if (create) {
-              const o = Object.assign({}, base, { idkind, code, name: val('nb_name_' + i).trim(), sex, purpose: sex === 'male' ? val('nb_purpose_' + i) : '', designation: val('nb_des_' + i), tag_color: val('nb_tagcolor_' + i), tag_shape: val('nb_tagshape_' + i), tag_place: val('nb_tagplace_' + i), birth: val('nb_birth_' + i) || date, color: val('nb_color_' + i).trim() });
-              if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = '';
-              if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; }
+              const o = Object.assign({}, base, { idkind, code, name: val('nb_name_' + i).trim(), sex, purpose: sex === 'male' ? val('nb_purpose_' + i) : '', designation: val('nb_des_' + i), tag_color: val('nb_tagcolor_' + i), tag_shape: val('nb_tagshape_' + i), tag_place: val('nb_tagplace_' + i), code_date: val('nb_codedate_' + i) || todayStr(), birth: val('nb_birth_' + i) || date, color: val('nb_color_' + i).trim() });
+              if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = ''; if (!o.code) o.code_date = null;
+              if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; o.code_date = null; }
               const created = await dbInsert('animals', o); offId = created.id;
             }
             await dbInsert('births', { mother_id: mother.id, offspring_id: offId, offspring_code: code, date, sex, father_name: father, notes });
@@ -2942,11 +2981,11 @@ function openBirthModal(preg) {
       let codes;
       if (bom === 'num') { const sr = val('b_start').trim(); if (sr === '') { toast('اكتب بداية الترقيم أو اختر «بدون ترقيم»'); return; } codes = genSeq(val('b_prefix'), sr, n); }
       else codes = new Array(n).fill('');
-      if (create && codeColorBlocked(codes.map(code => ({ code, tag_color: '', tag_shape: '' })), null)) return;
+      if (create && codeColorBlocked(codes.map(code => ({ code, tag_color: val('b_tagcolor'), tag_shape: val('b_tagshape') })), null)) return;
       const ok = await guard(async () => {
         for (const code of codes) {
           let offId = null;
-          if (create) { const created = await dbInsert('animals', Object.assign({}, base, { idkind: idkindFor(code), code, name: '', sex, purpose: sex === 'male' ? val('b_purpose') : '', designation: val('b_des'), color: '', birth: date })); offId = created.id; }
+          if (create) { const created = await dbInsert('animals', Object.assign({}, base, { idkind: idkindFor(code), code, name: '', sex, purpose: sex === 'male' ? val('b_purpose') : '', designation: val('b_des'), color: '', birth: date, tag_color: code ? val('b_tagcolor') : '', tag_shape: code ? val('b_tagshape') : '', tag_place: code ? val('b_tagplace') : '', code_date: code ? (val('b_codedate') || todayStr()) : null })); offId = created.id; }
           await dbInsert('births', { mother_id: mother.id, offspring_id: offId, offspring_code: code, date, sex, father_name: father, notes });
         }
         await dbUpdate('pregnancies', preg.id, { status: 'born' }, true);   // تسجيل ولادة (إضافة) — لا يُقفل
@@ -3692,22 +3731,27 @@ function screenBulk(arg) {
 function renderBulkBody() {
   const body = document.getElementById('bulkBody');
   if (bulkOp === 'buy') {
-    body.innerHTML = `<div class="card"><h3>حقول مشتركة لكل الرؤوس</h3>
+    body.innerHTML = `<div class="card compact-form"><h3>حقول مشتركة لكل الرؤوس</h3><div class="form-grid">
       ${fSelect('نوع الحلال', 'bk_type', TYPES, animalFilter || 'sheep')}
-      ${penField('bk_pen', '', animalFilter || 'sheep')}
+      ${penField('bk_pen', '', animalFilter || 'sheep', 'الحظيرة')}
       ${fSelect('المصدر', 'bk_source', SOURCE, 'born')}
       ${fInput('التاريخ (شراء/ميلاد)', 'bk_date', todayStr(), 'date')}
       ${fInput('اللون (اختياري)', 'bk_color', '')}
-      ${fInput('سعر الرأس (اختياري)', 'bk_price', '', 'number', 'min="0" step="any" inputmode="decimal"')}</div>
-     <div class="card"><h3>أضِف دفعة</h3>
+      ${fInput('سعر الرأس (اختياري)', 'bk_price', '', 'number', 'min="0" step="any" inputmode="decimal"')}</div></div>
+     <div class="card compact-form"><h3>أضِف دفعة</h3><div class="form-grid">
       ${fSelect('الجنس', 'bk_sex', SEX, 'female')}
-      ${fInput('العدد', 'bk_count', '', 'number', 'min="1" inputmode="numeric"')}
+      ${fInput('العدد', 'bk_count', '', 'number', 'min="1" inputmode="numeric"')}</div>
       <div class="chips"><span class="chip active" data-bm="none">⭕ بدون ترقيم</span><span class="chip" data-bm="num">🔢 بترقيم</span></div>
       <div id="bmNone" class="muted" style="font-size:.82rem">تُضاف بلا رقم — رقّمها لاحقاً متى شئت (الصغار/الذكور غالباً لا تُرقَّم).</div>
-      <div id="bmNum" class="hidden">
+      <div id="bmNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'bk_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة قبل الرقم (اختياري)', 'bk_prefix', '')}
-        <div id="bk_hint" class="muted" style="font-size:.82rem;margin-top:4px"></div></div>
+        ${fSelect('لون الرقم/الوسم', 'bk_tagcolor', strOpts(tagColors()), '')}
+        ${fSelect('شكل الرقم/الوسم', 'bk_tagshape', strOpts(tagShapes()), '')}
+        ${fSelect('مكان الرقم', 'bk_tagplace', TAG_PLACES, '', '— غير محدّد —')}
+        ${fInput('تاريخ الترقيم', 'bk_codedate', todayStr(), 'date')}
+        ${fInput('تاريخ الانضمام للحظيرة', 'bk_joineddate', todayStr(), 'date', '', 'num-span')}
+        </div><div id="bk_hint" class="muted" style="font-size:.82rem;margin-top:4px"></div></div></div>
       <button class="btn outline" id="bk_addrows" style="margin-top:8px">➕ أضِف للقائمة</button></div>
      <div class="card"><h3>القائمة (<span id="bk_rowcount">0</span>)</h3>
       <div id="bk_rows"></div>
@@ -3774,14 +3818,14 @@ function renderBulkBody() {
     document.getElementById('bk_save').addEventListener('click', async () => {
       if (!bulkRows.length) { toast('أضِف رؤوساً للقائمة أولاً'); return; }
       document.querySelectorAll('[data-rowcode]').forEach(el => { const i = parseInt(el.dataset.rowcode, 10); if (bulkRows[i]) bulkRows[i].code = asciiDigits(el.value).trim(); });   // التقط أي تعديل
-      if (codeColorBlocked(bulkRows.map(r => ({ code: r.code, tag_color: '', tag_shape: '' })), null)) return;
+      if (codeColorBlocked(bulkRows.map(r => ({ code: r.code, tag_color: r.code ? val('bk_tagcolor') : '', tag_shape: r.code ? val('bk_tagshape') : '' })), null)) return;
       if (!await confirm2(`حفظ ${bulkRows.length} رأساً؟`)) return;
       const pen = penValue('bk_pen', val('bk_type')), src = val('bk_source'), datev = val('bk_date') || null;
       const base = { type: val('bk_type'), pen_id: pen, source: src, status: 'present', color: val('bk_color').trim(),
         birth: src === 'born' ? datev : null, buy_date: src === 'purchased' ? datev : null,
         buy_price: val('bk_price') !== '' ? parseFloat(val('bk_price')) : null };
       const rows = bulkRows.slice();
-      const ok = await guard(async () => { for (const r of rows) await dbInsert('animals', { ...base, sex: r.sex, idkind: idkindFor(r.code), code: r.code, name: '', mother_id: null, father_name: '', notes: '' }); });
+      const ok = await guard(async () => { for (const r of rows) await dbInsert('animals', { ...base, sex: r.sex, idkind: idkindFor(r.code), code: r.code, name: '', mother_id: null, father_name: '', notes: '', tag_color: r.code ? val('bk_tagcolor') : '', tag_shape: r.code ? val('bk_tagshape') : '', tag_place: r.code ? val('bk_tagplace') : '', code_date: r.code ? (val('bk_codedate') || todayStr()) : null, joined_date: src === 'born' ? null : (val('bk_joineddate') || datev || todayStr()) }); });
       if (ok) { bulkRows.length = 0; lastPen = pen; try { localStorage.setItem('mrahi_last_pen', pen == null ? '' : String(pen)); } catch (e) {} toast(`تم حفظ ${rows.length} رأساً — اضغط أي بهيمة لتعديلها`); bulkSel.clear(); await loadAll(); setHash('#/animals'); }
     });
     renderRows();
