@@ -28,8 +28,8 @@ function newbornFieldsHtml(prefix, i, defSex, defBirth) {
     + `<div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">`
     + fSelect('نوع المعرّف الخارجي', prefix + '_kind_' + i, IDKIND, 'number')
     + fInput('المعرّف الخارجي / الوسم (اختياري)', prefix + '_code_' + i, '')
-    + fSelect('لون الرقم/الوسم', prefix + '_tagcolor_' + i, strOpts(tagColors(), dt.tag_color), dt.tag_color)
-    + fSelect('شكل الرقم/الوسم', prefix + '_tagshape_' + i, strOpts(tagShapes(), dt.tag_shape), dt.tag_shape)
+    + tagColorField('لون الرقم/الوسم', prefix + '_tagcolor_' + i, dt.tag_color)
+    + tagShapeField('شكل الرقم/الوسم', prefix + '_tagshape_' + i, dt.tag_shape, dt.tag_color)
     + fSelect('مكان الرقم', prefix + '_tagplace_' + i, TAG_PLACES, dt.tag_place, '— غير محدّد —')
     + fInput('تاريخ الترقيم', prefix + '_codedate_' + i, todayStr(), 'date')
     + `</div></div>`
@@ -334,7 +334,7 @@ const editRow = (title, sub, attr, id) => `<div style="display:flex;justify-cont
 const noItem = () => '<div class="muted">لا يوجد</div>';
 
 /* ===== مساعدات إدخال متقدّمة: إدخال صوتي + مسح بالكاميرا ===== */
-const setVal = (id, v) => { const el = document.getElementById(id); if (el) { el.value = (v == null ? '' : v); el.dispatchEvent(new Event('change', { bubbles: true })); } };
+const setVal = (id, v) => { const el = document.getElementById(id); if (el) { el.value = (v == null ? '' : v); const box = document.querySelector('.tag-pick[data-pick-for="' + id + '"]'); if (box) box.querySelectorAll('button[data-v]').forEach(x => x.classList.toggle('sel', x.dataset.v === el.value)); el.dispatchEvent(new Event('change', { bubbles: true })); } };
 // موارد الوسائط النشطة (كاميرا/ميكروفون) — تُحرَّر بصرامة عند التنقّل أو الخروج أو الخلفية (منع تسريب الذاكرة/تعليق الجهاز)
 const _media = { stream: null, rec: null, scanStop: true, recorder: null };
 function releaseMedia() {
@@ -1788,9 +1788,19 @@ function tagShapeClass(shape) {
   if (sh === 'شريط/طوق') return 'shape-strip';
   if (sh === 'طوق عريض') return 'shape-collar';
   if (sh === 'سلسلة') return 'shape-chain';
+  if (sh === 'راية/علم') return 'shape-flag';
+  if (sh === 'طويل') return 'shape-long';
   return 'shape-paddle';   // وسم أذن عريض/راية/علم/طويل/أذن/علامة/مخصّص: شكل صورة المالك
 }
 // رسم الرقم كوسم حقيقي: لونه وشكله المختاران، وإن لم يُسجلا فوسم المالك الأصفر العريض على الأذن
+// وسم الأذن العريض مرسوم SVG مثل صورة المالك تماماً: عنق علوي ضيّق بزرّ وثقب، كتفان مائلان،
+// جسم عريض بزوايا مستديرة ورقم كبير في وسطه — لا مستطيل بثقب صغير.
+function paddleTagSvg(code, bg, fg, colorName) {
+  const len = String(code).length;
+  const fs = len <= 2 ? 27 : len === 3 ? 23 : len === 4 ? 19 : len === 5 ? 16 : 13;
+  const stroke = colorName === 'أبيض' ? '#9e9e9e' : 'rgba(0,0,0,.22)';
+  return `<svg class="paddle-svg" viewBox="0 0 64 74" aria-hidden="true"><path d="M24 11 Q24 3.5 32 3.5 Q40 3.5 40 11 L41 19 Q41.5 24 47 27 L54.5 30.5 Q60 33 60 40 L60 62 Q60 69.5 52.5 69.5 L11.5 69.5 Q4 69.5 4 62 L4 40 Q4 33 9.5 30.5 L17 27 Q22.5 24 23 19 Z" fill="${bg}" stroke="${stroke}" stroke-width="1.4"/><circle cx="32" cy="12" r="7" fill="${bg}" stroke="${stroke}" stroke-width="1.6"/><circle cx="32" cy="12" r="3.4" fill="rgba(0,0,0,.28)"/><circle cx="32" cy="12" r="1.7" fill="rgba(255,255,255,.75)"/><text x="32" y="59" text-anchor="middle" font-size="${fs}" font-weight="800" fill="${fg}">${esc(code)}</text></svg>`;
+}
 function tagHtml(a) {
   if (!a || !String(a.code || '').trim()) return '';
   const color = String(a.tag_color || '').trim() || OWNER_TAG.tag_color;
@@ -1799,8 +1809,55 @@ function tagHtml(a) {
   const bg = COLOR_HEX[color] || '#f5f5f5';
   const fg = TAG_DARK_TEXT.includes(color) || !COLOR_HEX[color] ? '#263238' : '#fff';
   const title = 'وسم ' + color + ' • ' + shape + ' • ' + tagPlaceLabel(place);
-  return `<span class="ear-tag ${tagShapeClass(shape)}${place === 'neck' ? ' place-neck' : ''}" style="--tag-bg:${bg};--tag-fg:${fg}" title="${esc(title)}" aria-label="${esc(title + ' رقم ' + a.code)}"><span class="ear-tag-hole" aria-hidden="true"></span><span class="ear-tag-num">${esc(a.code)}</span></span>`;
+  const cls = tagShapeClass(shape);
+  const white = color === 'أبيض' ? ' tag-white' : '';
+  if (cls === 'shape-paddle' || cls === 'shape-paddle-sm') {
+    return `<span class="ear-tag ${cls} ear-tag-svg${white}${place === 'neck' ? ' place-neck' : ''}" style="--tag-bg:${bg};--tag-fg:${fg}" title="${esc(title)}" aria-label="${esc(title + ' رقم ' + a.code)}">${paddleTagSvg(a.code, bg, fg, color)}</span>`;
+  }
+  return `<span class="ear-tag ${cls}${white}${place === 'neck' ? ' place-neck' : ''}" style="--tag-bg:${bg};--tag-fg:${fg}" title="${esc(title)}" aria-label="${esc(title + ' رقم ' + a.code)}"><span class="ear-tag-hole" aria-hidden="true"></span><span class="ear-tag-num">${esc(a.code)}</span></span>`;
 }
+// منتقي لون الوسم: اسم اللون مكتوب بلونه (الأصفر أصفر والأحمر أحمر) والأبيض بحدود واضحة
+function tagColorField(label, id, selected) {
+  const sel = String(selected || '');
+  const list = tagColors(); if (sel && !list.includes(sel)) list.push(sel);
+  const chip = (v) => {
+    if (!v) return `<button type="button" class="tag-color-chip${sel === '' ? ' sel' : ''}" data-v=""><span class="tag-color-name tag-color-none">— بدون —</span></button>`;
+    const hex = COLOR_HEX[v] || '#455a64';
+    const light = TAG_DARK_TEXT.includes(v) || !COLOR_HEX[v];
+    return `<button type="button" class="tag-color-chip${sel === v ? ' sel' : ''}" data-v="${esc(v)}" aria-label="لون ${esc(v)}"><span class="tag-color-name${light ? ' light' : ''}${v === 'أبيض' ? ' white' : ''}" style="color:${hex}">${esc(v)}</span></button>`;
+  };
+  return `<div class="field tag-pick-field"><label>${label}</label><input type="hidden" id="${id}" value="${esc(sel)}"><div class="tag-pick tag-color-pick" data-pick-for="${id}">${chip('')}${list.map(chip).join('')}</div></div>`;
+}
+// منتقي شكل الوسم: كل شكل مرسوم برقم نموذجي بلون الوسم المختار واسمه تحته — لا قائمة نصية
+function tagShapeField(label, id, selected, previewColor) {
+  const sel = String(selected || '');
+  const list = tagShapes(); if (sel && !list.includes(sel)) list.push(sel);
+  const pc = String(previewColor || '').trim() || OWNER_TAG.tag_color;
+  const chip = (v) => {
+    if (!v) return `<button type="button" class="tag-shape-chip${sel === '' ? ' sel' : ''}" data-v=""><span class="tag-shape-preview tag-shape-none">—</span><span class="tag-shape-name">بدون</span></button>`;
+    return `<button type="button" class="tag-shape-chip${sel === v ? ' sel' : ''}" data-v="${esc(v)}" data-shape="${esc(v)}" aria-label="شكل ${esc(v)}"><span class="tag-shape-preview">${tagHtml({ code: '12', tag_shape: v, tag_color: pc, tag_place: 'ear' })}</span><span class="tag-shape-name">${esc(v)}</span></button>`;
+  };
+  return `<div class="field tag-pick-field"><label>${label}</label><input type="hidden" id="${id}" value="${esc(sel)}"><div class="tag-pick tag-shape-pick" data-pick-for="${id}">${chip('')}${list.map(chip).join('')}</div></div>`;
+}
+// اختيار لون/شكل بالضغط: يحدّث الحقل المخفي (نفس معرّفه القديم فتقرأه val كما كان) ويعلّم المختار،
+// واختيار لون يعيد رسم معاينات الأشكال المجاورة بنفس اللون
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('.tag-pick button[data-v]');
+  if (!b) return;
+  const box = b.closest('.tag-pick');
+  const input = box && document.getElementById(box.dataset.pickFor);
+  if (!input) return;
+  input.value = b.dataset.v;
+  box.querySelectorAll('button[data-v]').forEach(x => x.classList.toggle('sel', x === b));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  if (box.classList.contains('tag-color-pick')) {
+    const scope = box.closest('.num-box') || box.closest('.card') || document;
+    scope.querySelectorAll('.tag-shape-chip[data-shape] .tag-shape-preview').forEach((p) => {
+      const sh = p.closest('.tag-shape-chip').dataset.shape;
+      p.innerHTML = tagHtml({ code: '12', tag_shape: sh, tag_color: b.dataset.v || OWNER_TAG.tag_color, tag_place: 'ear' });
+    });
+  }
+});
 const colorDot = (name) => COLOR_HEX[name] ? `<span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${COLOR_HEX[name]};border:1px solid #bbb;vertical-align:middle;margin-inline-start:4px"></span>` : '';
 
 /* ===== الحظائر: مرتبطة بنوع الحلال، قائمة منسدلة قابلة للإدارة ===== */
@@ -1952,8 +2009,8 @@ function screenAnimalEdit(arg) {
     <div class="card" id="numCard"><div class="num-box" style="margin:0"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
       ${fSelect('نوع المعرّف الخارجي', 'f_kind', IDKIND, a ? a.idkind : 'number')}
       ${fInput('المعرّف الخارجي / الوسم (اختياري — قد يتغيّر أو يسقط)', 'f_code', a && a.code)}
-      ${fSelect('لون الرقم/الوسم', 'f_tagcolor', strOpts(tagColors(), a ? a.tag_color : lastTagDefaults().tag_color), a ? (a.tag_color || '') : lastTagDefaults().tag_color)}
-      ${fSelect('شكل الرقم/الوسم', 'f_tagshape', strOpts(tagShapes(), a ? a.tag_shape : lastTagDefaults().tag_shape), a ? (a.tag_shape || '') : lastTagDefaults().tag_shape)}
+      ${tagColorField('لون الرقم/الوسم', 'f_tagcolor', a ? (a.tag_color || '') : lastTagDefaults().tag_color)}
+      ${tagShapeField('شكل الرقم/الوسم', 'f_tagshape', a ? (a.tag_shape || '') : lastTagDefaults().tag_shape, a ? a.tag_color : lastTagDefaults().tag_color)}
       ${fSelect('مكان الرقم', 'f_tagplace', TAG_PLACES, a ? (a.tag_place || '') : lastTagDefaults().tag_place, '— غير محدّد —')}
       ${fInput('تاريخ الترقيم', 'f_codedate', a ? a.code_date : todayStr(), 'date')}
       ${fInput('تاريخ الانضمام للحظيرة', 'f_joineddate', a ? a.joined_date : todayStr(), 'date', '', 'num-span')}
@@ -2596,8 +2653,8 @@ function addOffspringModal(mother) {
       <div id="ofNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'of_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة قبل الرقم (اختياري)', 'of_prefix', '')}
-        ${fSelect('لون الرقم/الوسم', 'of_tagcolor', strOpts(tagColors(), lastTagDefaults().tag_color), lastTagDefaults().tag_color)}
-        ${fSelect('شكل الرقم/الوسم', 'of_tagshape', strOpts(tagShapes(), lastTagDefaults().tag_shape), lastTagDefaults().tag_shape)}
+        ${tagColorField('لون الرقم/الوسم', 'of_tagcolor', lastTagDefaults().tag_color)}
+        ${tagShapeField('شكل الرقم/الوسم', 'of_tagshape', lastTagDefaults().tag_shape, lastTagDefaults().tag_color)}
         ${fSelect('مكان الرقم', 'of_tagplace', TAG_PLACES, lastTagDefaults().tag_place, '— غير محدّد —')}
         ${fInput('تاريخ الترقيم', 'of_codedate', todayStr(), 'date')}
         </div><div id="of_hint" class="muted" style="font-size:.82rem;margin-top:4px"></div></div></div>
@@ -3009,8 +3066,8 @@ function openBirthModal(preg) {
       <div id="bomNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'b_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة (اختياري)', 'b_prefix', '')}
-        ${fSelect('لون الرقم/الوسم', 'b_tagcolor', strOpts(tagColors(), lastTagDefaults().tag_color), lastTagDefaults().tag_color)}
-        ${fSelect('شكل الرقم/الوسم', 'b_tagshape', strOpts(tagShapes(), lastTagDefaults().tag_shape), lastTagDefaults().tag_shape)}
+        ${tagColorField('لون الرقم/الوسم', 'b_tagcolor', lastTagDefaults().tag_color)}
+        ${tagShapeField('شكل الرقم/الوسم', 'b_tagshape', lastTagDefaults().tag_shape, lastTagDefaults().tag_color)}
         ${fSelect('مكان الرقم', 'b_tagplace', TAG_PLACES, lastTagDefaults().tag_place, '— غير محدّد —')}
         ${fInput('تاريخ الترقيم', 'b_codedate', todayStr(), 'date')}
         </div><div id="b_hint" class="muted" style="font-size:.82rem"></div></div></div>
@@ -3845,8 +3902,8 @@ function renderBulkBody() {
       <div id="bmNum" class="hidden"><div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
         ${fInput('بداية الترقيم', 'bk_start', '', 'number', 'inputmode="numeric"')}
         ${fInput('بادئة قبل الرقم (اختياري)', 'bk_prefix', '')}
-        ${fSelect('لون الرقم/الوسم', 'bk_tagcolor', strOpts(tagColors(), lastTagDefaults().tag_color), lastTagDefaults().tag_color)}
-        ${fSelect('شكل الرقم/الوسم', 'bk_tagshape', strOpts(tagShapes(), lastTagDefaults().tag_shape), lastTagDefaults().tag_shape)}
+        ${tagColorField('لون الرقم/الوسم', 'bk_tagcolor', lastTagDefaults().tag_color)}
+        ${tagShapeField('شكل الرقم/الوسم', 'bk_tagshape', lastTagDefaults().tag_shape, lastTagDefaults().tag_color)}
         ${fSelect('مكان الرقم', 'bk_tagplace', TAG_PLACES, lastTagDefaults().tag_place, '— غير محدّد —')}
         ${fInput('تاريخ الترقيم', 'bk_codedate', todayStr(), 'date')}
         ${fInput('تاريخ الانضمام للحظيرة', 'bk_joineddate', todayStr(), 'date', '', 'num-span')}
@@ -5245,8 +5302,8 @@ function screenConflicts() {
     <div class="card"><h3>🧪 اختبار رقم وشكل ولون قبل الإضافة</h3>
       <div class="muted" style="margin-bottom:8px">اكتب الرقم واختر الشكل واللون والمكان، واختبر هل هو موجود في الحظيرة بنفس الرقم والشكل واللون. نفس الرقم بشكل أو لون مختلف مسموح.</div>
       ${fInput('الرقم', 'cf_code', '')}
-      ${fSelect('شكل الرقم/الوسم', 'cf_shape', strOpts(tagShapes(), OWNER_TAG.tag_shape), OWNER_TAG.tag_shape)}
-      ${fSelect('لون الرقم/الوسم', 'cf_color', strOpts(tagColors(), OWNER_TAG.tag_color), OWNER_TAG.tag_color)}
+      ${tagShapeField('شكل الرقم/الوسم', 'cf_shape', OWNER_TAG.tag_shape, OWNER_TAG.tag_color)}
+      ${tagColorField('لون الرقم/الوسم', 'cf_color', OWNER_TAG.tag_color)}
       ${fSelect('مكان الرقم', 'cf_place', TAG_PLACES, OWNER_TAG.tag_place, '— غير محدّد —')}
       <button class="btn" id="cf_test">🧪 اختبار</button>
       <div id="cf_result" style="margin-top:8px"></div>

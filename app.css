@@ -457,3 +457,26 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .ear-tag.shape-collar { flex-direction:row; min-width:66px; min-height:40px; border-radius:12px; padding:5px 14px; }
 .ear-tag.shape-collar .ear-tag-hole { display:block; width:12px; height:12px; margin-inline-end:7px; border-radius:50%; background:rgba(255,255,255,.8); box-shadow:inset 0 0 0 2px rgba(0,0,0,.25); }
 .ear-tag.shape-chain { flex-direction:row; min-width:62px; min-height:34px; border-radius:999px; padding:4px 12px; outline:3px dotted rgba(0,0,0,.35); outline-offset:2px; }
+/* وسم الأذن العريض SVG مثل صورة المالك: عنق وزرّ وثقب وجسم عريض */
+.ear-tag.ear-tag-svg { background:none; box-shadow:none; padding:0; }
+.ear-tag .paddle-svg { width:44px; height:auto; display:block; filter:drop-shadow(0 1px 1px rgba(0,0,0,.22)); }
+.ear-tag.shape-paddle-sm .paddle-svg { width:36px; }
+.ear-tag.tag-white:not(.ear-tag-svg) { border:1.5px solid #9e9e9e; }
+.ear-tag.shape-flag { min-width:58px; min-height:40px; border-radius:4px 12px 12px 4px; padding:5px 10px 5px 16px; }
+.ear-tag.shape-long { min-width:40px; min-height:58px; border-radius:12px 12px 8px 8px; padding:6px 6px 8px; }
+.ear-tag.shape-long .ear-tag-hole { display:block; width:12px; height:12px; margin-bottom:5px; border-radius:50%; background:rgba(255,255,255,.8); box-shadow:inset 0 0 0 2px rgba(0,0,0,.25); }
+/* منتقي لون/شكل الوسم في الإضافة والتعديل: ألوان مكتوبة بلونها وأشكال مرسومة */
+.num-grid .tag-pick-field, .form-grid .tag-pick-field { grid-column:1 / -1; }
+.tag-pick { display:flex; flex-wrap:wrap; gap:6px; max-height:176px; overflow-y:auto; padding:7px; background:#fff; border:1.5px solid var(--border); border-radius:var(--radius-sm); }
+.tag-pick button { min-width:56px; font:inherit; cursor:pointer; background:#fff; border:1.5px solid var(--border); border-radius:10px; min-height:44px; padding:6px 10px; display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; }
+.tag-pick button.sel { border-color:var(--green); box-shadow:0 0 0 2px var(--green-l); background:#F1F8E9; }
+.tag-color-name { font-weight:800; font-size:1rem; line-height:1.2; }
+.tag-color-name.light { text-shadow:-1px 0 rgba(90,90,90,.85),1px 0 rgba(90,90,90,.85),0 -1px rgba(90,90,90,.85),0 1px rgba(90,90,90,.85); }
+.tag-color-name.white { text-shadow:-1.2px 0 #616161,1.2px 0 #616161,0 -1.2px #616161,0 1.2px #616161,0 0 3px rgba(0,0,0,.35); }
+.tag-color-name.tag-color-none { color:var(--muted); font-weight:600; }
+.tag-shape-chip { min-width:74px; }
+.tag-shape-preview { display:inline-flex; align-items:center; justify-content:center; min-height:52px; }
+.tag-shape-preview .paddle-svg { width:42px; }
+.tag-shape-name { font-size:.78rem; font-weight:700; color:var(--text); line-height:1.15; }
+.tag-shape-none { color:var(--muted); font-size:1.1rem; }
+

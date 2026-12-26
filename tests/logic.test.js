@@ -430,3 +430,26 @@ test('كل الألوان والأشكال المعروفة للترقيم مو�
   for (const c of ['أصفر','فيروزي','ذهبي','فضي','كحلي','عنابي','زيتوني','ليموني','مرجاني','خزامي','بيج','كريمي']) assert.ok(app.includes(`'${c}'`), c);
   for (const sh of ['وسم أذن عريض','وسم أذن صغير','راية/علم','معيّن','خماسي','سداسي','ثماني','شبه منحرف','درع','قطرة','ورقة شجر','هلال','سهم','مدالية','طوق عريض','سلسلة']) assert.ok(app.includes(`'${sh}'`), sh);
 });
+
+test('وسم الأذن العريض مثل صورة المالك والأشكال والألوان ظاهرة في الإضافة والتعديل', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'app.css'), 'utf8');
+  // SVG بعنق وزر وثقب وجسم عريض ورقم كبير
+  assert.ok(app.includes('function paddleTagSvg'));
+  assert.ok(app.includes('viewBox="0 0 64 74"'));
+  assert.ok(css.includes('.ear-tag .paddle-svg'));
+  // لا قوائم نصية للون/الشكل في أي مدخل ترقيم
+  assert.ok(!app.includes("fSelect('لون الرقم/الوسم'"));
+  assert.ok(!app.includes("fSelect('شكل الرقم/الوسم'"));
+  // المنتقيان في المداخل الستة: مواليد/إضافة وتعديل/نتاج/ولادة/جماعية/إدارة
+  for (const id of ['f_tagcolor', 'f_tagshape', 'of_tagcolor', 'of_tagshape', 'b_tagcolor', 'b_tagshape', 'bk_tagcolor', 'bk_tagshape', 'cf_color', 'cf_shape']) assert.ok(app.includes("'" + id + "'"), id);
+  assert.ok(app.includes("tagColorField('لون الرقم/الوسم', prefix + '_tagcolor_' + i"));
+  assert.ok(app.includes("tagShapeField('شكل الرقم/الوسم', prefix + '_tagshape_' + i"));
+  // اللون مكتوب بلونه والأبيض بحدود، والشكل مرسوم بمعاينة
+  assert.ok(app.includes('class="tag-color-name'));
+  assert.ok(css.includes('.tag-color-name.white'));
+  assert.ok(app.includes('tag-shape-preview'));
+  assert.ok(css.includes('.tag-pick button.sel'));
+  assert.ok(css.includes('.ear-tag.shape-flag') && css.includes('.ear-tag.shape-long'));
+});
