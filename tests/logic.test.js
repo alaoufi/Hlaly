@@ -236,12 +236,12 @@ test('عدد كل شريحة فلتر يطابق قائمتها من التعر�
 
 test('طباعة فلتر TXT: عدد وتوزيع وحقول فارغة محذوفة', () => {
   const txt = L.filterPrintText('الحلال', 'غنم • حظيرة أ', [
-    { title:'١٠٠', groups:['غنم','حظيرة أ','ذكر'], fields:[['النوع','غنم'],['ملاحظات','']] },
-    { title:'١٠١', groups:['غنم','حظيرة أ','أنثى'], fields:[['النوع','غنم']] },
+    { title:'١٠٠', groups:{'النوع':'غنم','الحظيرة':'حظيرة أ','الجنس':'ذكر'}, fields:[['النوع','غنم'],['ملاحظات','']] },
+    { title:'١٠١', groups:{'النوع':'غنم','الحظيرة':'حظيرة أ','الجنس':'أنثى'}, fields:[['النوع','غنم']] },
   ], '2026-12-26');
   assert.match(txt, /العدد: 2/);
-  assert.match(txt, /غنم: 2/);
-  assert.match(txt, /ذكر: 1/);
+  assert.match(txt, /التوزيع حسب النوع: غنم: 2/);
+  assert.match(txt, /التوزيع حسب الجنس: أنثى: 1 • ذكر: 1/);
   assert.doesNotMatch(txt, /ملاحظات/);
 });
 
@@ -551,4 +551,126 @@ test('مشاركة مباشرة أصلية وحفظ بتحديد المكان ل
   assert.ok(app.includes('حدّد المكان والاسم بنفسك قبل الحفظ'));
   assert.ok(!app.includes('لا مشاركة مباشرة هنا — نُسخ النص'));
   assert.ok(!app.includes('عند الحفظ يُحفظ في مجلد النسخ الخارجي'));
+});
+
+
+test('علاقات مركزية: قعود إبل وأم/أب نصّي فريد بنفس النوع، ولا خلط مع ماعز بنفس الرقم', () => {
+  const arr = [
+    A(1, { type:'camel', sex:'female', code:'10' }),
+    A(2, { type:'goat', sex:'female', code:'10' }),
+    A(3, { type:'camel', sex:'male', purpose:'sire', code:'7', name:'فحل الإبل' }),
+    A(4, { type:'goat', sex:'male', purpose:'sire', code:'7' }),
+    A(5, { type:'camel', sex:'male', source:'born', code:'', mother_name:'١٠', father_name:'٧' }),
+    A(6, { type:'goat', sex:'female', source:'born', code:'22', mother_id:2, father_name:'7' }),
+    A(7, { type:'camel', sex:'female', source:'born', code:'23', father_name:'7 - فحل الإبل' }),
+  ];
+  const idx = L.relationIndex(arr);
+  assert.equal(idx.motherByChild[5].id, 1);          // قعود الإبل أمه ناقة 10 لا ماعز 10
+  assert.equal(idx.fatherByChild[5].id, 3);
+  assert.equal(idx.fatherByChild[6].id, 4);
+  assert.equal(idx.fatherByChild[7].id, 3);          // صيغة قديمة رقم - اسم
+  assert.deepEqual(ids(L.offspringOf(arr[0], arr, idx)), [5]);
+  assert.deepEqual(ids(L.offspringOf(arr[2], arr, idx)), [5, 7]);
+  assert.equal(idx.counts[3], 2); assert.equal(idx.counts[4], 1);
+  // ترتيب الإنجاب من نفس العدّ
+  assert.equal(ids(L.sortAnimals([arr[3], arr[2]], 'offspring', 'desc', idx.counts))[0], 3);
+  // طباعة الإنتاج من نفس العلاقة
+  const detail = L.filterPrintDetail(arr[2], arr, null, '', x => x.sex === 'male' ? 'ذكر' : 'أنثى', null, idx);
+  assert.deepEqual(detail[1], ['عدد الإنجاب', 2]);
+});
+
+test('تشابه الأسماء/الأرقام أو اختلاف النوع: لا رابط ولا عدّ إنتاج', () => {
+  const arr = [
+    A(1, { type:'goat', sex:'male', code:'48' }),
+    A(2, { type:'goat', sex:'male', code:'٤٨' }),
+    A(3, { type:'goat', sex:'female', source:'born', father_name:'48' }),
+    A(4, { type:'camel', sex:'female', source:'born', father_name:'48' }),
+    A(5, { type:'goat', sex:'female', source:'born', father_id:1, father_name:'48' }),
+  ];
+  const idx = L.relationIndex(arr);
+  assert.equal(idx.fatherByChild[3], undefined);     // متشابهان
+  assert.equal(idx.fatherByChild[4], undefined);     // نوع آخر
+  assert.equal(idx.fatherByChild[5].id, 1);          // ربط مباشر صريح يحسم
+  assert.equal(idx.counts[1], 1); assert.equal(idx.counts[2], undefined);
+});
+
+test('فحل خارجي: نتاجه بنفس النوع فقط ولا يسرق نتاج فحل داخلي', () => {
+  const ext = [{ id:'e1', type:'camel', code:'99' }, { id:'e2', type:'goat', code:'99' }, { id:'e3', type:'', code:'55' }];
+  const arr = [
+    A(1, { type:'camel', sex:'female', source:'born', father_name:'99' }),
+    A(2, { type:'goat', sex:'female', source:'born', father_name:'99' }),
+    A(3, { type:'camel', sex:'male', code:'88' }),
+    A(4, { type:'camel', sex:'female', source:'born', father_name:'88' }),
+    A(5, { type:'camel', sex:'female', source:'born', father_name:'55' }),
+  ];
+  assert.deepEqual(ids(L.externalSireOffspring(ext[0], arr, ext)), [1]);
+  assert.deepEqual(ids(L.externalSireOffspring(ext[1], arr, ext)), [2]);
+  assert.deepEqual(L.externalSireOffspring(ext[2], arr, ext), []);   // مجهول النوع
+  assert.deepEqual(ids(L.externalSireOffspring({ id:'e9', type:'camel', code:'88' }, arr, ext.concat([{ id:'e9', type:'camel', code:'88' }]))), []);
+});
+
+test('لقطة المالك: 36 ماعزاً منها 28 محتسبة و8 غير، وقعود إبل واحد يظهر في إبل والكل', () => {
+  const arr = [];
+  for (let i = 1; i <= 36; i++) arr.push(A(i, { type:'goat', sex: i % 2 ? 'female' : 'male', source:'born', pen_id:2, _counted: i <= 28 }));
+  arr.push(A(37, { type:'camel', sex:'male', source:'born', pen_id:3, _counted:false }));
+  const base = { type:'', sourceSel:[], sexSel:['female'], noPenOnly:false, productionOnly:false, penId:2, unnumberedOnly:false, codeSearch:'', showUncounted:true };
+  // تحت فلاتر لاصقة يختفي القعود — وهذا سبب الخلل؛ عدد النوع الحقيقي وضغطه بعد تصفير الثانوية يطابقان
+  assert.equal(L.filterCount(arr, base, { type:'camel' }, counted), 0);
+  const present = arr.filter(a => a.status === 'present');
+  assert.equal(present.filter(a => a.type === 'camel').length, 1);
+  assert.equal(present.filter(a => a.type === 'goat').length, 36);
+  assert.equal(present.length, 37);
+  const goats = present.filter(a => a.type === 'goat');
+  assert.equal(goats.filter(counted).length, 28);
+  assert.equal(goats.filter(a => !counted(a)).length, 8);
+  const reset = { type:'camel', sourceSel:[], sexSel:[], noPenOnly:false, productionOnly:false, penId:'', unnumberedOnly:false, codeSearch:'', showUncounted:true };
+  assert.deepEqual(ids(L.filterAnimals(arr, reset, counted)), [37]);
+  assert.equal(L.filterAnimals(arr, { ...reset, type:'' }, counted).length, 37);
+  assert.equal(L.filterAnimals(arr, { ...reset, type:'', sexSel:['male'] }, counted).filter(a => a.type === 'camel').length, 1);
+});
+
+test('عدد الشريحة الثانوية يساوي نتيجة تبديلها، وحظيرة فرعية وبحث رقم مطبّع', () => {
+  const arr = [
+    A(1, { type:'camel', sex:'male', source:'born', pen_id:11, code:'012' }),
+    A(2, { type:'goat', sex:'female', source:'purchased', pen_id:2, code:'١٢٠' }),
+    A(3, { type:'goat', sex:'female', source:'born', pen_id:99, code:'  ' }),
+    A(4, { type:'goat', sex:'male', source:'gift', pen_id:null, code:'' }),
+  ];
+  const pens = [{ id:1, name:'رئيسية', parentId:null }, { id:11, name:'فرعية', parentId:1 }, { id:2, name:'ماعز', parentId:null }];
+  const base = { type:'', sourceSel:[], sexSel:[], noPenOnly:false, productionOnly:false, penId:'', validPenIds:[1,11,2], showUncounted:true };
+  const toggled = L.toggleSelection(['female'], 'male');
+  assert.equal(L.filterCount(arr, { ...base, sexSel:['female'] }, { sexSel:toggled }, counted),
+    L.filterAnimals(arr, { ...base, sexSel:toggled }, counted).length);
+  assert.deepEqual(ids(L.filterAnimals(arr, { ...base, penId:1, penIds:L.penDescendantIds(pens, 1) }, counted)), [1]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { ...base, noPenOnly:true }, counted)), [3, 4]);   // يتيمة 99 = بلا حظيرة
+  assert.deepEqual(ids(L.filterAnimals(arr, { ...base, codeSearch:'١٢' }, counted)), [1, 2]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { ...base, unnumberedOnly:true }, counted)), [3, 4]);
+  assert.equal(L.animalInPen(arr[0], 1, pens), true);
+  assert.equal(L.animalInPen(arr[2], 1, pens), false);
+});
+
+test('تعارض المعرّفات منفصل: شريحة ووسم ورقم بنفس الرقم لا يتعارضون، والوسم بلا لون في المرشح', () => {
+  const arr = [
+    A(1, { code:'22', idkind:'number', tag_shape:'وسم أذن عريض', tag_color:'' }),
+    A(2, { code:'22', idkind:'chip' }),
+    A(3, { code:'22', idkind:'tag', tag_shape:'كي ناري', tag_color:'أصفر' }),
+  ];
+  assert.equal(L.codeColorConflictGroups(arr).length, 0);
+  const cand = L.normalizeIdCandidate({ code:'22', idkind:'tag', tag_shape:'وسم أذن عريض', tag_color:'أصفر' });
+  assert.equal(cand.tag_color, '');
+  assert.deepEqual(ids(L.findCodeColorConflicts(arr, { code:'22', idkind:'number', tag_shape:'وسم أذن عريض', tag_color:'' })), [1]);
+  assert.deepEqual(L.findCodeColorConflicts(arr, { code:'22', idkind:'name' }), []);
+});
+
+test('استعادة: حقول مجهولة تُحذف، وتكرار/غياب رقم لا يصادم العلاقات', () => {
+  const { payload, report } = L.normalizeRestorePayload({ animals: [
+    { id:1, code:'1', type:'goat', sex:'female', unknown_field:'x' },
+    { id:1, code:'2', type:'goat', sex:'female' },
+    { code:'3', type:'camel', sex:'male' },
+  ], pregnancies: [{ id:9, animal_id:1, mating_id:5, bogus:1 }] });
+  assert.equal(payload.animals.length, 3);
+  assert.equal(new Set(payload.animals.map(a => a.id)).size, 3);
+  assert.equal(payload.animals[0].unknown_field, undefined);
+  assert.equal(payload.pregnancies[0].mating_id, 5);
+  assert.ok(report.droppedFields >= 2 && report.duplicateIds === 1 && report.missingIds === 1);
 });

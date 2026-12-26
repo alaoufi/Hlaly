@@ -100,12 +100,16 @@
     if (opts.onlyCounted && !counted) return false;
     // طلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة، وإلا طلعت القائمة فارغة
     if (!opts.onlyRealNewborn && opts.showUncounted === false && !counted) return false;
-    if (opts.noPenOnly && a.pen_id != null) return false;
+    var validPen = a.pen_id != null && (!opts.validPenIds || opts.validPenIds.indexOf(Number(a.pen_id)) >= 0);
+    if (opts.noPenOnly && validPen) return false;
     if (opts.unnumberedOnly && String(a.code || '').trim()) return false;
-    if (opts.codeSearch && asciiDigits(String(a.code || '')).toLowerCase().indexOf(asciiDigits(String(opts.codeSearch)).toLowerCase()) < 0) return false;
+    if (opts.codeSearch && normalizeAnimalCode(a.code).indexOf(normalizeAnimalCode(opts.codeSearch)) < 0) return false;
     if (opts.penId !== undefined && opts.penId !== null && opts.penId !== '') {
-      if (opts.penId === 'none') { if (a.pen_id != null) return false; }
-      else if (Number(a.pen_id) !== Number(opts.penId)) return false;
+      if (opts.penId === 'none') { if (validPen) return false; }
+      else {
+        var penIds = opts.penIds && opts.penIds.length ? opts.penIds.map(Number) : [Number(opts.penId)];
+        if (!validPen || penIds.indexOf(Number(a.pen_id)) < 0) return false;
+      }
     }
     if (opts.productionOnly && !(a.source === 'born' && (opts.isNewborn ? !opts.isNewborn(a) : counted))) return false;
     return true;
@@ -237,10 +241,10 @@
     matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'', created_at:null, updated_at:null },
     pregnancies: { animal_id:null, mating_id:null, mating_date:null, gest:null,
       expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'', created_at:null, updated_at:null },
-    births: { mother_id:null, offspring_id:null, date:null, sex:'', father_name:'',
+    births: { mother_id:null, offspring_id:null, offspring_code:'', date:null, sex:'', father_name:'',
       sire_name:'', sire_code:'', notes:'', created_at:null, updated_at:null },
     vaccineTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
-    vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, notes:'', created_at:null, updated_at:null },
+    vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, withdrawal_end:null, notes:'', created_at:null, updated_at:null },
     treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'', created_at:null, updated_at:null },
     treatmentTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
     expenses: { animal_id:null, date:null, amount:0, title:'', notes:'', created_at:null, updated_at:null },
@@ -256,6 +260,7 @@
     Object.keys(rec || {}).forEach(function (k) {
       var nk = RESTORE_ALIASES[k] || k;
       if (nk !== k) report.upgraded++;
+      if (nk !== 'id' && !Object.prototype.hasOwnProperty.call(defaults, nk)) { report.droppedFields = (report.droppedFields || 0) + 1; return; }
       if (out[nk] === undefined) out[nk] = rec[k];
     });
     Object.keys(defaults).forEach(function (k) {
@@ -268,16 +273,23 @@
     return out;
   }
   function normalizeRestorePayload(p) {
-    var report = { addedFields: 0, upgraded: 0, skipped: 0 };
+    var report = { addedFields: 0, upgraded: 0, skipped: 0, droppedFields: 0, duplicateIds: 0, missingIds: 0 };
     if (!p || !Array.isArray(p.animals)) return { payload: null, report: report };
     var out = {};
     Object.keys(p).forEach(function (k) { out[k] = p[k]; });
     Object.keys(RESTORE_DEFAULTS).forEach(function (key) {
       if (!Array.isArray(p[key])) { if (key !== 'animals') delete out[key]; return; }
+      var seenIds = {};
       out[key] = p[key].filter(function (r) {
         if (!r || typeof r !== 'object') { report.skipped++; return false; }
         return true;
-      }).map(function (r) { return normalizeRestoreRecord(r, RESTORE_DEFAULTS[key], report); });
+      }).map(function (r, idx) {
+        var rec = normalizeRestoreRecord(r, RESTORE_DEFAULTS[key], report);
+        if (rec.id == null || rec.id === '') { rec.id = -1000000 - idx; report.missingIds++; }
+        else if (seenIds[String(rec.id)]) { report.duplicateIds++; rec.id = -2000000 - idx; }
+        seenIds[String(rec.id)] = true;
+        return rec;
+      });
     });
     if (!out.settings || typeof out.settings !== 'object') out.settings = {};
     report.counts = restoreCounts(out);
@@ -334,9 +346,8 @@
   // وغير مرقّم بالجنس والعمر والحالة إن خرج من الحظيرة — لا «التابع صفر» مضلل إن كان
   // الإنتاج مرقّمًا أو مباعًا/نافقًا، فالقسم الفارغ لا يظهر أصلًا (2026-12-27: رقم 22
   // إنجابها 1 والتابع صفر، فأين الإنجاب؟). وغير المرقّمة برقم أمها وعمرها إن وجد.
-  function filterPrintDetail(a, animals, mother, age, sexOf, statusOf) {
-    var offspring = (animals || []).filter(function(x){ return a && (x.mother_id === a.id || x.father_id === a.id); })
-      .slice().sort(function(x, y){ return String(x.birth || '').localeCompare(String(y.birth || '')) || ((x.id || 0) - (y.id || 0)); });
+  function filterPrintDetail(a, animals, mother, age, sexOf, statusOf, index) {
+    var offspring = a ? offspringOf(a, animals, index) : [];
     var describe = function(x){
       var code = String(x.code || '').trim();
       return [code ? 'رقم ' + code : 'غير مرقّمة',
@@ -365,10 +376,20 @@
     if (filterDesc) lines.push('الفلتر: ' + filterDesc);
     lines.push('العدد: ' + rows.length);
     if (dateText) lines.push('التاريخ: ' + dateText);
-    var counts = {};
-    rows.forEach(function(r){ (r.groups||[]).forEach(function(g){ if(g) counts[g]=(counts[g]||0)+1; }); });
-    var groupLines = Object.keys(counts).sort(function(a,b){return a.localeCompare(b,'ar');}).map(function(g){return g + ': ' + counts[g];});
-    if (groupLines.length) lines.push('التوزيع: ' + groupLines.join(' • '));
+    var dims = {};
+    rows.forEach(function(r){
+      var g = r.groups || {};
+      if (Array.isArray(g)) g = g.length ? { 'المجموعة': g[0] } : {};
+      Object.keys(g).forEach(function(dim){
+        var label = String(g[dim] || '').trim() || 'غير محدّد';
+        dims[dim] = dims[dim] || {}; dims[dim][label] = (dims[dim][label] || 0) + 1;
+      });
+    });
+    Object.keys(dims).forEach(function(dim){
+      var parts = Object.keys(dims[dim]).sort(function(a,b){return a.localeCompare(b,'ar');})
+        .map(function(g){return g + ': ' + dims[dim][g];});
+      if (parts.length) lines.push('التوزيع حسب ' + dim + ': ' + parts.join(' • '));
+    });
     lines.push('');
     rows.forEach(function(r,i){
       lines.push((i+1) + '. ' + (r.title || '—'));
@@ -398,9 +419,102 @@
     if (!t) return null;
     var hits = (animals || []).filter(function (a) {
       return a && (!sex || a.sex === sex) && (!type || a.type === type) &&
-        (asciiDigits(a.code).trim() === t || String(a.name || '').trim() === String(text || '').trim());
+        ((normalizeAnimalCode(a.code) && normalizeAnimalCode(a.code) === normalizeAnimalCode(t)) ||
+         (normalizeSearch(a.name) && normalizeSearch(a.name) === normalizeSearch(text)));
     });
     return hits.length === 1 ? hits[0] : null;
+  }
+
+  /* ===== العلاقات المركزية: تعريف واحد للأم/الأب/الإنتاج في كل الشاشات =====
+     الربط المباشر mother_id/father_id يقدَّم إن كان من نفس النوع والجنس الصحيح،
+     وإلا فمطابقة نصّية فريدة (رقم مطبّع أو اسم) من نفس النوع والجنس فقط.
+     التشابه أو اختلاف النوع = لا رابط ولا عدّ، حتى لا يختلط إنتاج فحلين/نوعين. */
+  function parentAnimalOf(child, animals, role) {
+    if (!child) return null;
+    var sex = role === 'mother' ? 'female' : 'male';
+    var directId = role === 'mother' ? child.mother_id : child.father_id;
+    var list = animals || [];
+    if (directId != null && directId !== '') {
+      var direct = list.find(function (a) { return a && Number(a.id) === Number(directId); });
+      if (direct && Number(direct.id) !== Number(child.id) && (!direct.type || !child.type || direct.type === child.type) && (!direct.sex || direct.sex === sex)) return direct;
+    }
+    var text = role === 'mother' ? child.mother_name : child.father_name;
+    var pool = list.filter(function (a) { return Number(a && a.id) !== Number(child.id); });
+    var hit = uniqueAnimalByText(pool, text, sex, child.type);
+    if (!hit && text && String(text).indexOf(' - ') >= 0) {
+      // صيغة قديمة من اختيار الفحل: «رقم - اسم» — جرّب كل جزء وحده بمطابقة فريدة
+      var parts = String(text).split(' - ').map(function (x) { return x.trim(); }).filter(Boolean);
+      for (var i = 0; i < parts.length && !hit; i++) hit = uniqueAnimalByText(pool, parts[i], sex, child.type);
+    }
+    return hit || null;
+  }
+  function relationIndex(animals) {
+    var list = animals || [];
+    var motherByChild = {}, fatherByChild = {}, offspringByParent = {}, counts = {};
+    list.forEach(function (child) {
+      var m = parentAnimalOf(child, list, 'mother');
+      var f = parentAnimalOf(child, list, 'father');
+      if (m) { motherByChild[child.id] = m; (offspringByParent[m.id] = offspringByParent[m.id] || []).push(child); }
+      if (f && (!m || Number(f.id) !== Number(m.id))) { fatherByChild[child.id] = f; (offspringByParent[f.id] = offspringByParent[f.id] || []).push(child); }
+    });
+    Object.keys(offspringByParent).forEach(function (id) {
+      offspringByParent[id].sort(function (x, y) {
+        return String(x.birth || '').localeCompare(String(y.birth || '')) || (idOf(x) - idOf(y));
+      });
+      counts[id] = offspringByParent[id].length;
+    });
+    return { motherByChild: motherByChild, fatherByChild: fatherByChild,
+      offspringByParent: offspringByParent, counts: counts };
+  }
+  function offspringOf(parent, animals, index) {
+    if (!parent) return [];
+    var idx = index || relationIndex(animals);
+    return (idx.offspringByParent[parent.id] || []).slice();
+  }
+  function sireTextMatches(text, sire) {
+    var t = String(text || '').trim(); if (!t || !sire) return false;
+    var parts = [t].concat(t.indexOf(' - ') >= 0 ? t.split(' - ').map(function (x) { return x.trim(); }) : []);
+    return parts.some(function (part) {
+      return (normalizeAnimalCode(sire.code) && normalizeAnimalCode(sire.code) === normalizeAnimalCode(part)) ||
+        (normalizeSearch(sire.name) && normalizeSearch(sire.name) === normalizeSearch(part));
+    });
+  }
+  // نتاج فحل خارجي: نفس نوع المولود فقط، ولا يُنسب له مولود حُسم أبوه داخلياً،
+  // ولا عند تشابهه مع فحل داخلي/خارجي آخر من نفس النوع.
+  function externalSireOffspring(sire, animals, externalSires) {
+    if (!sire || !sire.type) return [];
+    var ext = (externalSires || []).filter(function (s) { return s && s.type === sire.type; });
+    return (animals || []).filter(function (child) {
+      if (!child || child.type !== sire.type || !sireTextMatches(child.father_name, sire)) return false;
+      if (parentAnimalOf(child, animals, 'father')) return false;
+      var internalHits = (animals || []).filter(function (a) {
+        return a && a.sex === 'male' && a.type === child.type && sireTextMatches(child.father_name, a);
+      });
+      if (internalHits.length) return false;
+      var extHits = ext.filter(function (s) { return sireTextMatches(child.father_name, s); });
+      return extHits.length === 1 && String(extHits[0].id) === String(sire.id);
+    });
+  }
+  function isUnnumbered(a) { return !String((a && a.code) || '').trim(); }
+  function toggleSelection(sel, value) {
+    var out = (sel || []).slice(); var i = out.indexOf(value);
+    if (i >= 0) out.splice(i, 1); else out.push(value);
+    return out;
+  }
+  function penDescendantIds(pens, penId) {
+    var out = [], seen = {}, queue = [Number(penId)];
+    while (queue.length) {
+      var id = queue.shift();
+      if (seen[id]) continue; seen[id] = true; out.push(id);
+      (pens || []).forEach(function (p) { if (p && Number(p.parentId) === id) queue.push(Number(p.id)); });
+    }
+    return out;
+  }
+  function animalInPen(a, penId, pens) {
+    if (!a || a.pen_id == null) return false;
+    var valid = (pens || []).some(function (p) { return p && Number(p.id) === Number(a.pen_id); });
+    if (!valid) return false;
+    return penDescendantIds(pens, penId).indexOf(Number(a.pen_id)) >= 0;
   }
 
   // تطبيع الرقم للمقارنة: أرقام عربية/لاتينية واحدة، وبلا أصفار بادئة (٠١٠٠ = 100)
@@ -411,10 +525,20 @@
   }
   // مفتاح التعارض: الرقم + شكل الرقم + لون الرقم — نفس الرقم بشكل أو لون مختلف مسموح،
   // وبنفس الثلاثة تعارض. مكان الرقم (طوق رقبة/أذن) وصفٌ يُعرض ولا يدخل المفتاح بقرار المالك.
+  function normalizeIdCandidate(a) {
+    var out = Object.assign({}, a || {});
+    var kind = String(out.idkind || 'number').trim() || 'number';
+    out.idkind = kind;
+    if (kind === 'tag') out.tag_color = '';
+    if (kind === 'name' || kind === 'chip') { out.tag_color = ''; out.tag_shape = ''; out.tag_place = ''; }
+    if (kind === 'none') { out.code = ''; out.tag_color = ''; out.tag_shape = ''; out.tag_place = ''; }
+    return out;
+  }
   function codeColorKey(a) {
-    var c = normalizeAnimalCode(a && a.code);
+    var n = normalizeIdCandidate(a);
+    var c = normalizeAnimalCode(n.code);
     if (!c) return '';
-    return c + '|' + String((a && a.tag_shape) || '').trim() + '|' + String((a && a.tag_color) || '').trim();
+    return n.idkind + '|' + c + '|' + String(n.tag_shape || '').trim() + '|' + String(n.tag_color || '').trim();
   }
   // الموجودات في الحظيرة المتعارضة مع مرشّح (إضافة/تعديل) — تستثني البهيمة نفسها عند التعديل
   function findCodeColorConflicts(animals, candidate, excludeId) {
@@ -523,6 +647,16 @@
     bulkTagPreview: bulkTagPreview,
     conflictDates: conflictDates,
     uniqueAnimalByText: uniqueAnimalByText,
+    parentAnimalOf: parentAnimalOf,
+    relationIndex: relationIndex,
+    offspringOf: offspringOf,
+    sireTextMatches: sireTextMatches,
+    externalSireOffspring: externalSireOffspring,
+    isUnnumbered: isUnnumbered,
+    toggleSelection: toggleSelection,
+    penDescendantIds: penDescendantIds,
+    animalInPen: animalInPen,
+    normalizeIdCandidate: normalizeIdCandidate,
     parentCandidates: parentCandidates,
     sireMatchesType: sireMatchesType,
     filterPrintText: filterPrintText,
