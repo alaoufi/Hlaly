@@ -211,24 +211,27 @@
     animals: { code:'', name:'', type:'', sex:'', status:'present', source:'purchased',
       birth:null, pen:'', pen_id:null, mother_id:null, father_id:null, mother_name:'',
       father_name:'', color:'', notes:'', designation:'', purpose:'', idkind:'',
-      tag_color:'', tag_shape:'', buy_date:null, buy_price:null, code_date:null, joined_date:null, sale_date:null,
+      tag_color:'', tag_shape:'', tag_place:'', buy_date:null, buy_price:null, code_date:null, joined_date:null, counted:null,
+      created_at:null, updated_at:null, sale_date:null,
       sale_price:null, dead_date:null, gift_date:null, gift_to:'', missing_date:null,
       slaughter_date:null },
-    matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'' },
+    matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'', created_at:null, updated_at:null },
     pregnancies: { animal_id:null, mating_id:null, mating_date:null, gest:null,
-      expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'' },
+      expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'', created_at:null, updated_at:null },
     births: { mother_id:null, offspring_id:null, date:null, sex:'', father_name:'',
-      sire_name:'', sire_code:'', notes:'' },
-    vaccineTypes: { name:'', sort:0, notes:'' },
-    vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, notes:'' },
-    treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'' },
-    treatmentTypes: { name:'', sort:0, notes:'' },
-    expenses: { animal_id:null, date:null, amount:0, title:'', notes:'' },
-    medstock: { name:'', qty:0, unit:'', expiry:null, notes:'' },
+      sire_name:'', sire_code:'', notes:'', created_at:null, updated_at:null },
+    vaccineTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
+    vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, notes:'', created_at:null, updated_at:null },
+    treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'', created_at:null, updated_at:null },
+    treatmentTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
+    expenses: { animal_id:null, date:null, amount:0, title:'', notes:'', created_at:null, updated_at:null },
+    medstock: { name:'', qty:0, unit:'', expiry:null, notes:'', created_at:null, updated_at:null },
   };
   var RESTORE_ALIASES = { gender:'sex', species:'type', birth_date:'birth', dob:'birth',
     tag:'code', number:'code', pen_name:'pen', sire:'father_name', dam:'mother_name',
-    father:'father_name', mother:'mother_name', price:'buy_price', alive:'status' };
+    father:'father_name', mother:'mother_name', price:'buy_price', alive:'status',
+    numbering_date:'code_date', tag_date:'code_date', join_date:'joined_date', herd_join_date:'joined_date',
+    code_place:'tag_place', tag_location:'tag_place', code_color:'tag_color', code_shape:'tag_shape' };
   function normalizeRestoreRecord(rec, defaults, report) {
     var out = {};
     Object.keys(rec || {}).forEach(function (k) {
@@ -357,11 +360,12 @@
     if (/^\d+$/.test(c)) c = c.replace(/^0+(?=\d)/, '');
     return c;
   }
-  // مفتاح التعارض: الرقم + لون الرقم/الوسم — نفس الرقم بلون مختلف مسموح، وبنفس اللون تعارض
+  // مفتاح التعارض: الرقم + شكل الرقم + لون الرقم — نفس الرقم بشكل أو لون مختلف مسموح،
+  // وبنفس الثلاثة تعارض. مكان الرقم (طوق رقبة/أذن) وصفٌ يُعرض ولا يدخل المفتاح بقرار المالك.
   function codeColorKey(a) {
     var c = normalizeAnimalCode(a && a.code);
     if (!c) return '';
-    return c + '|' + String((a && a.tag_color) || '').trim();
+    return c + '|' + String((a && a.tag_shape) || '').trim() + '|' + String((a && a.tag_color) || '').trim();
   }
   // الموجودات في الحظيرة المتعارضة مع مرشّح (إضافة/تعديل) — تستثني البهيمة نفسها عند التعديل
   function findCodeColorConflicts(animals, candidate, excludeId) {
@@ -371,13 +375,13 @@
       return a && a.status === 'present' && a.id !== excludeId && codeColorKey(a) === key;
     });
   }
-  // مجموعات التعارض الحالية في الحظيرة: [{key, code, color, items}] مرتّبة بالرقم
+  // مجموعات التعارض الحالية في الحظيرة: [{key, code, shape, color, items}] مرتّبة بالرقم
   function codeColorConflictGroups(animals) {
     var map = {};
     (animals || []).filter(function (a) { return a && a.status === 'present' && codeColorKey(a); })
       .forEach(function (a) { var k = codeColorKey(a); (map[k] = map[k] || []).push(a); });
     return Object.keys(map).filter(function (k) { return map[k].length > 1; })
-      .map(function (k) { return { key: k, code: map[k][0].code, color: String(map[k][0].tag_color || '').trim(), items: map[k] }; })
+      .map(function (k) { return { key: k, code: map[k][0].code, shape: String(map[k][0].tag_shape || '').trim(), color: String(map[k][0].tag_color || '').trim(), items: map[k] }; })
       .sort(function (x, y) { return normalizeAnimalCode(x.code).localeCompare(normalizeAnimalCode(y.code), 'ar', { numeric: true }); });
   }
   function addMonthsIso(iso, months) {

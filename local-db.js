@@ -124,6 +124,7 @@
           for (const it of items) {
             const rec = Object.assign({}, it);
             if (rec.created_at == null && !KEY_STORES[store]) rec.created_at = new Date().toISOString();
+            if (rec.updated_at == null && !KEY_STORES[store]) rec.updated_at = rec.created_at;
             const key = await promisify(os.add(rec));
             if (rec.id == null) rec.id = key;
             inserted.push(rec);
@@ -135,7 +136,9 @@
       if (this._op === 'update') {
         const all = await getAll(store);
         const targets = all.filter(r => matchRow(r, this.filters));
-        await writeTx(store, async (os) => { for (const r of targets) await promisify(os.put(Object.assign({}, r, this._payload))); });
+        const payload = Object.assign({}, this._payload);
+        if (payload.updated_at == null && !KEY_STORES[store]) payload.updated_at = new Date().toISOString();
+        await writeTx(store, async (os) => { for (const r of targets) await promisify(os.put(Object.assign({}, r, payload))); });
         return { data: null, error: null };
       }
       if (this._op === 'upsert') {
@@ -145,6 +148,7 @@
           for (const it of items) {
             const rec = Object.assign({}, it);
             if (rec.created_at == null && !KEY_STORES[store]) rec.created_at = new Date().toISOString();
+            if (rec.updated_at == null && !KEY_STORES[store]) rec.updated_at = rec.created_at;
             await promisify(os.put(rec)); // keyPath = conflict (key) ⇒ put يستبدل أو يضيف
           }
         });

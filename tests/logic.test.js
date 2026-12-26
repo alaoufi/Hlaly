@@ -321,3 +321,25 @@ test('فروقات المتعارضة: تاريخ الترقيم والولاد�
   assert.equal(norm.payload.animals[0].code_date, null);
   assert.equal(norm.payload.animals[0].joined_date, null);
 });
+
+test('تعارض الرقم والشكل واللون: شكل أو لون مختلف مسموح، ونفس الثلاثة ممنوع', () => {
+  const arr=[
+    {id:1,code:'100',tag_shape:'دائري',tag_color:'أحمر',tag_place:'ear',status:'present'},
+    {id:2,code:'100',tag_shape:'مربع',tag_color:'أحمر',tag_place:'neck',status:'present'},
+    {id:3,code:'١٠٠',tag_shape:'دائري',tag_color:'أزرق',tag_place:'ear',status:'present'},
+  ];
+  // نفس الرقم واللون بشكل مختلف: مسموح (لا يطابق إلا صاحب الشكل نفسه)
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'100',tag_shape:'مثلث',tag_color:'أحمر'}),[]);
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'100',tag_shape:'دائري',tag_color:'أحمر'}).map(a=>a.id),[1]);
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'100',tag_shape:'دائري',tag_color:'أخضر'}),[]);
+  // مكان الرقم وصف لا يدخل مفتاح التعارض
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'100',tag_shape:'دائري',tag_color:'أحمر',tag_place:'neck'}).map(a=>a.id),[1]);
+  assert.equal(L.codeColorConflictGroups(arr).length,0);
+  const batch=L.batchCodeColorConflicts(arr,[{code:'300',tag_shape:'دائري',tag_color:'أحمر'},{code:'٣٠٠',tag_shape:'مربع',tag_color:'أحمر'},{code:'300',tag_shape:'دائري',tag_color:'أحمر'}]);
+  assert.equal(batch.length,1); assert.equal(batch[0].withinBatch,true);
+  // نسخة قديمة بلا مكان/تواريخ/داخلي: تُضاف فارغة، وأسماء قديمة تُرقّى
+  const norm=L.normalizeRestorePayload({animals:[{id:9,code:'48',status:'present',birth_date:'2026-01-01',numbering_date:'2026-02-01',join_date:'2026-03-01',code_place:'neck'}]});
+  const a=norm.payload.animals[0];
+  assert.deepEqual([a.birth,a.code_date,a.joined_date,a.tag_place,a.tag_shape,a.tag_color,a.counted,a.created_at,a.updated_at],
+    ['2026-01-01','2026-02-01','2026-03-01','neck','','',null,null,null]);
+});

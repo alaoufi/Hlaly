@@ -49,15 +49,28 @@
 `id` · `type` (نوع الحلال) · `pen_id` (رقم الحظيرة الداخلي الثابت — انظر
 `mrahi_pens` أدناه، وليس الاسم) · `idkind` (نوع المعرّف الخارجي:
 number/tag/chip/name/color/none) · `code` (المعرّف/الوسم) · `name` · `tag_color`
-· `tag_shape` · `sex` (male/female) · `purpose` (للذكور: sire=فحل / sale) ·
+· `tag_shape` (شكل الرقم/الوسم) · `tag_place` (مكان الرقم:
+neck=طوق بالرقبة / ear=على الأذن / فارغ=غير محدّد) · `sex` (male/female) · `purpose` (للذكور: sire=فحل / sale) ·
 `source` (born/purchased/gift) · `designation` (raise/sale) · `buy_price` ·
-`birth` (تاريخ الميلاد) · `color` · `status` (present/sold/dead/given/missing/
+`birth` (تاريخ الولادة/الميلاد) · `code_date` (تاريخ الترقيم — يُختم عند
+الترقيم أو تغيير الرقم/شكله/لونه/مكانه ما لم يُعدَّل صراحةً) · `joined_date`
+(تاريخ الانضمام للحظيرة — شراء/إهداء/إضافة يدوية، وللمولودة بلوغ عمر الاحتساب
+إن بلغته؛ القديم بلا حقل يُشتق للعرض موسوماً بمصدره ولا يُخترع) · `color` · `status` (present/sold/dead/given/missing/
 slaughtered — أي حالة غير present تُخرجها فوراً من كل شاشات الحلال/الفحول/
 المواليد إلى شاشة 🗄️ الأرشيف وحدها) · `mother_id` (رابط لبهيمة أخرى) ·
 `mother_name` (نصّ حرّ — للمشترى فقط، أمّها من خارج الحظيرة) · `father_name`
 (نصّ حرّ دائماً — لا رابط مباشر) · `notes` · `counted` (احتساب يدوي في
 الحظيرة) · تواريخ الخروج: `sale_date`/`sale_price`/`dead_date`/`gift_date`/
-`gift_to`/`missing_date`/`slaughter_date`.
+`gift_to`/`missing_date`/`slaughter_date` · داخلي: `created_at`/`updated_at`
+(يُختمان آلياً في IndexedDB).
+
+**قاعدة تعارض الترقيم (قرار مالك):** لا يتكرر في الحظيرة نفس `code` + `tag_shape`
++ `tag_color` معاً؛ نفس الرقم بشكل أو لون مختلف مسموح، و`tag_place` وصفٌ يُعرض
+ولا يدخل مفتاح التعارض. تُفحص عند الإضافة والتعديل وكل دفعات المواليد/النتاج/
+الولادة/الإضافة الجماعية، وفي الإدارة اختبار وفحص تعارضات. ألوان وأشكال الترقيم
+الافتراضية معروفة لأوسمة الأذن وأطواق الرقبة، ويُضاف شكل/لون جديد من الإعدادات
+(`mrahi_tag_colors`/`mrahi_tag_shapes`). استعادة نسخة قديمة تُرقّي الأسماء القديمة
+(`birth_date`/`numbering_date`/`join_date`/`code_place`…) وتضيف الحقول الناقصة فارغة.
 
 **`mrahi_matings`:** `animal_id` · `date` · `sire_code` · `sire_name` · `notes`.
 
@@ -97,7 +110,7 @@ IndexedDB) · `rec_id` · `field` · `old_value` · `new_value` · `actor_name` 
 | `mrahi_pen_id_seq` / `mrahi_pens_id_migrated` | عدّاد `id` التالي للحظائر، وعلم ترحيل لمرّة واحدة من الصيغة القديمة (حظائر بالاسم) |
 | `mrahi_reminders` | التنبيهات المخصّصة |
 | `mrahi_care_reminders` | تذكيرات الرعاية لكل نوع: أيام الفطام/التحقّق من الحمل/التجفيف |
-| `mrahi_tag_colors` / `mrahi_tag_shapes` | ألوان وأشكال الوسم المخصّصة |
+| `mrahi_tag_colors` / `mrahi_tag_shapes` | ألوان وأشكال الترقيم المخصّصة (تُضاف من الإعدادات) |
 | `mrahi_terms` | مصطلحات الذكر/الأنثى لكل نوع وعمر |
 | `mrahi_count_age` | قاعدة احتساب المولود لكل نوع (عند عمر معيّن أو يدوي) + حظيرة الوجهة |
 | `mrahi_count_males` / `mrahi_count_sires` / `mrahi_show_uncounted` | احتساب الذكور/الفحول ضمن عدد الحظيرة، وإظهار المواليد غير المحتسَبة في القائمة (`0`/`1`) |
