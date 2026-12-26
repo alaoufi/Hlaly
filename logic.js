@@ -351,7 +351,55 @@
     return hits.length === 1 ? hits[0] : null;
   }
 
+  // تطبيع الرقم للمقارنة: أرقام عربية/لاتينية واحدة، وبلا أصفار بادئة (٠١٠٠ = 100)
+  function normalizeAnimalCode(code) {
+    var c = asciiDigits(code).trim().toLowerCase();
+    if (/^\d+$/.test(c)) c = c.replace(/^0+(?=\d)/, '');
+    return c;
+  }
+  // مفتاح التعارض: الرقم + لون الرقم/الوسم — نفس الرقم بلون مختلف مسموح، وبنفس اللون تعارض
+  function codeColorKey(a) {
+    var c = normalizeAnimalCode(a && a.code);
+    if (!c) return '';
+    return c + '|' + String((a && a.tag_color) || '').trim();
+  }
+  // الموجودات في الحظيرة المتعارضة مع مرشّح (إضافة/تعديل) — تستثني البهيمة نفسها عند التعديل
+  function findCodeColorConflicts(animals, candidate, excludeId) {
+    var key = codeColorKey(candidate);
+    if (!key) return [];
+    return (animals || []).filter(function (a) {
+      return a && a.status === 'present' && a.id !== excludeId && codeColorKey(a) === key;
+    });
+  }
+  // مجموعات التعارض الحالية في الحظيرة: [{key, code, color, items}] مرتّبة بالرقم
+  function codeColorConflictGroups(animals) {
+    var map = {};
+    (animals || []).filter(function (a) { return a && a.status === 'present' && codeColorKey(a); })
+      .forEach(function (a) { var k = codeColorKey(a); (map[k] = map[k] || []).push(a); });
+    return Object.keys(map).filter(function (k) { return map[k].length > 1; })
+      .map(function (k) { return { key: k, code: map[k][0].code, color: String(map[k][0].tag_color || '').trim(), items: map[k] }; })
+      .sort(function (x, y) { return normalizeAnimalCode(x.code).localeCompare(normalizeAnimalCode(y.code), 'ar', { numeric: true }); });
+  }
+  // تعارضات دفعة مرشّحة: ضد الموجود في الحظيرة وداخل الدفعة نفسها
+  function batchCodeColorConflicts(animals, candidates, excludeId) {
+    var out = [], seen = {};
+    (candidates || []).forEach(function (c) {
+      var key = codeColorKey(c);
+      if (!key) return;
+      var existing = findCodeColorConflicts(animals, c, excludeId);
+      if (existing.length) out.push({ candidate: c, existing: existing, withinBatch: false });
+      else if (seen[key]) out.push({ candidate: c, existing: [seen[key]], withinBatch: true });
+      else seen[key] = c;
+    });
+    return out;
+  }
+
   return {
+    normalizeAnimalCode: normalizeAnimalCode,
+    codeColorKey: codeColorKey,
+    findCodeColorConflicts: findCodeColorConflicts,
+    codeColorConflictGroups: codeColorConflictGroups,
+    batchCodeColorConflicts: batchCodeColorConflicts,
     uniqueAnimalByText: uniqueAnimalByText,
     filterPrintText: filterPrintText,
     filterPrintDetail: filterPrintDetail,

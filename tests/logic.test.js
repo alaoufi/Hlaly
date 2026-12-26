@@ -281,3 +281,23 @@ test('رابط الأم/الفحل النصّي: مطابقة فريدة فقط�
   assert.equal(L.uniqueAnimalByText(arr,'','female','goat'),null);
   assert.equal(L.uniqueAnimalByText(arr,'999','female','goat'),null);
 });
+
+test('تعارض الرقم واللون: نفس الرقم واللون ممنوع، ولون مختلف مسموح', () => {
+  const arr=[
+    {id:1,code:'١٠٠',tag_color:'أحمر',status:'present'},
+    {id:2,code:'100',tag_color:'أزرق',status:'present'},
+    {id:3,code:'0100',tag_color:'أحمر',status:'present'},
+    {id:4,code:'200',tag_color:'',status:'sold'},
+    {id:5,code:'',tag_color:'',status:'present'},
+  ];
+  assert.equal(L.normalizeAnimalCode('٠١٠٠'),'100');
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'100',tag_color:'أحمر'}).map(a=>a.id),[1,3]);
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'100',tag_color:'أخضر'}),[]);
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'١٠٠',tag_color:'أحمر'},1).map(a=>a.id),[3]);
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'200',tag_color:''}),[]);
+  assert.deepEqual(L.findCodeColorConflicts(arr,{code:'',tag_color:''}),[]);
+  const groups=L.codeColorConflictGroups(arr);
+  assert.equal(groups.length,1); assert.equal(groups[0].items.length,2); assert.equal(groups[0].color,'أحمر');
+  const batch=L.batchCodeColorConflicts(arr,[{code:'300',tag_color:'أحمر'},{code:'٣٠٠',tag_color:'أحمر'},{code:'100',tag_color:'أزرق'}]);
+  assert.equal(batch.length,2); assert.equal(batch[0].withinBatch,true); assert.equal(batch[1].existing[0].id,2);
+});
