@@ -1,2 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="me.alaoufi.mrahi.savefolder.ShareFileProvider"
+            android:authorities="${applicationId}.savefolderprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mrahi_savefolder_file_paths" />
+        </provider>
+    </application>
 </manifest>

@@ -330,16 +330,32 @@
   }
 
 
-  // تفصيل طباعة الفلتر بقرار المالك: المرقّمة برقمها وعدد إنجابها وتابعها بلا رقم،
-  // وغير المرقّمة برقم أمها وعمرها إن وجد. الحقول الفارغة تُحذف في filterPrintText.
-  function filterPrintDetail(a, animals, mother, age, sexOf) {
-    if (String((a && a.code) || '').trim()) {
-      var offspring = (animals || []).filter(function(x){ return x.mother_id === a.id || x.father_id === a.id; });
-      var unnumbered = offspring.filter(function(x){ return !String(x.code || '').trim(); });
-      var followers = unnumbered.length + (unnumbered.length ? ' (' + unnumbered.map(function(x){ return [sexOf ? sexOf(x) : '', x._age || ''].filter(Boolean).join(' • '); }).join('، ') + ')' : '');
-      return [['رقمها', a.code], ['عدد الإنجاب', offspring.length], ['التابع لها لم يضاف له رقم', followers]];
+  // تفصيل طباعة الفلتر والعرض بقرار المالك: عدد الإنجاب وقائمة إنتاجه نفسها مرقّمًا
+  // وغير مرقّم بالجنس والعمر والحالة إن خرج من الحظيرة — لا «التابع صفر» مضلل إن كان
+  // الإنتاج مرقّمًا أو مباعًا/نافقًا، فالقسم الفارغ لا يظهر أصلًا (2026-12-27: رقم 22
+  // إنجابها 1 والتابع صفر، فأين الإنجاب؟). وغير المرقّمة برقم أمها وعمرها إن وجد.
+  function filterPrintDetail(a, animals, mother, age, sexOf, statusOf) {
+    var offspring = (animals || []).filter(function(x){ return a && (x.mother_id === a.id || x.father_id === a.id); })
+      .slice().sort(function(x, y){ return String(x.birth || '').localeCompare(String(y.birth || '')) || ((x.id || 0) - (y.id || 0)); });
+    var describe = function(x){
+      var code = String(x.code || '').trim();
+      return [code ? 'رقم ' + code : 'غير مرقّمة',
+        sexOf ? sexOf(x) : '',
+        x._age ? 'العمر ' + x._age : '',
+        (statusOf && x.status && x.status !== 'present') ? statusOf(x) : ''].filter(Boolean).join(' • ');
+    };
+    var numbered = offspring.filter(function(x){ return String(x.code || '').trim(); });
+    var unnumbered = offspring.filter(function(x){ return !String(x.code || '').trim(); });
+    var fields = [];
+    if (String((a && a.code) || '').trim()) fields.push(['رقمها', a.code]);
+    else {
+      fields.push(['رقم الأم', mother ? (mother.code || mother.name || '') : ((a && a.mother_name) || '')]);
+      fields.push(['العمر', age || '']);
     }
-    return [['رقم الأم', mother ? (mother.code || mother.name || '') : ((a && a.mother_name) || '')], ['العمر', age || '']];
+    fields.push(['عدد الإنجاب', offspring.length]);
+    if (numbered.length) fields.push(['الإنتاج المرقّم (' + numbered.length + ')', numbered.map(describe).join('؛ ')]);
+    if (unnumbered.length) fields.push(['الإنتاج غير المرقّم — التابع (' + unnumbered.length + ')', unnumbered.map(describe).join('؛ ')]);
+    return fields;
   }
 
   // طباعة نتائج فلتر: نص عربي مرتب بأعداد تجمع للمجموع، وحقول فارغة تُحذف

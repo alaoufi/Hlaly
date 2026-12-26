@@ -159,7 +159,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .btn.danger { background:#fff; color:var(--danger); border:1.5px solid var(--danger); }
 .btn.sm { width:auto; padding:8px 14px; font-size:.9rem; min-height: 40px; }
 .btn-row { display:flex; gap:var(--sp-2); flex-wrap:wrap; } .btn-row .btn { margin-top:0; }
-.btn-row .btn.sm { flex:1 1 auto; min-width:96px; padding:9px 10px; }
+.btn-row .btn.sm { flex:1 1 auto; min-width:96px; min-height:44px; padding:9px 10px; }
 .fab { position:fixed; bottom:86px; inset-inline-start:16px; background:var(--green); color:#fff; border:0; border-radius:999px; padding:14px 20px; font-weight:700; box-shadow:var(--shadow-md); cursor:pointer; z-index:15; min-height: 48px; }
 .fab:focus-visible, .card.hl:focus-visible { outline: none; box-shadow: var(--shadow-md), var(--focus-ring); }
 

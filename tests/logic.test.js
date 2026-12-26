@@ -245,13 +245,23 @@ test('طباعة فلتر TXT: عدد وتوزيع وحقول فارغة محذ�
   assert.doesNotMatch(txt, /ملاحظات/);
 });
 
-test('تفصيل طباعة الفلتر: مرقّمة برقمها وإنجابها وتابعها بلا رقم، وغير مرقّمة برقم الأم والعمر', () => {
-  const animals=[{id:1,code:'١٠٠'},{id:2,mother_id:1,sex:'female'},{id:3,mother_id:1,code:'١٠١'},{id:4,mother_id:1}];
+test('تفصيل طباعة الفلتر: عدد الإنجاب وقائمة إنتاجه مرقّمًا وغير مرقّم، بلا صفر مضلل', () => {
+  const animals=[{id:1,code:'١٠٠'},{id:2,mother_id:1,sex:'female',_age:'٣ أشهر'},{id:3,mother_id:1,code:'١٠١',sex:'male',_age:'سنة'},{id:4,mother_id:1,sex:'male'}];
   const sex=x=>x.sex==='female'?'أنثى':'ذكر';
   assert.deepEqual(L.filterPrintDetail(animals[0],animals,null,'',sex),
-    [['رقمها','١٠٠'],['عدد الإنجاب',3],['التابع لها لم يضاف له رقم','2 (أنثى، ذكر)']]);
+    [['رقمها','١٠٠'],['عدد الإنجاب',3],
+     ['الإنتاج المرقّم (1)','رقم ١٠١ • ذكر • العمر سنة'],
+     ['الإنتاج غير المرقّم — التابع (2)','غير مرقّمة • أنثى • العمر ٣ أشهر؛ غير مرقّمة • ذكر']]);
+  // حالة المالك: رقم 22 إنجابها 1 والتابع صفر — الإنتاج مرقّم وخارج الحظيرة فيظهر بنفسه وحالته
+  const herd=[{id:1,code:'22'},{id:2,mother_id:1,code:'55',sex:'female',_age:'سنتان',status:'sold'}];
+  const st=x=>({sold:'مباعة',dead:'نافقة'})[x.status]||'';
+  assert.deepEqual(L.filterPrintDetail(herd[0],herd,null,'',sex,st),
+    [['رقمها','22'],['عدد الإنجاب',1],['الإنتاج المرقّم (1)','رقم 55 • أنثى • العمر سنتان • مباعة']]);
+  // بلا إنجاب: العدد صفر وحده، لا قسما إنتاج فارغان
+  assert.deepEqual(L.filterPrintDetail({id:7,code:'7'},herd,null,'',sex,st),
+    [['رقمها','7'],['عدد الإنجاب',0]]);
   assert.deepEqual(L.filterPrintDetail({id:9,mother_name:''},animals,{code:'٩٩'},'٣ أشهر',sex),
-    [['رقم الأم','٩٩'],['العمر','٣ أشهر']]);
+    [['رقم الأم','٩٩'],['العمر','٣ أشهر'],['عدد الإنجاب',0]]);
   const txt=L.filterPrintText('الحلال','',[{title:'غير مرقّمة',groups:[],fields:L.filterPrintDetail({id:9},animals,null,'',sex)}],'');
   assert.doesNotMatch(txt,/رقم الأم|العمر/);
 });
@@ -522,4 +532,23 @@ test('الأم والأب من نفس نوع الحلال فقط: إبل لا ت
   assert.ok(app.includes("sireSelectHtml('b_sireSel'") && app.includes('mother ? mother.type : null'));
   assert.ok(app.includes("rebuildSireSelect('m_sireSel', mom ? mom.type : null"));
   assert.ok(!app.includes('!s.type || s.type === type'));   // لا فحل خارجي مجهول النوع في أي قائمة
+});
+
+test('مشاركة مباشرة أصلية وحفظ بتحديد المكان لنص الفلتر وPDF', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const java = fs.readFileSync(path.join(__dirname, '..', 'plugins/mrahi-save-folder/native/src/main/java/me/alaoufi/mrahi/savefolder/SaveFolderPlugin.java'), 'utf8');
+  // أندرويد أصلي: قائمة مشاركة نص/ملف ومنتقي حفظ باسم، لا navigator.share وحده
+  assert.ok(java.includes('public void shareText') && java.includes('Intent.ACTION_SEND'));
+  assert.ok(java.includes('public void shareFile') && java.includes('FileProvider.getUriForFile'));
+  assert.ok(java.includes('public void saveFileAs') && java.includes('Intent.ACTION_CREATE_DOCUMENT'));
+  assert.ok(java.includes('saveFileAsResult') && java.includes('"place"'));
+  // الواجهة: مشاركة مباشرة وحفظ بتحديد المكان للنص وPDF، ومكان ظاهر بعد الحفظ
+  assert.ok(app.includes('📨 مشاركة مباشرة') && app.includes('nativeShareText'));
+  assert.ok(app.includes('💾 حفظ ملف… تحديد المكان') && app.includes('saveFileWithPicker'));
+  assert.ok(app.includes('📨 مشاركة PDF مباشرة') && app.includes('💾 حفظ PDF… تحديد المكان'));
+  assert.ok(app.includes("info.innerHTML = '✅ حُفظ <b>'"));
+  assert.ok(app.includes('حدّد المكان والاسم بنفسك قبل الحفظ'));
+  assert.ok(!app.includes('لا مشاركة مباشرة هنا — نُسخ النص'));
+  assert.ok(!app.includes('عند الحفظ يُحفظ في مجلد النسخ الخارجي'));
 });

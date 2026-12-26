@@ -1557,18 +1557,68 @@ function filterPrintRows(list) {
     const mother = a.mother_id ? animalById(a.mother_id) : null;
     const groups = [arOf(TYPES, a.type), animalPenName(a) || 'بدون حظيرة', sexTerm(a), arOf(STATUS, a.status)];
     const withAge = C.animals.map(x => Object.assign({}, x, { _age: x.birth ? ageText(x.birth) : '' }));
-    return { title: displayText(a), groups, fields: MrahiLogic.filterPrintDetail(a, withAge, mother, a.birth ? ageText(a.birth) : '', sexTerm) };
+    return { title: displayText(a), groups, fields: MrahiLogic.filterPrintDetail(a, withAge, mother, a.birth ? ageText(a.birth) : '', sexTerm, x => arOf(STATUS, x.status)) };
   });
 }
 function filterPrintHtml(list) {
   if (!list || !list.length) return '';
   return `<div class="btn-row" style="margin:8px 0"><button class="btn sm outline" data-fprint="txt">📄 عرض النص TXT</button><button class="btn sm outline" data-fprint="pdf">🖨️ طباعة PDF</button></div>`;
 }
-async function shareBlobFile(filename, blob) {
-  const file = new File([blob], filename, { type: blob.type });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'طباعة فلتر — حلالي' }); return; } catch (e) {} }
+
+// ===== مشاركة مباشرة أصلية وحفظ بتحديد المكان (قرار مالك 2026-12-27) =====
+// WebView على هواوي لا يوفر navigator.share موثوقًا فكانت «مشاركة» تنسخ فقط، والحفظ كان
+// يذهب لمجلد النسخ دون اختيار. الآن: قائمة مشاركة أندرويد نفسها (واتساب وغيره) عبر
+// إضافة SaveFolder الأصلية، وحفظ بمنتقي «حفظ باسم» يحدد فيه المستخدم المكان والاسم قبل
+// الحفظ ويظهر المكان بعده. النسخ/التنزيل احتياط أخير فقط ويُقال صراحة.
+async function blobToBase64(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+async function nativeShareText(title, text) {
+  const p = sfPlugin(); if (!p || !p.shareText) return false;
+  try { await p.shareText({ title, text }); return true; } catch (e) { return false; }
+}
+async function nativeShareFile(filename, blob, title) {
+  const p = sfPlugin(); if (!p || !p.shareFile) return false;
+  try { await p.shareFile({ filename, mime: blob.type || 'application/octet-stream', title: title || 'حلالي', dataBase64: await blobToBase64(blob) }); return true; } catch (e) { return false; }
+}
+// حفظ بتحديد المكان: منتقي أندرويد الرسمي أولًا، ثم منتقي المتصفح، ثم تنزيل مع إعلان مكانه الغالب
+async function saveFileWithPicker(filename, blob) {
+  const p = sfPlugin();
+  if (p && p.saveFileAs) {
+    try {
+      const r = await p.saveFileAs({ filename, mime: blob.type || 'application/octet-stream', dataBase64: await blobToBase64(blob) });
+      return { ok: true, name: (r && r.name) || filename, place: (r && r.place) || 'المكان الذي اخترته' };
+    } catch (e) {
+      if (e && /cancel/i.test(e.message || '')) return { ok: false, cancelled: true };
+      return { ok: false, reason: (e && e.message) || 'save-failed' };
+    }
+  }
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({ suggestedName: filename });
+      const w = await handle.createWritable(); await w.write(blob); await w.close();
+      return { ok: true, name: handle.name || filename, place: 'المكان الذي اخترته' };
+    } catch (e) {
+      if (e && e.name === 'AbortError') return { ok: false, cancelled: true };
+    }
+  }
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast('تم تنزيل الملف');
+  return { ok: true, name: filename, place: 'مجلد التنزيلات غالبًا (لا منتقي مكان في هذا المتصفح)' };
+}
+function savePickerHint() {
+  return (sfPlugin() && sfPlugin().saveFileAs)
+    ? '📂 الحفظ يفتح منتقي ملفات أندرويد: حدّد المكان والاسم بنفسك قبل الحفظ، ويظهر المكان هنا بعده.'
+    : '📂 الحفظ ينزّل الملف، ومكانه الغالب مجلد التنزيلات.';
+}
+async function shareBlobFile(filename, blob) {
+  if (await nativeShareFile(filename, blob, 'طباعة فلتر — حلالي')) { toast('فتحت قائمة المشاركة — اختر واتساب أو غيره 📨'); return; }
+  const file = new File([blob], filename, { type: blob.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'طباعة فلتر — حلالي' }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  const r = await saveFileWithPicker(filename, blob);
+  toast(r.ok ? ('حُفظ ' + r.name + ' في: ' + r.place + ' ✅') : r.cancelled ? 'أُلغي الحفظ — لم يُحفظ شيء' : 'تعذّرت المشاركة والحفظ');
 }
 function pdfFromJpegs(pages) {
   const enc = new TextEncoder(); const chunks = []; let len = 0; const offsets = [];
@@ -1611,29 +1661,46 @@ function showFilterText(title, filterDesc, rows) {
   const text = MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr()));
   const filename = 'حلالي-فلتر-' + title.replace(/[\\/:*?"<>|]/g, '-') + '-' + stamp() + '.txt';
   openModal('نص الفلتر — ' + title, `<pre style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;max-height:55vh;overflow:auto;font:inherit;line-height:1.9">${esc(text)}</pre>
-    <div class="btn-row" style="margin-top:8px"><button class="btn sm" id="fprintCopy">📋 نسخ</button><button class="btn sm outline" id="fprintShare">📨 مشاركة</button><button class="btn sm outline" id="fprintSave">💾 حفظ ملف</button></div>
-    <div class="muted" id="fprintSaveInfo" style="margin-top:8px">الحفظ اختياري، ومكانه يظهر هنا بعد الحفظ.</div>`, async () => {
+    <div class="btn-row" style="margin-top:8px"><button class="btn sm" id="fprintCopy">📋 نسخ</button><button class="btn sm outline" id="fprintShare">📨 مشاركة مباشرة</button><button class="btn sm outline" id="fprintSave">💾 حفظ ملف… تحديد المكان</button></div>
+    <div class="muted" id="fprintSaveInfo" style="margin-top:8px"></div>`, () => {
     const info = document.getElementById('fprintSaveInfo');
-    const folder = await sfGetFolder();
-    if (info && folder) info.innerHTML = '📂 عند الحفظ يُحفظ في مجلد النسخ الخارجي: <b>' + esc(folder.name || 'مجلد خارجي') + '</b>';
+    if (info) info.textContent = savePickerHint();
     document.getElementById('fprintCopy').addEventListener('click', async () => toast(await copyText(text) ? 'تم نسخ النص ✅' : 'تعذّر النسخ'));
     document.getElementById('fprintShare').addEventListener('click', async () => {
+      // مشاركة مباشرة حقيقية: قائمة أندرويد (واتساب وغيره) أولًا، لا نسخ إلا احتياطًا معلنًا
+      if (await nativeShareText('نص فلتر — حلالي', text)) { toast('فتحت قائمة المشاركة — اختر واتساب أو غيره 📨'); return; }
       if (navigator.share) { try { await navigator.share({ title: 'نص فلتر — حلالي', text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
-      toast(await copyText(text) ? 'لا مشاركة مباشرة هنا — نُسخ النص ✅' : 'تعذّرت المشاركة');
+      toast(await copyText(text) ? 'لا مشاركة مباشرة في هذا المتصفح — نُسخ النص، الصقه حيث تريد ✅' : 'تعذّرت المشاركة');
     });
     document.getElementById('fprintSave').addEventListener('click', async () => {
-      const r = await saveBackupExternal(filename, '\ufeff' + text, true);
-      if (r.ok) { info.innerHTML = '✅ حُفظ <b>' + esc(filename) + '</b> في مجلد: <b>' + esc(r.folderName || 'مجلد خارجي') + '</b>'; toast('حُفظ في ' + (r.folderName || 'المجلد الخارجي') + ' ✅'); }
-      else toast('لم يُحفظ: اختر مجلدًا خارج التطبيق أولًا');
+      const r = await saveFileWithPicker(filename, new Blob(['\ufeff' + text], { type: 'text/plain;charset=utf-8' }));
+      if (r.ok) { if (info) info.innerHTML = '✅ حُفظ <b>' + esc(r.name) + '</b> في: <b>' + esc(r.place) + '</b>'; toast('حُفظ في: ' + r.place + ' ✅'); }
+      else toast(r.cancelled ? 'أُلغي الحفظ — لم يُحفظ شيء' : 'لم يُحفظ الملف');
+    });
+  });
+}
+function showFilterPdf(title, filterDesc, rows) {
+  const filename = 'حلالي-فلتر-' + title.replace(/[\\/:*?"<>|]/g, '-') + '-' + stamp() + '.pdf';
+  let blobCache = null;
+  const getBlob = async () => { if (!blobCache) { toast('انتظر لحظات… يُجهَّز PDF'); blobCache = await makeFilterPdf(title, filterDesc, rows); } return blobCache; };
+  openModal('طباعة PDF — ' + title, `<div class="muted">العدد: ${rows.length} • ${esc(filterDesc || '')}</div>
+    <div class="btn-row" style="margin-top:8px"><button class="btn sm outline" id="fpdfShare">📨 مشاركة PDF مباشرة</button><button class="btn sm outline" id="fpdfSave">💾 حفظ PDF… تحديد المكان</button></div>
+    <div class="muted" id="fpdfSaveInfo" style="margin-top:8px"></div>`, () => {
+    const info = document.getElementById('fpdfSaveInfo');
+    if (info) info.textContent = savePickerHint();
+    document.getElementById('fpdfShare').addEventListener('click', async () => shareBlobFile(filename, await getBlob()));
+    document.getElementById('fpdfSave').addEventListener('click', async () => {
+      const r = await saveFileWithPicker(filename, await getBlob());
+      if (r.ok) { if (info) info.innerHTML = '✅ حُفظ <b>' + esc(r.name) + '</b> في: <b>' + esc(r.place) + '</b>'; toast('حُفظ في: ' + r.place + ' ✅'); }
+      else toast(r.cancelled ? 'أُلغي الحفظ — لم يُحفظ شيء' : 'لم يُحفظ الملف');
     });
   });
 }
 function bindFilterPrint(title, filterDesc, list) {
   const rows = filterPrintRows(list);
   view().querySelectorAll('[data-fprint]').forEach(b => b.addEventListener('click', async () => {
-    const base = 'حلالي-فلتر-' + title.replace(/[\\/:*?"<>|]/g, '-') + '-' + stamp();
     if (b.dataset.fprint === 'txt') showFilterText(title, filterDesc, rows);
-    else await shareBlobFile(base + '.pdf', await makeFilterPdf(title, filterDesc, rows));
+    else showFilterPdf(title, filterDesc, rows);
   }));
 }
 function currentTypePenDesc() {
@@ -3676,6 +3743,7 @@ async function shareAnimalCard(a) {
   if (a.notes) L.push('ملاحظات: ' + a.notes);
   const text = L.join('\n');
   try {
+    if (await nativeShareText('بطاقة ' + displayText(a), text)) return;
     if (navigator.share) { await navigator.share({ title: 'بطاقة ' + displayText(a), text }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   const ok = await copyText(text);
@@ -4820,10 +4888,12 @@ function remap(obj, maps) {
 function stamp() { return new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'); }
 // silent: يمنع توست "تم تنزيل الملف" الافتراضي — يستخدمها استدعاء يعرض توستاً خاصاً به بعد حفظ نسخة حقيقية على الجهاز (تبادل المعلومات)
 async function shareOrDownload(filename, text, mime, silent) {
-  const blob = new Blob([text], { type: mime }); const file = new File([blob], filename, { type: mime });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'نسخة احتياطية — حلالي' }); return; } catch (e) {} }
-  const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  if (!silent) toast('تم تنزيل الملف');
+  const blob = new Blob([text], { type: mime });
+  if (await nativeShareFile(filename, blob, 'حلالي')) { if (!silent) toast('فتحت قائمة المشاركة — اختر واتساب أو غيره 📨'); return; }
+  const file = new File([blob], filename, { type: mime });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'نسخة احتياطية — حلالي' }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  const r = await saveFileWithPicker(filename, blob);
+  if (!silent) toast(r.ok ? ('حُفظ ' + r.name + ' في: ' + r.place + ' ✅') : r.cancelled ? 'أُلغي الحفظ — لم يُحفظ شيء' : 'تعذّرت المشاركة والحفظ');
 }
 async function exportJson() {
   const filename = 'حلالي-مشاركة-' + stamp() + '.json';

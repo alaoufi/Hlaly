@@ -6,6 +6,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+import android.database.Cursor;
+import android.content.ClipData;
+import android.util.Base64;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
 import androidx.activity.result.ActivityResult;
 import androidx.documentfile.provider.DocumentFile;
 import com.getcapacitor.JSArray;
@@ -168,7 +175,8 @@ public class SaveFolderPlugin extends Plugin {
             // كتابة فوق الملف نفسه إن وُجد (الموازية ثابتة الاسم): لا حذف ولا تكرار ولا نافذة بلا ملف
             DocumentFile file = tree.findFile(filename);
             if (file == null) {
-                String mime = filename.toLowerCase().endsWith(".csv") ? "text/csv" : "application/json";
+                String low = filename.toLowerCase();
+                String mime = low.endsWith(".csv") ? "text/csv" : low.endsWith(".txt") ? "text/plain" : low.endsWith(".pdf") ? "application/pdf" : "application/json";
                 file = tree.createFile(mime, filename);
             }
             if (file == null) {
@@ -282,5 +290,134 @@ public class SaveFolderPlugin extends Plugin {
             if (f != null) f.delete();
         }
         call.resolve();
+    }
+
+    // ===== مشاركة أصلية وحفظ بتحديد المكان (قرار مالك 2026-12-27) =====
+    // WebView لا يوفر navigator.share موثوقًا على هواوي، فالمشاركة بقائمة أندرويد نفسها
+    // (واتساب وغيره)، والحفظ بمنتقي «حفظ باسم» الرسمي فيحدد المستخدم المكان والاسم قبل الحفظ.
+
+    private byte[] pendingSaveBytes;
+    private String pendingSaveName;
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String title = call.getString("title", "حلالي");
+        String text = call.getString("text", "");
+        try {
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_SUBJECT, title);
+            intent.putExtra(Intent.EXTRA_TEXT, text);
+            Intent chooser = Intent.createChooser(intent, title);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+            JSObject ret = new JSObject();
+            ret.put("shared", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "share failed");
+        }
+    }
+
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String filename = call.getString("filename");
+        String mime = call.getString("mime", "application/octet-stream");
+        String dataBase64 = call.getString("dataBase64", "");
+        String title = call.getString("title", "حلالي");
+        if (filename == null) { call.reject("filename required"); return; }
+        try {
+            byte[] bytes = Base64.decode(dataBase64, Base64.DEFAULT);
+            File dir = new File(getContext().getCacheDir(), "shared");
+            if (!dir.exists()) dir.mkdirs();
+            // اسم آمن للملف المؤقت دون مسارات
+            String safe = filename.replaceAll("[\\\\/:*?\"<>|]", "-");
+            File file = new File(dir, safe);
+            FileOutputStream fos = new FileOutputStream(file);
+            try { fos.write(bytes); fos.flush(); } finally { fos.close(); }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".savefolderprovider", file);
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType(mime);
+            intent.putExtra(Intent.EXTRA_SUBJECT, title);
+            intent.putExtra(Intent.EXTRA_STREAM, uri);
+            intent.setClipData(ClipData.newRawUri(safe, uri));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(intent, title);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContext().startActivity(chooser);
+            JSObject ret = new JSObject();
+            ret.put("shared", true);
+            ret.put("name", safe);
+            ret.put("size", bytes.length);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "share file failed");
+        }
+    }
+
+    // حفظ باسم: يفتح منتقي ملفات أندرويد فيختار المستخدم المجلد والاسم، ثم تُكتب البيانات هناك
+    @PluginMethod
+    public void saveFileAs(PluginCall call) {
+        String filename = call.getString("filename");
+        String mime = call.getString("mime", "application/octet-stream");
+        String dataBase64 = call.getString("dataBase64", "");
+        if (filename == null) { call.reject("filename required"); return; }
+        try {
+            pendingSaveBytes = Base64.decode(dataBase64, Base64.DEFAULT);
+            pendingSaveName = filename;
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType(mime);
+            intent.putExtra(Intent.EXTRA_TITLE, filename);
+            startActivityForResult(call, intent, "saveFileAsResult");
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "save as failed");
+        }
+    }
+
+    @ActivityCallback
+    private void saveFileAsResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            pendingSaveBytes = null;
+            call.reject("cancelled");
+            return;
+        }
+        Uri uri = result.getData().getData();
+        try {
+            byte[] bytes = pendingSaveBytes != null ? pendingSaveBytes : new byte[0];
+            OutputStream os = getContext().getContentResolver().openOutputStream(uri, "wt");
+            if (os == null) os = getContext().getContentResolver().openOutputStream(uri);
+            if (os == null) { call.reject("open stream failed"); return; }
+            try { os.write(bytes); os.flush(); } finally { os.close(); }
+            String name = pendingSaveName;
+            try {
+                Cursor c = getContext().getContentResolver().query(uri, null, null, null, null);
+                if (c != null) {
+                    try {
+                        if (c.moveToFirst()) {
+                            int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                            if (i >= 0 && c.getString(i) != null) name = c.getString(i);
+                        }
+                    } finally { c.close(); }
+                }
+            } catch (Exception ignored) {}
+            JSObject ret = new JSObject();
+            ret.put("name", name);
+            ret.put("uri", uri.toString());
+            // مكان مقروء من مسار المستند (مثل primary:Download/اسم) دون كشف أكثر مما اختاره المستخدم
+            String place = "";
+            try {
+                String docId = DocumentsContract.getDocumentId(uri);
+                if (docId != null) place = docId.replaceFirst("^primary:", "الذاكرة الداخلية/");
+            } catch (Exception ignored) {}
+            ret.put("place", place);
+            ret.put("size", bytes.length);
+            pendingSaveBytes = null;
+            call.resolve(ret);
+        } catch (Exception e) {
+            pendingSaveBytes = null;
+            call.reject(e.getMessage() != null ? e.getMessage() : "save as write failed");
+        }
     }
 }
