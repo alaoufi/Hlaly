@@ -82,6 +82,8 @@
     // طلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة، وإلا طلعت القائمة فارغة
     if (!opts.onlyRealNewborn && opts.showUncounted === false && !counted) return false;
     if (opts.noPenOnly && a.pen_id != null) return false;
+    if (opts.unnumberedOnly && String(a.code || '').trim()) return false;
+    if (opts.codeSearch && asciiDigits(String(a.code || '')).toLowerCase().indexOf(asciiDigits(String(opts.codeSearch)).toLowerCase()) < 0) return false;
     if (opts.penId !== undefined && opts.penId !== null && opts.penId !== '') {
       if (opts.penId === 'none') { if (a.pen_id != null) return false; }
       else if (Number(a.pen_id) !== Number(opts.penId)) return false;
@@ -105,7 +107,7 @@
      عدد القائمة رقم البطاقة. req: {kind:'newborn', sex:'male'|'female'|'all'} | {kind:'counted'} */
   function applyPendingAnimalRequest(state, req) {
     var s = {
-      type: '', sourceSel: [], sexSel: [], noPenOnly: false, productionOnly: false, penId: '',
+      type: '', sourceSel: [], sexSel: [], noPenOnly: false, productionOnly: false, penId: '', unnumberedOnly: false, codeSearch: '',
     };
     if (req && req.kind === 'sale') {
       s.sourceSel = ['sale'];
@@ -306,6 +308,18 @@
   }
 
 
+  // تفصيل طباعة الفلتر بقرار المالك: المرقّمة برقمها وعدد إنجابها وتابعها بلا رقم،
+  // وغير المرقّمة برقم أمها وعمرها إن وجد. الحقول الفارغة تُحذف في filterPrintText.
+  function filterPrintDetail(a, animals, mother, age, sexOf) {
+    if (String((a && a.code) || '').trim()) {
+      var offspring = (animals || []).filter(function(x){ return x.mother_id === a.id || x.father_id === a.id; });
+      var unnumbered = offspring.filter(function(x){ return !String(x.code || '').trim(); });
+      var followers = unnumbered.length + (unnumbered.length ? ' (' + unnumbered.map(function(x){ return [sexOf ? sexOf(x) : '', x._age || ''].filter(Boolean).join(' • '); }).join('، ') + ')' : '');
+      return [['رقمها', a.code], ['عدد الإنجاب', offspring.length], ['التابع لها لم يضاف له رقم', followers]];
+    }
+    return [['رقم الأم', mother ? (mother.code || mother.name || '') : ((a && a.mother_name) || '')], ['العمر', age || '']];
+  }
+
   // طباعة نتائج فلتر: نص عربي مرتب بأعداد تجمع للمجموع، وحقول فارغة تُحذف
   function filterPrintText(title, filterDesc, rows, dateText) {
     rows = rows || [];
@@ -327,6 +341,7 @@
 
   return {
     filterPrintText: filterPrintText,
+    filterPrintDetail: filterPrintDetail,
     asciiDigits: asciiDigits,
     codeNumOf: codeNumOf,
     compareAnimals: compareAnimals,

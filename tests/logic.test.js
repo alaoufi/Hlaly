@@ -74,7 +74,7 @@ test('طلب المواليد من الرئيسية يتجاوز إخفاء غي
   const applied = L.applyPendingAnimalRequest(
     { type: 'goat', sourceSel: ['purchased'], sexSel: ['female'], noPenOnly: true, productionOnly: true },
     { kind: 'newborn', sex: 'all' });
-  assert.deepEqual(applied.state, { type: '', sourceSel: ['born', 'sale'], sexSel: [], noPenOnly: false, productionOnly: false, penId: '' });
+  assert.deepEqual(applied.state, { type: '', sourceSel: ['born', 'sale'], sexSel: [], noPenOnly: false, productionOnly: false, penId: '', unnumberedOnly: false, codeSearch: '' });
   const arr = [
     A(1, { source: 'born', _counted: false, pen_id: null }),               // مولود غير محتسَب بلا حظيرة
     A(2, { source: 'born', _counted: false, designation: 'sale' }),       // مولود معدّ للبيع
@@ -243,4 +243,24 @@ test('طباعة فلتر TXT: عدد وتوزيع وحقول فارغة محذ�
   assert.match(txt, /غنم: 2/);
   assert.match(txt, /ذكر: 1/);
   assert.doesNotMatch(txt, /ملاحظات/);
+});
+
+test('تفصيل طباعة الفلتر: مرقّمة برقمها وإنجابها وتابعها بلا رقم، وغير مرقّمة برقم الأم والعمر', () => {
+  const animals=[{id:1,code:'١٠٠'},{id:2,mother_id:1,sex:'female'},{id:3,mother_id:1,code:'١٠١'},{id:4,mother_id:1}];
+  const sex=x=>x.sex==='female'?'أنثى':'ذكر';
+  assert.deepEqual(L.filterPrintDetail(animals[0],animals,null,'',sex),
+    [['رقمها','١٠٠'],['عدد الإنجاب',3],['التابع لها لم يضاف له رقم','2 (أنثى، ذكر)']]);
+  assert.deepEqual(L.filterPrintDetail({id:9,mother_name:''},animals,{code:'٩٩'},'٣ أشهر',sex),
+    [['رقم الأم','٩٩'],['العمر','٣ أشهر']]);
+  const txt=L.filterPrintText('الحلال','',[{title:'غير مرقّمة',groups:[],fields:L.filterPrintDetail({id:9},animals,null,'',sex)}],'');
+  assert.doesNotMatch(txt,/رقم الأم|العمر/);
+});
+
+test('فلتر غير مرقّمة والبحث في الرقم بأعداد تطابق القائمة', () => {
+  const arr=[A(1,{code:'١٠٠'}),A(2,{code:'101'}),A(3,{}),A(4,{code:'  '})];
+  const base={type:'',sourceSel:[],sexSel:[],noPenOnly:false,productionOnly:false,penId:''};
+  assert.equal(L.filterAnimals(arr,{...base,unnumberedOnly:true},counted).length,2);
+  assert.equal(L.filterCount(arr,base,{unnumberedOnly:true},counted),2);
+  assert.deepEqual(L.filterAnimals(arr,{...base,codeSearch:'100'},counted).map(a=>a.id),[1]);
+  assert.deepEqual(L.filterAnimals(arr,{...base,codeSearch:'١٠'},counted).map(a=>a.id),[1,2]);
 });
