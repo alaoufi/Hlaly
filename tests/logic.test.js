@@ -949,7 +949,7 @@ test('الرقم كتلة واحدة: 63 والأرقام الطويلة وال�
   const fs = require('node:fs');
   const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
-  assert.match(css, /\.row \.k \{[^}]*flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere;/);
+  assert.match(css, /\.row \.k \{[^}]*flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; word-break: normal;/); // لا anywhere: يكسر العربية حرفاً حرفاً (2026-12-27)
   assert.match(css, /\.row \.v\.v-num \{[^}]*flex: 0 0 auto; white-space: nowrap;[^}]*word-break: keep-all; unicode-bidi: isolate;/);
   assert.match(css, /\.num-block, \.stat \.n, \.menu-count, \.ear-tag-num, \.id-chip \{ white-space: nowrap;/);
   assert.doesNotMatch(css, /\.card \{[^}]*overflow-wrap: anywhere;/);
@@ -1472,4 +1472,29 @@ test('صف الإنجاب وملخصه لا ينضغطان حرفاً حرفاً
   // فتح وتعديل وعدد من التعريف المركزي نفسه بلا تغيير
   assert.match(app, /offspringSummaryOf\(a\)/);
   assert.match(app, /data-aeditlink/);
+});
+
+test('لا HTML خام ظاهر: وسم النسب مرسوم برابط، ولا هروب مزدوج في أي شاشة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  // لقطة مالك فحول المراح: span class="ear-tag shape-paddle..." كنص أخضر مسطّر
+  assert.doesNotMatch(app, /chain\.map\(esc\)/);
+  assert.doesNotMatch(app, /esc\(display\(/);
+  assert.doesNotMatch(app, /esc\(tagHtml\(/);
+  assert.doesNotMatch(app, /esc\(externalSireLabel\(/);
+  assert.doesNotMatch(app, /esc\(animalLink\(/);
+  // سلسلة النسب عناصر لا HTML، والداخلي وسم مرسوم برابط لبطاقته
+  assert.match(app, /chain\.push\(found\)/);
+  assert.match(app, /const lineageItemHtml = \(it\) => it\.kind === 'internal' \? animalLink\(it\.s\) : externalSireLabel\(it\.s\)/);
+  assert.match(app, /class="li-sub lineage-row">🔗 النسب: \$\{chain\.map\(lineageItemHtml\)/);
+  // سجل التعديلات: الأم نصّ (المستدعي يهرّب) لا HTML وسم
+  assert.match(app, /field === 'mother_id'\) \{ const m = animalById\(v\); return m \? displayText\(m\)/);
+  // عناوين نوافذ الفحل الخارجي نصّ صِرف لأن openModal يهرّب العنوان
+  assert.match(app, /const externalSireText =/);
+  assert.match(app, /animalListModal\('نتاج الفحل الخارجي ' \+ externalSireText\(s\)/);
+  assert.doesNotMatch(app, /animalListModal\([^)]*externalSireLabel\(/);
+  // العربية لا تنكسر حرفاً حرفاً في سطر النسب وصفوف القوائم
+  assert.match(css, /\.lineage-row \{[^}]*overflow-wrap: break-word; word-break: normal;/);
+  assert.doesNotMatch(css, /\.row \.k \{[^}]*overflow-wrap: anywhere/);
 });

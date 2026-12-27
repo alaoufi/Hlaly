@@ -58,7 +58,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
    العنوان/النص الطويل يلتفّ، والقيمة الرقمية تبقى كاملة باتجاهها الصحيح. */
 .num-block, .stat .n, .menu-count, .ear-tag-num, .id-chip { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); padding: var(--sp-1) 0; }
-.row .k { color: var(--muted); flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.row .k { color: var(--muted); flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; word-break: normal; } /* لا anywhere: يكسر العربية حرفاً حرفاً */
 .row .v { font-weight: 600; text-align: left; flex: 0 1 auto; overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; }
 .row .v.v-num { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; unicode-bidi: isolate; }
 .title-lg { font-size: 1.5rem; font-weight: 800; color: var(--green); margin: 4px 0 2px; }
@@ -515,3 +515,7 @@ body.has-fab #app { padding-bottom: calc(154px + env(safe-area-inset-bottom)); }
 .compact-form .card h3 { margin: 0 0 6px; }
 .edit-actions { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 30; display: flex; gap: 8px; padding: 8px; margin: 8px 0; background: var(--card, #fff); border: 1.5px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 -2px 10px rgba(0,0,0,.08); }
 .edit-actions .btn { flex: 1; min-height: 48px; margin: 0; }
+
+/* سطر النسب: الوسم مرسوم برابطه، والنص يلتف عند حدود الكلمات لا الحروف */
+.lineage-row { color: var(--green); font-weight: 600; overflow-wrap: break-word; word-break: normal; line-height: 1.6; }
+.lineage-row .ear-tag { vertical-align: middle; }

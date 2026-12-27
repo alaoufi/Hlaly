@@ -380,7 +380,8 @@ const siresList = () => C.animals.filter(a => a.sex === 'male' && MrahiLogic.can
 // مع فحول الحظيرة أو فحول خارجية أخرى — فيتكوّن تسلسل أب/جدّ عبر أجيال دون حاجة لأي ربط بمعرّفات ثابتة.
 function loadExternalSires() { try { return JSON.parse(localStorage.getItem('mrahi_external_sires') || '[]') || []; } catch (e) { return []; } }
 function saveExternalSires(a) { try { localStorage.setItem('mrahi_external_sires', JSON.stringify(a)); } catch (e) {} }
-const externalSireLabel = (s) => (s.code ? esc(s.code) + (s.name ? ' • ' + esc(s.name) : '') : esc(s.name || '—'));
+const externalSireText = (s) => (s.code ? String(s.code) + (s.name ? ' • ' + s.name : '') : String(s.name || '—'));
+const externalSireLabel = (s) => esc(externalSireText(s));
 // يبحث عن فحل (داخل الحظيرة أو خارجها) يطابق نصّاً معيّناً (رقم أو اسم) — نفس أسلوب مطابقة father_name القائم أصلاً
 function findSireByText(text) {
   const t = String(text || '').trim(); if (!t) return null;
@@ -390,19 +391,22 @@ function findSireByText(text) {
   if (external) return { kind: 'external', s: external };
   return null;
 }
-// سلسلة الأب/الجد عبر الأجيال (بحد أقصى ١٠ لتفادي أي حلقة دائرية في بيانات خاطئة) — نصّ جاهز للعرض
+// سلسلة الأب/الجد عبر الأجيال (بحد أقصى ١٠ لتفادي أي حلقة دائرية في بيانات خاطئة).
+// ترجع عناصر {kind, s} لا HTML: الداخلي يُعرض وسماً مرسوماً برابط لبطاقته
+// (animalLink/display)، والخارجي نصّاً مهرباً مرة واحدة. تمرير HTML الوسم
+// عبر esc ثانية كان يُظهر الكود الخام كنص أخضر مسطّر (لقطة مالك 2026-12-27).
 function sireLineageChain(nameOrCode) {
   const chain = []; let cur = nameOrCode; const seen = new Set();
   for (let i = 0; i < 10; i++) {
     const found = findSireByText(cur); if (!found || seen.has(cur)) break;
     seen.add(cur);
-    const label = found.kind === 'internal' ? display(found.s) : externalSireLabel(found.s);
-    chain.push(label + (found.kind === 'external' ? ' 🌍' : ''));
+    chain.push(found);
     cur = found.kind === 'internal' ? found.s.father_name : found.s.fatherName;
     if (!cur) break;
   }
   return chain;
 }
+const lineageItemHtml = (it) => it.kind === 'internal' ? animalLink(it.s) : externalSireLabel(it.s) + ' 🌍';
 // الفحل لا يمكن أن يكون من نوع حلال غير نوع البهيمة (لا فحل ماعز لأب إبل مثلاً) — type يحصر الخيارات بنوع واحد فقط.
 // قرار المالك 2026-12-27: ما يظهر إلا من نفس النوع، فالفحل الخارجي مجهول النوع لا يظهر حتى يُحدَّد نوعه من سجله،
 // وبلا نوع مختار بعد لا تظهر قائمة فحول أصلاً حتى لا تختلط أرقام الأنواع.
@@ -1286,7 +1290,7 @@ function editLogValueDisplay(tbl, field, v) {
     if (field === 'designation' || field === 'purpose') { const s = PURPOSE.find(x => x.k === v); return s ? s.ar : v; }
     if (field === 'idkind') { const s = IDKIND.find(x => x.k === v); return s ? s.ar : v; }
     if (field === 'tag_place') return tagPlaceLabel(v) || v;
-    if (field === 'mother_id') { const m = animalById(v); return m ? display(m) : ('#' + v); }
+    if (field === 'mother_id') { const m = animalById(v); return m ? displayText(m) : ('#' + v); } // نصّ لا HTML: المستدعي يهرّبه، وdisplay كانت تُظهر كود الوسم خاماً
     if (/_date$/.test(field) || field === 'birth') return fmtDate(v);
     if (/_price$/.test(field)) return String(v);
   }
@@ -4690,7 +4694,7 @@ function screenSires() {
   // فحول خارجية أُضيفت قبل وجود حقل النوع (type غائب) تبقى ظاهرة مع كل تصفية احتياطاً حتى تُعدَّل يدوياً
   const extSires = animalPenFilter ? [] : loadExternalSires().filter(s => !animalFilter || s.type === animalFilter || !s.type);
   const canEdit = can('animals', 'edit');
-  const chainRow = (fatherText) => { const chain = fatherText ? sireLineageChain(fatherText) : []; return chain.length ? `<div class="li-sub link" style="color:var(--green)">🔗 النسب: ${chain.map(esc).join(' ← ')}</div>` : ''; };
+  const chainRow = (fatherText) => { const chain = fatherText ? sireLineageChain(fatherText) : []; return chain.length ? `<div class="li-sub lineage-row">🔗 النسب: ${chain.map(lineageItemHtml).join(' ← ')}</div>` : ''; };
   const card = (s) => {
     const kids = sireOffspring(s);
     const sons = kids.filter(k => k.sex === 'male').length, daughters = kids.filter(k => k.sex === 'female').length;
@@ -4728,8 +4732,8 @@ function screenSires() {
   bindFilterPrint('الفحول', currentTypePenDesc() + (animalPenFilter ? ' • الخارجية خارج الحظيرة لا تظهر مع فلتر حظيرة' : '') + ' • ' + sortBasisLabel(), present.concat(extSires.map(s => Object.assign({ _extSire: true }, s))), true);
   view().querySelectorAll('[data-kids]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.kids, 10)); if (s) animalListModal('أبناء وبنات 🐏 ' + displayText(s), sireOffspring(s)); }));
   view().querySelectorAll('[data-dams]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = animalById(parseInt(el.dataset.dams, 10)); if (s) animalListModal('الإناث التي لقّحها 🐏 ' + displayText(s), sireMatedFemales(s)); }));
-  view().querySelectorAll('[data-extkids]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = loadExternalSires().find(x => String(x.id) === el.dataset.extkids); if (s) animalListModal('نتاج الفحل الخارجي ' + externalSireLabel(s), sireOffspring(s)); }));
-  view().querySelectorAll('[data-extdams]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = loadExternalSires().find(x => String(x.id) === el.dataset.extdams); if (s) animalListModal('الإناث التي لقّحها ' + externalSireLabel(s), sireMatedFemales(s)); }));
+  view().querySelectorAll('[data-extkids]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = loadExternalSires().find(x => String(x.id) === el.dataset.extkids); if (s) animalListModal('نتاج الفحل الخارجي ' + externalSireText(s), sireOffspring(s)); }));
+  view().querySelectorAll('[data-extdams]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); const s = loadExternalSires().find(x => String(x.id) === el.dataset.extdams); if (s) animalListModal('الإناث التي لقّحها ' + externalSireText(s), sireMatedFemales(s)); }));
   const ab = document.getElementById('s_addbuy'); if (ab) ab.addEventListener('click', () => { setHash('#/animal-edit/sire'); });
   const ae = document.getElementById('s_addext'); if (ae) ae.addEventListener('click', () => externalSireModal(null, animalFilter));
   view().querySelectorAll('[data-exedit]').forEach(b => b.addEventListener('click', () => { const s = loadExternalSires().find(x => String(x.id) === b.dataset.exedit); if (s) externalSireModal(s); }));
