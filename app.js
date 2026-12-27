@@ -34,7 +34,15 @@ const KIND_LABEL = { number: 'الرقم', tag: 'الوسم', chip: 'رقم ال
 // بطاقة حقول مولود واحد ضمن تعدّد المواليد (نفس البنية في شاشة الإضافة ونافذة النتاج) — prefix: 'b'|'ob'
 function newbornFieldsHtml(prefix, i, defSex, defBirth) {
   const dt = lastTagDefaults();
+  // المهم أولاً ثم الرقم والترقيم، حقلان بسطر متقاربان (قرار مالك 2026-12-27)
   return `<div class="card compact-form"><h3>👶 المولود ${i}</h3>`
+    + `<div class="form-grid">`
+    + fSelect('الجنس', prefix + '_sex_' + i, SEX, defSex)
+    + fSelect('الغرض', prefix + '_purpose_' + i, purposeOptions(defSex), '', '— غير محدّد —')
+    + fInput('تاريخ الميلاد', prefix + '_birth_' + i, defBirth, 'date')
+    + fInput('الاسم / المسمى (اختياري)', prefix + '_name_' + i, '')
+    + fInput('لون البهيمة (اختياري)', prefix + '_color_' + i, '')
+    + `</div>`
     + `<div class="num-box"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">`
     + fSelect('نوع المعرّف الخارجي', prefix + '_kind_' + i, IDKIND, 'number')
     + fInput('المعرّف الخارجي / الوسم (اختياري)', prefix + '_code_' + i, '')
@@ -43,13 +51,6 @@ function newbornFieldsHtml(prefix, i, defSex, defBirth) {
     + fSelect('مكان الرقم', prefix + '_tagplace_' + i, TAG_PLACES, dt.tag_place, '— غير محدّد —')
     + fInput('تاريخ الترقيم', prefix + '_codedate_' + i, todayStr(), 'date')
     + `</div></div>`
-    + `<div class="form-grid">`
-    + fInput('الاسم / المسمى (اختياري)', prefix + '_name_' + i, '')
-    + fSelect('الجنس', prefix + '_sex_' + i, SEX, defSex)
-    + fSelect('الغرض', prefix + '_purpose_' + i, purposeOptions(defSex), '', '— غير محدّد —')
-    + fInput('تاريخ الميلاد', prefix + '_birth_' + i, defBirth, 'date')
-    + fInput('اللون (اختياري)', prefix + '_color_' + i, '')
-    + `</div>`
     + `</div>`;
 }
 // ربط منطق إظهار حقول نوع المعرّف والغرض لبطاقة مولود واحدة (بعد إدراجها في DOM)
@@ -574,6 +575,30 @@ function relIndex() {
   return _relCache.index;
 }
 function offspringOfAnimal(a) { return a ? MrahiLogic.offspringOf(a, C.animals, relIndex()) : []; }
+function offspringSummaryOf(a) { return a ? MrahiLogic.offspringSummary(a, C.animals, relIndex()) : MrahiLogic.offspringSummary(null, []); }
+/* صف مولود واحد في قائمة الإنجاب (قرار مالك 2026-12-27): الرقم/الوسم أو
+   الاسم أو غير مرقّم، الجنس والعمر وبالحظيرة/تابع أو خارج بحالته وتاريخ
+   الولادة. الضغط على الصف يفتح بطاقته ببروسيجر فتح البطاقة المركزي
+   (data-aid + التفويض العام)، وزر «✎ تعديل» يفتح تعديله مباشرة ولا يُسرق
+   نقره لفتح البطاقة. يُستخدم في تبويب الإنجاب والنسب والبيانات ونافذة
+   مواليد الأم، فلا قائمة إنجاب بصيغة وقائمة بصيغة أخرى. */
+function offspringRowHtml(o) {
+  const place = o.status === 'present' ? placeLabel(o) : (STATUS_ICON[o.status] || '') + ' ' + arOf(STATUS, o.status) + (exitDateOf(o) ? ' • ' + fmtDate(exitDateOf(o)) : '');
+  const sub = [String(o.code || '').trim() ? '' : (o.name ? '' : 'غير مرقّمة'), esc(sexTerm(o)),
+    ageTextOf(o) ? esc(ageLineOf(o)) : '', esc(place),
+    o.birth ? '🎂 ولادة ' + fmtDate(o.birth) : ''].filter(Boolean).join(' • ');
+  return `<div class="card click animal-row" data-aid="${o.id}" role="link" tabindex="0" style="margin:6px 0">
+    <div class="animal-id li-title">${display(o)}</div>
+    <div class="animal-main"><div class="li-sub animal-line">${sub}</div></div>
+    ${can('animals', 'edit') ? `<button class="btn sm outline" data-aeditlink="${o.id}" style="flex:0 0 auto">✎ تعديل</button>` : ''}
+  </div>`;
+}
+function offspringListHtml(summary) {
+  if (!summary || !summary.total) return '';
+  // قائمة واحدة بترتيب الولادة (الأحدث أولاً) حتى تبقى التوائم متجاورة،
+  // مرقّمة وغير مرقّمة معاً كما وُلدت، لا مجموعتين تفرّقان التوأمين.
+  return summary.list.map(offspringRowHtml).join('');
+}
 const motherAnimalOf = (a) => a ? (relIndex().motherByChild[a.id] || null) : null;
 const fatherAnimalOf = (a) => a ? (relIndex().fatherByChild[a.id] || null) : null;
 // رابط الحظيرة: ينقل لقائمة الحلال مفلترة بنوع البهيمة وحظيرتها (للموجودة فقط، حتى لا تختفي من القائمة)
@@ -2057,8 +2082,11 @@ function bindCards(root) {
 // قائمة مواليد أمّ بعينها (من بطاقة البهيمة)
 function offspringListModal(motherId) {
   const mother = animalById(motherId);
-  const off = offspringOfAnimal(mother).slice().sort((a, b) => (b.birth || '').localeCompare(a.birth || ''));
-  animalListModal('مواليد ' + (mother ? displayText(mother) : ''), off);
+  const summary = offspringSummaryOf(mother);
+  openModal('مواليد ' + (mother ? displayText(mother) : ''),
+    `<div class="muted" style="margin-bottom:6px">${summary.total} مولود</div>`
+    + (summary.total ? offspringListHtml(summary) : noItem()),
+    () => bindCards(document.getElementById('modalRoot')));
 }
 // نافذة عامة تعرض قائمة بهائم قابلة للنقر (فتح سجل كل واحدة)
 function animalListModal(title, list) {
@@ -2854,34 +2882,36 @@ function screenAnimalEdit(arg) {
   const a = id ? animalById(id) : null;
   const females = mothersOfType(a ? a.type : (animalFilter || 'sheep'), id);   // نفس النوع فقط — لا أرقام ماعز عند اختيار الإبل
   document.getElementById('screenTitle').textContent = id ? 'تعديل بهيمة' : (forceSire ? 'إضافة فحل' : 'إضافة بهيمة');
-  // «تفاصيل إضافية» (لون/شكل الوسم، لون البهيمة، الغرض) مطوية افتراضياً عند إضافة بهيمة جديدة (تسريع الإدخال المتكرّر)،
-  // ومفتوحة افتراضياً عند تعديل بهيمة معها بالفعل أيّ من هذه القيم (حتى لا تبدو بياناتها "مفقودة" لمجرّد الطيّ)
-  const extraOpen = !!a && !!(a.name || a.color);
+  // نموذج التعديل بمجموعات موضوعية متقاربة الأسطر وحقلين بسطر حيث يمكن
+  // (قرار مالك 2026-12-27): الأساسية ثم الحالة والخروج ثم الرقم والترقيم
+  // ثم النسب ثم الملاحظات، ولا حقل مهم مخفي في تفاصيل مطوية.
   view().innerHTML = `<div class="compact-form">
     ${!a && lastAnimal ? '<button class="btn outline" id="cloneLast" style="margin-bottom:8px">📋 نسخ بيانات آخر إدخال</button>' : ''}
     <div class="card"><h3>البيانات الأساسية</h3>
       ${a ? '' : '<div class="muted" style="margin-bottom:8px">المعرّف الخارجي (الوسم) اختياري — يمكنك تركه فارغاً وترقيمها لاحقاً.</div>'}
       <div class="form-grid">
       ${fSelect('نوع الحلال', 'f_type', TYPES, a ? a.type : (animalFilter || 'sheep'))}
-      ${penField('f_pen', a ? a.pen_id : null, a ? a.type : (animalFilter || 'sheep'), 'الحظيرة')}
       ${forceSire ? '<input type="hidden" id="f_sex" value="male">' : fSelect('الجنس', 'f_sex', SEX, a ? a.sex : 'female')}
+      ${penField('f_pen', a ? a.pen_id : null, a ? a.type : (animalFilter || 'sheep'), 'الحظيرة')}
       ${fSelect('المصدر', 'f_source', SOURCE, a ? (SOURCE.some(x => x.k === a.source) ? a.source : 'unknown') : 'purchased')}
       <div id="purposeBox">${fSelect('الغرض', 'f_purpose', purposeOptions(forceSire ? 'male' : (a ? a.sex : 'female')), a ? MrahiLogic.canonicalPurpose(a) : (forceSire ? 'sire' : ''), '— غير محدّد —')}</div>
-      ${!a ? `<div id="bcountBox">${fInput('عدد المواليد', 'f_bcount', '1', 'number', 'min="1" inputmode="numeric"')}</div>` : ''}
-      <div id="buypriceBox">${fInput('سعر الشراء (اختياري)', 'f_buyprice', a && a.buy_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
       ${fInput('تاريخ الميلاد (اختياري للمشترى)', 'f_birth', a && a.birth, 'date')}
       ${fInput('الاسم/المسمى (معرّف ظاهر قابل للبحث)', 'f_name', a && a.name)}
+      ${fInput('لون البهيمة', 'f_color', a && a.color)}
+      ${!a ? `<div id="bcountBox">${fInput('عدد المواليد', 'f_bcount', '1', 'number', 'min="1" inputmode="numeric"')}</div>` : ''}
+      <div id="buypriceBox">${fInput('سعر الشراء (اختياري)', 'f_buyprice', a && a.buy_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
       </div>
       ${!a ? `<div id="withOffBox" style="display:none">
         <div class="check"><input type="checkbox" id="f_hasoff"><label for="f_hasoff" style="margin:0">هل معها مواليد؟ (جاءت مصحوبة بمواليد عند الشراء)</label></div>
         <div id="offCountsBox" class="form-grid" style="display:none">${fInput('عدد المواليد ذكور', 'f_offmale', '0', 'number', 'min="0" inputmode="numeric"')}${fInput('عدد المواليد إناث', 'f_offfemale', '0', 'number', 'min="0" inputmode="numeric"')}</div>
       </div>` : ''}
-      ${a && a.status !== 'present' ? `${fSelect('الحالة', 'f_status', EXIT, a.status)}
-      <div id="saleBox" class="form-grid">${fInput('تاريخ البيع', 'f_saledate', a.sale_date, 'date')}${fInput('سعر البيع', 'f_saleprice', a.sale_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
+      </div>
+    ${a && a.status !== 'present' ? `<div class="card"><h3>الحالة والخروج</h3><div class="form-grid">${fSelect('الحالة', 'f_status', EXIT, a.status)}
+      <div id="saleBox" class="form-grid form-span">${fInput('تاريخ البيع', 'f_saledate', a.sale_date, 'date')}${fInput('سعر البيع', 'f_saleprice', a.sale_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
       <div id="deadBox">${fInput('تاريخ النفوق', 'f_deaddate', a.dead_date, 'date')}</div>
-      <div id="giftBox" class="form-grid">${fInput('تاريخ الإهداء', 'f_giftdate', a.gift_date, 'date')}${fInput('أُهديت إلى (اختياري)', 'f_giftto', a.gift_to)}</div>
+      <div id="giftBox" class="form-grid form-span">${fInput('تاريخ الإهداء', 'f_giftdate', a.gift_date, 'date')}${fInput('أُهديت إلى (اختياري)', 'f_giftto', a.gift_to)}</div>
       <div id="missingBox">${fInput('تاريخ الفقد', 'f_missdate', a.missing_date, 'date')}</div>
-      <div id="slaughterBox">${fInput('تاريخ الذبح', 'f_slaughterdate', a.slaughter_date, 'date')}</div>` : ''}</div>
+      <div id="slaughterBox">${fInput('تاريخ الذبح', 'f_slaughterdate', a.slaughter_date, 'date')}</div></div></div>` : ''}
     <div class="card" id="numCard"><div class="num-box" style="margin:0"><div class="num-title">🏷️ الرقم والترقيم</div><div class="num-grid">
       ${fSelect('نوع المعرّف الخارجي', 'f_kind', IDKIND, a ? a.idkind : 'number')}
       ${fInput('المعرّف الخارجي / الوسم (اختياري — قد يتغيّر أو يسقط)', 'f_code', a && a.code)}
@@ -2892,14 +2922,6 @@ function screenAnimalEdit(arg) {
       ${fInput('تاريخ الانضمام للحظيرة', 'f_joineddate', a ? (a.joined_date && String(a.joined_date).slice(0,10) <= todayStr() ? a.joined_date : '') : todayStr(), 'date', '', 'num-span')}
     </div></div></div>
     <div id="bornRows"></div>
-    <div class="acc-head card click" id="extraToggle" style="display:flex;align-items:center;justify-content:space-between">
-      <span class="li-title" style="margin:0">🏷️ تفاصيل إضافية (لون البهيمة) — <span id="extraState">${extraOpen ? 'مفتوحة' : 'مغلقة'}</span></span>
-      <span id="extraArrow" class="acc-arrow ${extraOpen ? 'open' : ''}">▸</span></div>
-    <div id="extraBox" style="display:${extraOpen ? '' : 'none'}">
-      <div class="card"><div class="form-grid">
-        ${fInput('اللون', 'f_color', a && a.color, 'text', '', 'form-span')}
-      </div></div>
-    </div>
     <div class="card"><h3>النسب</h3><div class="form-grid">
       <div id="motherSelectBox">${fAnimalSelect('الأم', 'f_mother', a && a.mother_id, females, '— بدون —')}</div>
       <div id="motherTextBox" style="display:none">${fInput('الأم (اسم/وصف — اختياري، من خارج الحظيرة)', 'f_mother_name', a && a.mother_name)}</div>
@@ -2907,15 +2929,8 @@ function screenAnimalEdit(arg) {
       <div class="form-span">${sireSelectHtml('f_fatherSel', '— يختار الأب من داخل أو خارج الحظيرة، أو اترك فارغاً واكتب يدوياً —', a ? a.type : (animalFilter || 'sheep'), 'اختيار الفحل')}</div>
     </div></div>
     <div class="card"><h3>ملاحظات</h3>${fTextarea('ملاحظات', 'f_notes', a && a.notes)}</div>
-    <button class="btn" id="saveBtn">حفظ</button>
+    <div class="edit-actions"><button class="btn outline" id="cancelBtn" type="button">إلغاء</button><button class="btn" id="saveBtn">💾 حفظ</button></div>
     ${id ? '<button class="btn danger" id="delBtn">حذف البهيمة</button>' : ''}</div>`;
-  { const et = document.getElementById('extraToggle'); if (et) et.addEventListener('click', () => {
-    const box = document.getElementById('extraBox'), arrow = document.getElementById('extraArrow'), state = document.getElementById('extraState');
-    const willOpen = box.style.display === 'none';
-    box.style.display = willOpen ? '' : 'none';
-    if (arrow) arrow.classList.toggle('open', willOpen);
-    if (state) state.textContent = willOpen ? 'مفتوحة' : 'مغلقة';
-  }); }
   const syncExit = () => {
     const s = val('f_status');
     const back = s === 'present';
@@ -3013,6 +3028,7 @@ function screenAnimalEdit(arg) {
   attachMic('f_name'); attachMic('f_color'); attachMic('f_father'); attachMic('f_mother_name'); attachMic('f_notes', { append: true });
   // نسخ بيانات آخر إدخال (للبهائم الجديدة فقط)
   { const cl = document.getElementById('cloneLast'); if (cl) cl.addEventListener('click', () => { const L = lastAnimal || {}; setVal('f_type', L.type); setVal('f_kind', L.idkind); setVal('f_sex', L.sex); setVal('f_source', L.source); setVal('f_color', L.color); setVal('f_tagcolor', L.tag_color || ''); setVal('f_tagshape', L.tag_shape || ''); setVal('f_tagplace', L.tag_place || ''); setVal('f_father', L.father_name || ''); rebuildPen('f_pen', L.type || (animalFilter || 'sheep')); setVal('f_pen', L.pen_id != null ? String(L.pen_id) : ''); syncKind(); toast('نُسخت بيانات آخر إدخال'); }); }
+  { const cb = document.getElementById('cancelBtn'); if (cb) cb.addEventListener('click', () => goBack()); }
   document.getElementById('saveBtn').addEventListener('click', saveHandler(async () => {
     const code = val('f_code').trim(), name = val('f_name').trim();
     // المعرّف الخارجي اختياري — الرقم الداخلي الثابت يميّز البهيمة دائماً
@@ -3272,7 +3288,8 @@ function screenAnimalDetail(arg) {
   if (!a) { view().innerHTML = `<div class="card" style="background:#ffebee"><div class="li-title">⚠️ لم تُفتح البطاقة</div><div class="li-sub">سجل البهيمة غير موجود في البيانات المحمّلة الآن — قد حُذفت أو نُقلت لسلة المحذوفات. حدّث الشاشة ثم حاول من القائمة.</div><button class="btn sm" id="detailAnimals" style="margin-top:8px">قائمة الحلال</button></div>`; const db = document.getElementById('detailAnimals'); if (db) db.addEventListener('click', () => setHash('#/animals')); return; }
   const id = a.id;
   document.getElementById('screenTitle').textContent = a.code || a.name || 'سجل البهيمة';
-  const offspring = offspringOfAnimal(a).slice().sort((x, y) => (y.birth || '').localeCompare(x.birth || ''));
+  const offSummary = offspringSummaryOf(a);
+  const offspring = offSummary.list;
   const matings = C.matings.filter(m => MrahiLogic.sameAnimalId(m.animal_id, id)).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
   const pregs = C.pregnancies.filter(p => MrahiLogic.sameAnimalId(p.animal_id, id));
   const vaccs = C.vaccinations.filter(v => MrahiLogic.sameAnimalId(v.animal_id, id)).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
@@ -3332,8 +3349,8 @@ function screenAnimalDetail(arg) {
     </div>`;
   const breedingAge = !exited && (() => { const m = matureAgeFor(a.type); return isHerdMember(a) || !a.birth || !m || ageMonths(a.birth) >= m; })();
   // ===== كفاءة الإنجاب (تُحتسب من النتاج والتلقيح) =====
-  const birthDates = Array.from(new Set(offspring.map(o => o.birth).filter(Boolean))).sort();
-  const parities = birthDates.length;                                  // عدد الولادات (تواريخ ميلاد مختلفة)
+  const birthDates = offSummary.birthDates;
+  const parities = offSummary.parities;                                // عدد الولادات (تواريخ ميلاد مختلفة) من ملخص الإنجاب المركزي
   const abortions = pregs.filter(p => p.status === 'aborted').length;   // عدد الإجهاضات المسجّلة
   // تلقيحات الحمل المُنتهي (بولادة أو إجهاض) تُخفى من العرض — بالمعرّف عند توفّره (دقيق)، أو بالتاريخ كاحتياط للسجلات القديمة/حمل السونار
   const resolvedPregs = pregs.filter(p => p.status === 'aborted' || p.status === 'born');
@@ -3346,16 +3363,14 @@ function screenAnimalDetail(arg) {
     for (let i = 1; i < birthDates.length; i++) { const d1 = new Date(birthDates[i - 1] + 'T00:00:00'), d2 = new Date(birthDates[i] + 'T00:00:00'); sum += (d2 - d1) / 86400000; }
     intervalMonths = Math.round((sum / (birthDates.length - 1)) / 30.4);
   }
-  const lastBirth = birthDates.length ? birthDates[birthDates.length - 1] : null;
+  const lastBirth = offSummary.lastBirth;
   const fertilityPct = matings.length ? Math.round((parities / matings.length) * 100) : null;
   const offStats = offspring.length ? `<div class="muted" style="margin:2px 0 6px;font-size:.85rem">🟢 في الحظيرة ${offspring.filter(o => o.status === 'present').length} • 💰 مباعة ${offspring.filter(o => o.status === 'sold').length} • 📉 نافقة ${offspring.filter(o => o.status === 'dead').length} • 🎁 اهداء ${offspring.filter(o => o.status === 'given').length}</div>` : '';
-  const offCard = o => { const ic = STATUS_ICON[o.status] || ''; return `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${String(o.code || '').trim() ? '' : 'غير مرقّمة • '}${esc(sexTerm(o))}${ageTextOf(o) ? ' • ' + esc(ageLineOf(o)) : ''} • ${ic} ${arOf(STATUS, o.status)}</div></div>`; };
-  const offNumbered = offspring.filter(o => String(o.code || '').trim());
-  const offUnnumbered = offspring.filter(o => !String(o.code || '').trim());
-  const offList = offspring.length
-    ? (offNumbered.length ? `<div class="li-title" style="margin:10px 2px 4px;color:var(--green)">🔢 مرقّمة (${offNumbered.length})</div>` + offNumbered.map(offCard).join('') : '')
-      + (offUnnumbered.length ? `<div class="li-title" style="margin:10px 2px 4px;color:var(--green)">🔢 غير مرقّمة (${offUnnumbered.length})</div>` + offUnnumbered.map(offCard).join('') : '')
-    : noItem();
+  const offList = offspring.length ? offspringListHtml(offSummary) : noItem();
+  // قائمة الإنجاب تحت كفاءة الإنجاب مباشرة (قرار مالك 2026-12-27): نفس
+  // القائمة والعدد، وكل مولود يفتح بطاقته وزر تعديله مباشرة. لا قسم إن لا إنجاب.
+  const offReproList = offspring.length
+    ? `<div class="card"><h3>👶 قائمة الإنجاب${exited ? ' قبل الخروج' : ''} (${offSummary.total})</h3>${offStats}${offList}</div>` : '';
 
   // ===== محتوى كل سجل =====
   const REC = {};
@@ -3369,7 +3384,7 @@ function screenAnimalDetail(arg) {
       ${offList}</div>`;
   REC.repro = `<div class="card"><h3>📊 كفاءة الإنجاب</h3>
       ${row('عدد الولادات', String(parities))}
-      ${row('إجمالي المواليد', String(offspring.length))}
+      ${row('إجمالي المواليد', String(offSummary.total))}
       ${parities ? row('متوسط المواليد لكل ولادة', String(avgLitter)) : ''}
       ${intervalMonths != null ? row('متوسط الفترة بين الولادات', intervalMonths + ' شهر تقريباً') : ''}
       ${fertilityPct != null ? row('معدل الإخصاب', fertilityPct + '% (' + parities + ' ولادة ÷ ' + matings.length + ' تلقيح)') : ''}
@@ -3377,6 +3392,7 @@ function screenAnimalDetail(arg) {
       ${abortions ? row('🩸 عدد الإجهاضات', String(abortions)) : ''}
       ${monPreg ? row('الحمل الحالي', 'ولادة متوقّعة ' + fmtDate(monPreg.expected)) : ''}
       ${!parities && !matings.length && !abortions ? noItem() : ''}</div>
+    ${offReproList}
     ${a.sex === 'female' && breedingAge ? `<div class="card"><h3>🤰 التلقيح والحمل (${matings.length})</h3>
       ${reproStatusLine}
       <!-- المجموعة تتبدّل حسب وجود حمل تحت المتابعة: قبل التلقيح تظهر «إضافة تلقيح» فقط، وبعده تختفي ويظهر بدلاً
@@ -4474,7 +4490,7 @@ async function quickRevert(a, after) {
 // مشاركة بطاقة البهيمة كنص جاهز (واتساب/رسائل…)
 async function shareAnimalCard(a) {
   const mother = motherAnimalOf(a), father = fatherAnimalOf(a);
-  const offList = offspringOfAnimal(a); const off = offList.length;
+  const offSummary = offspringSummaryOf(a); const offList = offSummary.list; const off = offSummary.total;
   const L = [];
   L.push('🐑 بطاقة بهيمة — حلالي');
   L.push('———————————');
@@ -4496,9 +4512,9 @@ async function shareAnimalCard(a) {
   if (!isExited(a) && purposeLabelOf(a)) L.push('الغرض: ' + purposeLabelOf(a));
   if (off) {
     L.push('النتاج: ' + off + ' مولود');
-    const numbered = offList.filter(x => String(x.code || '').trim());
-    const unnumbered = offList.filter(x => !String(x.code || '').trim());
-    const describe = x => (String(x.code || '').trim() ? 'رقم ' + x.code : 'غير مرقّمة') + ' • ' + sexTerm(x) + (ageTextOf(x) ? ' • ' + ageLineOf(x) : '') + ' • ' + (x.status === 'present' ? placeLabel(x) : arOf(STATUS, x.status));
+    const numbered = offSummary.numbered;
+    const unnumbered = offSummary.unnumbered;
+    const describe = x => displayText(x) + ' • ' + sexTerm(x) + (ageTextOf(x) ? ' • ' + ageLineOf(x) : '') + ' • ' + (x.status === 'present' ? placeLabel(x) : arOf(STATUS, x.status)) + (x.birth ? ' • ولادة ' + fmtDate(x.birth) : '');
     if (numbered.length) L.push('الإنتاج المرقّم (' + numbered.length + '): ' + numbered.map(describe).join('؛ '));
     if (unnumbered.length) L.push('الإنتاج غير المرقّم — التابع (' + unnumbered.length + '): ' + unnumbered.map(describe).join('؛ '));
   }

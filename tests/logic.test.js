@@ -1219,6 +1219,7 @@ test('بوابة انحدار سيناريوهات اليوم كلها قبل أ
     'حفظ أم 27: لا تعطيل زر في الالتقاط',
     'رجوع مباعة ونافقة للحظيرة',
     'فتح بطاقة البهيمة: راجعة للحظيرة وبلا رقم',
+    'قائمة الإنجاب تحت كفاءته وترتيب نموذج التعديل',
   ]) assert.ok(src.includes(name), 'سيناريو مفقود من بوابة الانحدار: ' + name);
 });
 
@@ -1297,4 +1298,44 @@ test('رجوع مولود اليوم مباعاً خطأ: يندمج بالحظ�
   assert.match(app,/sameAnimalId\(l\.rec_id, recId\)/);
   assert.match(app,/normalizeAnimalWrite/);
   assert.doesNotMatch(app,/a\.sex === 'male' && a\.purpose === 'sire'/);
+});
+
+
+test('قائمة الإنجاب تحت كفاءته وترتيب نموذج التعديل: عدد وقائمة وفتح وتعديل', () => {
+  const mother42 = A(42, { type:'goat', sex:'female', code:'42' });
+  const sire = A(7, { type:'goat', sex:'male', code:'7', purpose:'sire' });
+  const arr = [mother42, sire,
+    A(101, { type:'goat', sex:'female', source:'born', code:'51', mother_id:'42', father_id:7, birth:'2026-01-17' }),
+    A(102, { type:'goat', sex:'male', source:'born', code:'', name:'فحل2', mother_id:42, father_name:'7', birth:'2026-12-27' }),
+    A(103, { type:'goat', sex:'female', source:'born', code:'', mother_name:'٤٢', birth:'2026-12-27', status:'sold', sale_date:'2026-12-27' }),
+    A(104, { type:'camel', sex:'female', source:'born', code:'', mother_name:'42', birth:'2026-12-27' }),
+    A(105, { type:'goat', sex:'male', source:'born', code:'60', mother_id:42, birth:null }),
+  ];
+  const idx = L.relationIndex(arr);
+  const sum = L.offspringSummary(mother42, arr, idx);
+  // لقطة 42 ممتدة: إجمالي وولادات وآخر ولادة من الملخص نفسه، توائم متجاورة، بلا ميلاد أخيراً، إبل لا تخلط
+  assert.equal(sum.total, 4); assert.equal(sum.parities, 2); assert.equal(sum.lastBirth, '2026-12-27');
+  assert.deepEqual(ids(sum.list), [102, 103, 101, 105]);
+  assert.deepEqual(ids(sum.numbered), [101, 105]); assert.deepEqual(ids(sum.unnumbered), [102, 103]);
+  assert.equal(idx.counts[42], sum.total);
+  // أب/فحل من العلاقة نفسها، ولا إنجاب = ملخص فارغ بلا قسم
+  assert.deepEqual(ids(L.offspringSummary(sire, arr, idx).list), [102, 101]);
+  assert.equal(L.offspringSummary(arr[3], arr, idx).total, 0);
+  // إنتاج بدون مشترى من المصدر نفسه: الموجودة المولودة فقط
+  const prod = L.productionReport(arr.filter(a => a.type === 'goat'), counted).find(g => g.kind === 'production');
+  assert.deepEqual(ids(prod.items), [101, 102, 105]);
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname,'..','app.js'),'utf8');
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname,'..','app.css'),'utf8');
+  // قائمة تحت كفاءة الإنجاب مباشرة، صف واحد بفتح مركزي وزر تعديل وتاريخ ولادة وحالة
+  assert.match(app, /قائمة الإنجاب[\s\S]*offSummary\.total/);
+  assert.ok(app.indexOf('كفاءة الإنجاب') < app.indexOf('${offReproList}'));
+  assert.match(app, /function offspringRowHtml[\s\S]*data-aid=[\s\S]*data-aeditlink=[\s\S]*ولادة/);
+  assert.match(app, /offspringSummaryOf\(a\)/);
+  assert.doesNotMatch(app, /const offCard =/);
+  // نموذج التعديل: مجموعات متقاربة، لون ظاهر لا مطوي، حفظ وإلغاء ثابتان
+  assert.match(app, /البيانات الأساسية[\s\S]*الحالة والخروج[\s\S]*الرقم والترقيم[\s\S]*النسب[\s\S]*ملاحظات[\s\S]*edit-actions[\s\S]*cancelBtn[\s\S]*saveBtn/);
+  assert.match(app, /fInput\('لون البهيمة', 'f_color'/);
+  assert.doesNotMatch(app, /extraToggle|تفاصيل إضافية \(لون البهيمة\)/);
+  assert.match(css, /\.edit-actions \{ position: sticky/);
+  assert.match(css, /\.form-grid \{ display: grid; grid-template-columns: 1fr 1fr/);
 });

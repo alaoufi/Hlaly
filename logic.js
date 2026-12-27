@@ -988,6 +988,26 @@
     var idx = index || relationIndex(animals);
     return (idx.offspringByParent[parent.id] || []).slice();
   }
+  /* ملخص إنجاب مركزي واحد: قائمة الإنجاب وكفاءته وعدد الولادات وإجمالي
+     المواليد والمشاركة/الطباعة كلها من العلاقات نفسها، فلا عدد بلا قائمة
+     ولا قائمة تختلف عن العدد. الترتيب: الأحدث ولادة أولاً، والتوائم
+     (نفس تاريخ الولادة) متجاورة بترتيب سجلها، وبلا تاريخ ميلاد آخر القائمة. */
+  function offspringSummary(parent, animals, index) {
+    var list = offspringOf(parent, animals, index).sort(function (x, y) {
+      var bx = String(x.birth || ''), by = String(y.birth || '');
+      if (!!bx !== !!by) return bx ? -1 : 1;
+      return by.localeCompare(bx) || (idOf(x) - idOf(y));
+    });
+    var birthDates = [];
+    list.forEach(function (o) { if (o.birth && birthDates.indexOf(o.birth) < 0) birthDates.push(o.birth); });
+    birthDates.sort();
+    return {
+      list: list, total: list.length, parities: birthDates.length, birthDates: birthDates,
+      lastBirth: birthDates.length ? birthDates[birthDates.length - 1] : null,
+      numbered: list.filter(function (o) { return String(o.code || '').trim(); }),
+      unnumbered: list.filter(function (o) { return !String(o.code || '').trim(); }),
+    };
+  }
   function sireTextMatches(text, sire) {
     var t = String(text || '').trim(); if (!t || !sire) return false;
     var parts = [t].concat(t.indexOf(' - ') >= 0 ? t.split(' - ').map(function (x) { return x.trim(); }) : []);
@@ -1348,6 +1368,7 @@
     parentAnimalOf: parentAnimalOf,
     relationIndex: relationIndex,
     offspringOf: offspringOf,
+    offspringSummary: offspringSummary,
     sireTextMatches: sireTextMatches,
     externalSireOffspring: externalSireOffspring,
     isUnnumbered: isUnnumbered,
