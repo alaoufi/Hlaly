@@ -729,7 +729,7 @@ test('تعارض المعرّفات منفصل: شريحة ووسم ورقم ب�
   assert.deepEqual(L.findCodeColorConflicts(arr, { code:'22', idkind:'name' }), []);
 });
 
-test('استعادة: حقول مجهولة تُحذف، وتكرار/غياب رقم لا يصادم العلاقات', () => {
+test('استعادة: حقول مجهولة من نسخة أحدث تُحفظ لا تُحذف، وتكرار/غياب رقم لا يصادم العلاقات', () => {
   const { payload, report } = L.normalizeRestorePayload({ animals: [
     { id:1, code:'1', type:'goat', sex:'female', unknown_field:'x' },
     { id:1, code:'2', type:'goat', sex:'female' },
@@ -737,9 +737,9 @@ test('استعادة: حقول مجهولة تُحذف، وتكرار/غياب �
   ], pregnancies: [{ id:9, animal_id:1, mating_id:5, bogus:1 }] });
   assert.equal(payload.animals.length, 3);
   assert.equal(new Set(payload.animals.map(a => a.id)).size, 3);
-  assert.equal(payload.animals[0].unknown_field, undefined);
+  assert.equal(payload.animals[0].unknown_field, 'x');   // لا حذف صامت لحقول نسخة أحدث
   assert.equal(payload.pregnancies[0].mating_id, 5);
-  assert.ok(report.droppedFields >= 2 && report.duplicateIds === 1 && report.missingIds === 1);
+  assert.ok(report.keptUnknownFields >= 2 && report.duplicateIds === 1 && report.missingIds === 1);
 });
 
 /* ===== الاحتساب المركزي وسببه وترتيب غير المرقّمة (ملاحظة المالك 2026-12-27) ===== */
@@ -1527,7 +1527,7 @@ test('محرر نصوص التطبيق: مفاتيح ثابتة وحفظ فور�
   assert.deepEqual(L.normalizeTextOverrides(null, registry), {});
   const pairs = L.textOverridePairs(registry, ov);
   assert.equal(L.applyTextOverrides('🐏 فحل', pairs), 'فحلي');
-  assert.equal(L.applyTextOverrides('الغرض: 🐏 فحل', pairs), 'الغرض: فحلي');
+  assert.equal(L.applyTextOverrides('الغرض: 🐏 فحل', pairs), 'الغرض: 🐏 فحل');   // لا استبدال جزئياً داخل نص آخر/بيانات مالك
   assert.match(app, /function screenTexts\(\)/);
   assert.match(app, /texts: \{ t: 'محرر نصوص التطبيق'/);
   assert.match(app, /✏️ محرر نصوص التطبيق', '#\/texts'/);
@@ -1557,7 +1557,7 @@ test('صفوف التفاصيل لا تنضغط وشرح الاحتساب مخت
   assert.match(L.countedInfo(bought48, ctx).label, /أصبحت من الحظيرة: كل ما ينطبق/);
   const young = { status: 'present', source: 'born', sex: 'male', birth: '2026-09-27' };
   assert.equal(L.countedInfo(young, ctx).short, 'تابع لأمه (صغيرة)');
-  assert.match(app, /row\('المكان', countedShortLabel\(a\)\)/);
+  assert.match(app, /row\('الاحتساب', countedShortLabel\(a\)\)/);
   assert.match(app, /row\('الاحتساب في الحظيرة', countedLabel\(a\)\)/);
   assert.doesNotMatch(app.slice(app.indexOf('function conflictCard'), app.indexOf('function sexTerm')), /countedLabel\(a\)/);
 });
@@ -1620,4 +1620,52 @@ test('فصل المباع/النافق عن الحظيرة: قوائم وفلا�
   assert.doesNotMatch(app, /إجمالي كل السجلات \(كل الحالات/);
   assert.match(guide, /تصحيح الرجوع إن كان الخروج بالخطأ من بطاقتها هنا فقط/);
   assert.match(guide, /لا رجوع من بطاقة البهيمة ولا من «✎ تعديل»/);
+});
+
+test('المكان حظيرة فقط ومعدّ للبيع غرض: قعود فحل مكانها القديم معدّ للبيع', () => {
+  const pens = [{id:1,name:'الإبل',type:'camel'},{id:9,name:'💰 معدّ للبيع',type:'camel',system:'sale'}];
+  const qaud = A(1,{type:'camel',sex:'male',status:'present',pen_id:9,purpose:'sire',designation:'raise',code:'1'});
+  const saleOld = A(2,{type:'camel',sex:'male',status:'present',pen_id:9,code:'2'});
+  const normal = A(3,{type:'camel',sex:'female',status:'present',pen_id:1,code:'3'});
+  assert.equal(L.isSalePenDef(pens[1]), true);
+  assert.equal(L.placePenOf(qaud, pens), null);            // المكان ليس معدّ للبيع
+  assert.equal(L.placePenOf(normal, pens).name, 'الإبل');  // المكان اسم الحظيرة
+  assert.equal(L.canonicalPurpose(qaud, pens), 'sire');    // الغرض الصريح فحل يبقى
+  assert.equal(L.purposeLabel(qaud, pens), '🐏 فحل');
+  assert.equal(L.canonicalPurpose(saleOld, pens), 'sale'); // قديم مكانها معدّ للبيع يُقرأ غرضاً
+  assert.equal(L.isForSale(saleOld, pens), true);
+  assert.equal(L.animalInPen(qaud, 9, pens), false);
+  assert.deepEqual(ids(L.penMembers([qaud,normal], 1, pens, () => true).items), [3]);
+  assert.deepEqual(ids(L.filterAnimals([qaud,saleOld,normal], {saleOnly:true, pens}, () => true)), [2]);
+  assert.deepEqual(ids(L.filterAnimals([qaud,saleOld,normal], {noPenOnly:true, pens}, () => true)), [1,2]);
+  const arch = L.archiveBreakdown([A(4,{type:'camel',status:'sold',pen_id:9,sale_date:'2026-12-01'})],
+    [{k:'camel',ar:'إبل'}], pens);
+  assert.equal(arch.sections[0].statuses[0].pens[0].penName, 'بدون حظيرة سابقة');
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.doesNotMatch(app, /ensureSalePen/);
+  assert.match(app, /placePenOf\(a, loadPens\(\)\)/);
+  assert.match(app, /row\('الاحتساب', countedShortLabel\(a\)\)/);
+  assert.doesNotMatch(app, /row\('المكان', countedShortLabel/);
+});
+
+test('استعادة نسخة حالية: كل حقول العلاج والحمل والمصروف ونوع التطعيم تبقى', () => {
+  const { payload } = L.normalizeRestorePayload({
+    animals: [{ id:1, code:'1', type:'goat', sex:'female', pen_transfer_skip: 7 }],
+    treatments: [{ id:2, animal_id:1, treatment_type:'مضاد', med_name:'أوكسي', withdrawal_days:14, next_due:'2027-01-01', action:'إبرة' }],
+    pregnancies: [{ id:3, animal_id:1, abort_date:'2026-12-01', abort_cause:'سبب', abort_gest_days:40 }],
+    expenses: [{ id:4, kind:'feed', category:'علف', note:'ملاحظة', recurring:true, amount:100 }],
+    vaccineTypes: [{ id:5, name:'لقاح', usage:'استخدام', dose:'2مل', validity_days:365, milk_withdrawal_days:3, meat_withdrawal_days:21, species:['ماعز'], source:'مصدر' }],
+    medstock: [{ id:6, name:'دواء', low:2 }],
+    notes: [{ id:7, title:'عنوان', detail:'تفصيل' }],
+  });
+  assert.equal(payload.animals[0].pen_transfer_skip, 7);
+  assert.equal(payload.treatments[0].med_name, 'أوكسي');
+  assert.equal(payload.treatments[0].withdrawal_days, 14);
+  assert.equal(payload.pregnancies[0].abort_cause, 'سبب');
+  assert.equal(payload.expenses[0].category, 'علف');
+  assert.equal(payload.vaccineTypes[0].meat_withdrawal_days, 21);
+  assert.deepEqual(payload.vaccineTypes[0].species, ['ماعز']);
+  assert.equal(payload.medstock[0].low, 2);
+  assert.equal(payload.notes[0].title, 'عنوان');
 });

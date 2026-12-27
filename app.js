@@ -19,7 +19,7 @@ const EXIT = MrahiLogic.ANIMAL_EXIT_OPTIONS;
 // يقرأ القديم ذا الحقلين (purpose+designation) ويكتبهما متزامنين للتوافق.
 const PURPOSE = [{ k: 'sire', ar: '🐏 فحل' }, { k: 'sale', ar: '💰 معدّ للبيع' }, { k: 'raise', ar: '🌱 تربية' }];
 const purposeOptions = (sex) => sex === 'male' ? PURPOSE : PURPOSE.filter(x => x.k !== 'sire');
-const purposeLabelOf = (a) => MrahiLogic.purposeLabel(a);
+const purposeLabelOf = (a) => MrahiLogic.purposeLabel(a, loadPens());   // «معدّ للبيع» غرض لا مكان
 // إعادة بناء خيارات الغرض عند تغيير الجنس مع إبقاء المختار إن صلح (فحل لأنثى يصير تربية)
 function syncPurposeSelect(id, sex) {
   const el = document.getElementById(id); if (!el) return;
@@ -470,7 +470,7 @@ const num = (id) => parseInt(val(id), 10) || 0;
 function fInput(label, id, v, type = 'text', extra = '', cls = '') { return `<div class="field ${cls}"><label>${label}</label><input id="${id}" type="${type}" value="${esc(v == null ? '' : v)}" ${extra}></div>`; }
 function fTextarea(label, id, v) { return `<div class="field"><label>${label}</label><textarea id="${id}">${esc(v || '')}</textarea></div>`; }
 function fSelect(label, id, options, selected, blank, extra = '', cls = '') {
-  const opts = (blank ? `<option value="">${blank}</option>` : '') + options.map(o => `<option value="${o.k}" ${o.k === selected ? 'selected' : ''}>${o.ar}</option>`).join('');
+  const opts = (blank ? `<option value="">${esc(blank)}</option>` : '') + options.map(o => `<option value="${esc(o.k)}" ${String(o.k) === String(selected) ? 'selected' : ''}>${esc(o.ar)}</option>`).join('');
   return `<div class="field ${cls}"><label>${label}</label><select id="${id}" ${extra}>${opts}</select></div>`;
 }
 function fAnimalSelect(label, id, selectedId, list, blank = '— اختر —', showType = false) {
@@ -659,7 +659,7 @@ async function openScanner(onCode) {
 /* ===== الحالة العامة ===== */
 let sb = null;        // عميل قاعدة البيانات المحلية (IndexedDB) — واجهة موحّدة from/rpc
 let me = null;        // صف العضو الحالي (الصلاحيات)
-const C = { animals: [], matings: [], pregnancies: [], births: [], vaccineTypes: [], vaccinations: [], treatments: [], treatmentTypes: [], backups: [], types: [], tips: [], expenses: [], medstock: [] };
+const C = { animals: [], matings: [], pregnancies: [], births: [], vaccineTypes: [], vaccinations: [], treatments: [], treatmentTypes: [], backups: [], types: [], tips: [], notes: [], expenses: [], medstock: [] };
 // جداول الحلال المعزولة بالمالك — تُحفظ نسخة خام في C._<key> ويُعرض في التطبيق حلالي فقط
 const HERD_KEYS = ['animals', 'matings', 'pregnancies', 'births', 'vaccinations', 'treatments', 'expenses', 'medstock'];
 const TABLES = {
@@ -779,7 +779,7 @@ function conflictCard(a) {
     a.tag_color ? row('🎨 لون الرقم/الوسم', esc(a.tag_color) + colorDot(a.tag_color)) : '',
     a.tag_place ? row('📍 مكان الرقم', esc(tagPlaceLabel(a.tag_place))) : '',
     !isExited(a) && purposeLabelOf(a) ? row('الغرض', purposeLabelOf(a)) : '',
-    isExited(a) ? row('الحالة', arOf(STATUS, a.status) + (exitDateOf(a) ? ' — ' + fmtDate(exitDateOf(a)) : '')) : row('المكان', countedShortLabel(a)),
+    isExited(a) ? row('الحالة', arOf(STATUS, a.status) + (exitDateOf(a) ? ' — ' + fmtDate(exitDateOf(a)) : '')) : row('الاحتساب', countedShortLabel(a)),
     off ? row('👶 عدد إنجابها', String(off)) : '',
     a.notes ? row('ملاحظات', esc(a.notes)) : '',
   ].filter(Boolean).join('');
@@ -959,6 +959,10 @@ async function loadAll() {
     const tp = await sb.from('mrahi_tips').select('*');
     C.tips = tp.error ? [] : (tp.data || []);
   } catch (e) { C.tips = []; }
+  try {
+    const nt = await sb.from('mrahi_notes').select('*');
+    C.notes = nt.error ? [] : (nt.data || []);
+  } catch (e) { C.notes = []; }
   try { await sb.rpc('mrahi_purge_trash'); } catch (e) { /* تنظيف أفضل جهد */ }
   maybeRefreshNotifications();   // أفضل جهد، غير مُنتظَرة — تُحدّث إشعارات الجهاز المجدولة إن كان الإذن ممنوحاً
 }
@@ -1231,6 +1235,10 @@ async function autoUpgradeLibrary() {
 }
 // تذكير بعد أي تعديل: هل أخذت نسخة احتياطية؟ شريط صغير بزر أخذ نسخة فورية أو تأجيل
 let _backupReminderTimer = null, _suppressBackupReminder = false, _mirrorTimer = null;
+function scheduleMirrorBackup() {
+  clearTimeout(_mirrorTimer);
+  _mirrorTimer = setTimeout(() => { writeMirrorBackup().catch(() => {}); }, 1500);
+}
 function markDataChanged() {
   if (_suppressBackupReminder) return;
   clearTimeout(_backupReminderTimer);
@@ -1583,7 +1591,7 @@ async function guard(fn, opts = {}) {
   }
   toast('جارٍ الحفظ… انتظر لحظات');
   try {
-    const r = await MrahiLogic.withTimeout(Promise.resolve().then(fn), opts.timeout || 12000, opts.label || 'الحفظ');
+    const r = opts.timeout === 0 ? await fn() : await MrahiLogic.withTimeout(Promise.resolve().then(fn), opts.timeout || 12000, opts.label || 'الحفظ');   // timeout:0 لعمليات طويلة كالاستعادة: لا فشل وهمي والعمل مستمر
     return r === undefined ? true : r;
   } catch (e) {
     const msg = (e.message || '' + e);
@@ -1765,7 +1773,7 @@ const ROUTES = {
   festivals: { t: 'دليل المهرجانات', back: true, fn: screenFestivals },
   exchange: { t: 'تبادل المعلومات', back: true, fn: screenExchange },
   trash: { t: 'سلة المحذوفات', back: true, fn: screenTrash },
-  archive: { t: 'الأرشيف', back: true, fn: screenArchive },
+  archive: { t: 'المباع/النافق — الأرشيف', back: true, fn: screenArchive },
   editlog: { t: 'سجل التعديلات', back: true, fn: screenEditLog },
   notes: { t: 'دفتر الملاحظات', back: true, fn: screenNotes },
   tips: { t: 'النصائح والمعلومات', back: true, fn: screenTips },
@@ -1848,7 +1856,7 @@ function screenHome() {
       stat('data-born="all"', born.length, '📦 مجموع المواليد' + (speciesCountText(born) ? '<br><span style="font-size:.72rem">' + speciesCountText(born) + '</span>' : '')),
     ])}
     ${statRow(4, [
-      stat('data-sale="1"', forSale, '💰 معدّ للبيع' + (speciesCountText(pres.filter(a => MrahiLogic.isForSale(a))) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres.filter(a => MrahiLogic.isForSale(a))) + '</span>' : '')),
+      stat('data-sale="1"', forSale, '💰 معدّ للبيع' + (speciesCountText(pres.filter(a => MrahiLogic.isForSale(a, loadPens()))) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres.filter(a => MrahiLogic.isForSale(a, loadPens()))) + '</span>' : '')),
       stat('data-sfilter="sold"', sold, 'مباعة' + (speciesCountText(C.animals.filter(a => a.status === 'sold')) ? '<br><span style="font-size:.72rem">' + speciesCountText(C.animals.filter(a => a.status === 'sold')) + '</span>' : '')),
       stat('data-sfilter="dead"', dead, 'نافقة' + (speciesCountText(C.animals.filter(a => a.status === 'dead')) ? '<br><span style="font-size:.72rem">' + speciesCountText(C.animals.filter(a => a.status === 'dead')) + '</span>' : '')),
       stat('data-go="#/inspect"', '📊', 'إحصائيات'),
@@ -1923,9 +1931,9 @@ function penTransferCandidates() {
     if (a.status !== 'present' || !a.type) return;
     const r = countRuleFor(a.type);
     const destId = a.sex === 'male' ? r.malePenId : (a.sex === 'female' ? r.femalePenId : null);
-    if (destId == null || a.pen_id === destId) return;
+    if (destId == null || a.pen_id === destId || MrahiLogic.isSalePenDef(penById(destId))) return;   // وجهة قديمة «معدّ للبيع» غرض لا مكان يُنقل إليه
     const ageReady = r.mode === 'age' && r.age > 0 && a.birth && ageMonths(a.birth) >= r.age;
-    const saleReady = a.sex === 'male' && MrahiLogic.isForSale(a);
+    const saleReady = a.sex === 'male' && MrahiLogic.isForSale(a, loadPens());
     const countedReady = isHerdMember(a); // المحتسَبة عضو حظيرة كامل ولو صغيرة
     if (!ageReady && !saleReady && !countedReady) return;
     if (a.pen_transfer_skip === destId) return;   // جرى تجاهله لهذه الوجهة بعينها
@@ -2316,6 +2324,7 @@ function penFilterHtml(baseFn) {
   const groups = types.map(t => {
     const inType = present.filter(a => a.type === t.k);
     const pens = allPens()
+      .filter(p => !MrahiLogic.isSalePenDef(p))
       .map(p => ({ p, n: inType.filter(a => MrahiLogic.animalInPen(a, p.id, allPens())).length }))
       .filter(x => x.n > 0 && (!x.p.type || x.p.type === t.k || x.n > 0))
       .sort((a, b) => a.p.name.localeCompare(b.p.name, 'ar'));
@@ -2563,7 +2572,7 @@ function screenAnimals() {
   const onlyRealNewborn = RQ ? RQ.onlyRealNewborn : false, onlyCounted = RQ ? RQ.onlyCounted : false;
   const reqBar = RQ ? `<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--green-l)"><span class="li-title" style="margin:0">📌 عرض: ${RQ.label}</span><button class="btn sm outline" id="reqClear">✕ عرض الكل</button></div>` : '';
   const pens = allPens();
-  const baseOpts = { type: F.type, sourceSel: F.sourceSel, sexSel: F.sexSel, saleOnly: !!F.saleOnly, noPenOnly: F.noPenOnly, productionOnly: F.productionOnly,
+  const baseOpts = { pens: loadPens(), type: F.type, sourceSel: F.sourceSel, sexSel: F.sexSel, saleOnly: !!F.saleOnly, noPenOnly: F.noPenOnly, productionOnly: F.productionOnly,
     penId: F.penId, penIds: F.penId && parsePenFilter(F.penId).pen !== 'none' ? MrahiLogic.penDescendantIds(pens, parsePenFilter(F.penId).pen) : null,
     validPenIds: pens.map(x => Number(x.id)), unnumberedOnly: F.unnumberedOnly, codeSearch: F.codeSearch,
     onlyRealNewborn, onlyCounted, showUncounted: RQ || animalShowUncountedOverride ? true : showUncountedInList(), isNewborn };
@@ -2965,27 +2974,18 @@ function addPen(name, type, parentId) {
   l.push(pen); savePens(l);
   return pen.id;
 }
-// حظيرة نظام تلقائية «معدّ للبيع» لكل نوع — تُنشأ مرة واحدة عند الحاجة (بلا تدخّل يدوي)، وتظهر في شاشة إدارة
-// الحظائر فقط أثناء وجود بهائم عليها فعلياً (تختفي تلقائياً من القائمة عند خلوّها — لكنها تبقى خياراً متاحاً دائماً).
-function ensureSalePen(typeKey) {
-  const l = loadPens();
-  const ex = l.find(p => p.system === 'sale' && p.type === (typeKey || ''));
-  if (ex) return ex.id;
-  const pen = { id: nextPenId(), name: '💰 معدّ للبيع', type: typeKey || '', parentId: null, system: 'sale' };
-  l.push(pen); savePens(l);
-  return pen.id;
-}
+// لا حظيرة نظام «معدّ للبيع»: الغرض غرض، والمكان اسم الحظيرة فقط (قرار مالك 2026-12-27).
 function penById(id) { if (id == null || id === '') return null; const n = typeof id === 'number' ? id : parseInt(id, 10); return allPens().find(p => p.id === n) || null; }
 // الحظائر الرئيسية (بلا أب) لنوعٍ معيّن — تُستخدم كخيارات «تنتمي إلى» عند إنشاء فرع
 function rootPensForType(typeKey) { return allPens().filter(p => p.parentId == null && (!p.type || p.type === typeKey)); }
 function penChildren(id) { return allPens().filter(p => p.parentId === id); }
 // اسم حظيرة البهيمة الحالي (يُقرأ دائماً من تعريف الحظيرة عبر رقمها — لا يوجد نص مخزَّن على البهيمة نفسها)
-function animalPenName(a) { const p = a && a.pen_id != null ? penById(a.pen_id) : null; return p ? p.name : ''; }
+function animalPenName(a) { const p = MrahiLogic.placePenOf(a, loadPens()); return p ? p.name : ''; }   // المكان اسم الحظيرة فقط؛ حظيرة نظام «معدّ للبيع» ليست مكاناً
 // خيارات حقل الحظيرة: كل فرع نصّه يذكر اسم رئيسيته صراحةً داخل نص الخيار نفسه (بدل الاعتماد على optgroup فقط) —
 // يضمن ظهورها بوضوح مهما اختلف عرض قائمة الاختيار الأصلية على الجهاز. القيمة المخزَّنة في كل <option> هي رقم الحظيرة.
 function penOptions(selectedId, typeKey) {
   const sel = selectedId != null && selectedId !== '' ? (typeof selectedId === 'number' ? selectedId : parseInt(selectedId, 10)) : null;
-  const defs = allPens().filter(p => !p.type || p.type === typeKey);
+  const defs = allPens().filter(p => !MrahiLogic.isSalePenDef(p) && (!p.type || p.type === typeKey));   // «معدّ للبيع» غرض لا حظيرة تُختار مكاناً
   const roots = defs.filter(p => p.parentId == null).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   const seen = new Set();
   let opts = '';
@@ -2997,7 +2997,7 @@ function penOptions(selectedId, typeKey) {
   });
   // فروع أبوها من نوع حلال آخر (نادر) — تُعرض احتياطاً حتى لا تختفي
   defs.filter(p => p.parentId != null && !seen.has(p.id)).forEach(p => { seen.add(p.id); const parentName = (penById(p.parentId) || {}).name || '؟'; opts += `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(parentName)} ↳ ${esc(p.name)}</option>`; });
-  if (sel != null && !seen.has(sel)) { const stalePen = penById(sel); if (stalePen) opts = `<option value="${sel}" selected>${esc(stalePen.name)}</option>` + opts; }
+  if (sel != null && !seen.has(sel)) { const stalePen = penById(sel); if (stalePen && !MrahiLogic.isSalePenDef(stalePen)) opts = `<option value="${sel}" selected>${esc(stalePen.name)}</option>` + opts; }
   return '<option value="">— حدّد الحظيرة —</option>' + opts + '<option value="__new__">➕ حظيرة جديدة…</option>';
 }
 // حقل الحظيرة بلا عنوان (أول خيار «حدّد الحظيرة» يقوم مقام العنوان)
@@ -3071,7 +3071,7 @@ function screenAnimalEdit(arg) {
       ${forceSire ? '<input type="hidden" id="f_sex" value="male">' : fSelect('الجنس', 'f_sex', SEX, a ? a.sex : 'female')}
       ${penField('f_pen', a ? a.pen_id : null, a ? a.type : (animalFilter || 'sheep'), 'الحظيرة')}
       ${fSelect('المصدر', 'f_source', SOURCE, a ? (SOURCE.some(x => x.k === a.source) ? a.source : 'unknown') : 'purchased')}
-      <div id="purposeBox">${fSelect('الغرض', 'f_purpose', purposeOptions(forceSire ? 'male' : (a ? a.sex : 'female')), a ? MrahiLogic.canonicalPurpose(a) : (forceSire ? 'sire' : ''), '— غير محدّد —')}</div>
+      <div id="purposeBox">${fSelect('الغرض', 'f_purpose', purposeOptions(forceSire ? 'male' : (a ? a.sex : 'female')), a ? MrahiLogic.canonicalPurpose(a, loadPens()) : (forceSire ? 'sire' : ''), '— غير محدّد —')}</div>
       ${fInput('تاريخ الميلاد (اختياري للمشترى)', 'f_birth', a && a.birth, 'date')}
       ${fInput('الاسم/المسمى (معرّف ظاهر قابل للبحث)', 'f_name', a && a.name)}
       ${fInput('لون البهيمة', 'f_color', a && a.color)}
@@ -5370,7 +5370,7 @@ function snapshot(kind) {
     exportedAt: new Date().toISOString(),
     animals: C.animals, matings: C.matings, pregnancies: C.pregnancies, births: C.births,
     vaccineTypes: C.vaccineTypes, vaccinations: C.vaccinations, treatments: C.treatments,
-    treatmentTypes: C.treatmentTypes, expenses: C.expenses, medstock: C.medstock, types: C.types, settings,
+    treatmentTypes: C.treatmentTypes, expenses: C.expenses, medstock: C.medstock, types: C.types, notes: C.notes || [], tips: C.tips || [], settings,
   };
 }
 // المجلد الخاص القديم داخل التطبيق: للقراءة والترحيل فقط، لا يُكتب فيه أي نسخة جديدة
@@ -5465,14 +5465,16 @@ async function saveManualBackupExternal(label, interactive) {
 }
 // الموازية: ملف واحد ثابت يُكتب فوق نفسه، لا تراكم ولا تكرار
 let _mirrorBusy = false;
+let _mirrorDirty = false;
 async function writeMirrorBackup() {
-  if (_mirrorBusy || !sfPlugin() || !C.animals.length) return false;
+  if (_mirrorBusy) { _mirrorDirty = true; return false; }   // آخر حالة لا تضيع: إعادة بعد انتهاء الجارية
+  if (!sfPlugin() || !C.animals.length) return false;
   if (!(await sfGetFolder())) return false;
   _mirrorBusy = true;
   try {
     const snap = snapshot('mirror'); snap.backupFile = MIRROR_BACKUP_FILE;
     return await saveBackupFileSmart(MIRROR_BACKUP_FILE, JSON.stringify(snap, null, 2), false);
-  } finally { _mirrorBusy = false; }
+  } finally { _mirrorBusy = false; if (_mirrorDirty) { _mirrorDirty = false; scheduleMirrorBackup(); } }
 }
 // ترحيل ما حُفظ سابقًا داخل التطبيق (ملفات خاصة + نسخ داخلية) إلى المجلد الخارجي،
 // بلا تكرار (الاسم نفسه يُتخطى)، ولا يُحذف الخاص إلا بعد تحقق الخارجي بقراءته ومقارنة طوله.
@@ -5772,6 +5774,8 @@ async function applyRestorePayload(p) {
       for (const tt of (p.treatmentTypes || [])) await dbInsert('treatmentTypes', stripIds(tt, ['id']));
       for (const ex of (p.expenses || [])) { await dbInsert('expenses', remap(stripIds(ex, ['id']), { animal_id: idMap })); tick('المصروفات'); }
       for (const ms of (p.medstock || [])) { await dbInsert('medstock', stripIds(ms, ['id'])); tick('مخزون الأدوية'); }
+      if (Array.isArray(p.notes)) { await delChecked('mrahi_notes'); for (const n of p.notes) { const { error } = await sb.from('mrahi_notes').insert(stripIds(n, ['id'])); if (error) throw new Error('تعذّرت استعادة ملاحظة: ' + (error.message || error)); } }
+      if (Array.isArray(p.tips)) { await delChecked('mrahi_tips'); for (const n of p.tips) { const { error } = await sb.from('mrahi_tips').insert(stripIds(n, ['id'])); if (error) throw new Error('تعذّرت استعادة نصيحة: ' + (error.message || error)); } }
       if (p.settings && typeof p.settings === 'object') {
         BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
         _terms = null;
@@ -5815,7 +5819,7 @@ async function applyRestorePayload(p) {
           else if (e.tbl === 'animals') await sb.from('mrahi_edit_log').delete().eq('id', e.id);
         }
       } catch (e) {}
-    });
+    }, { timeout: 0, label: 'الاستعادة' });
     if (ok) {
       _lastRestoreCounts = counts;
       showRestoreProgress(counts.total, counts.total, 'اكتملت الاستعادة');
@@ -5880,7 +5884,7 @@ async function restoreFromFsFile(name) {
 function stripIds(obj, keys) {
   const o = Object.assign({}, obj);
   keys.forEach(k => delete o[k]);
-  delete o.created_at; delete o.created_by;
+  delete o.created_by;   // created_at يبقى: تاريخ الإدخال الأصلي لا تاريخ الاستعادة
   return o;
 }
 function remap(obj, maps) {
@@ -6174,7 +6178,7 @@ function renderInspect() {
     const bM = bornAll.filter(a => a.sex === 'male').length, bF = bornAll.filter(a => a.sex === 'female').length;
     const pM = boughtAll.filter(a => a.sex === 'male').length, pF = boughtAll.filter(a => a.sex === 'female').length;
     const sire = presentT.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire').length;
-    const forSale = presentT.filter(a => MrahiLogic.isForSale(a)).length;
+    const forSale = presentT.filter(a => MrahiLogic.isForSale(a, loadPens())).length;
     const pens = {}; presentT.forEach(a => { const key = a.pen_id != null && animalPenName(a) ? animalPenName(a) + ' (#' + a.pen_id + ')' : '— بلا حظيرة'; pens[key] = (pens[key] || 0) + 1; });
     const penList = Object.entries(pens).sort((x, y) => y[1] - x[1]);
     // حظائر رئيسية مقسّمة لفروع (مثلاً حظيرة واحدة مقسّمة حسب الرعاية: ذكور/إناث صغار/حمل) — تُعرض كمربعات بإجمالي كل رئيسية مع فروعها
@@ -6211,7 +6215,7 @@ function renderInspect() {
         <div class="stat blue"><div class="n">${f}</div><div class="l">إناث (من كل الموجود ${presentT.length})</div></div>
         <div class="stat amber"><div class="n">${m}</div><div class="l">ذكور (من كل الموجود ${presentT.length})</div></div>
       </div>
-      ${(sire || forSale) ? `<div class="card"><h3>♂ الذكور حسب الغرض — ${esc(arOf(TYPES, TK))}</h3>${crow('🐏 فحول للقطيع', presentT.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire'))}${crow('💰 معدّ للبيع', presentT.filter(a => MrahiLogic.isForSale(a)))}</div>` : ''}
+      ${(sire || forSale) ? `<div class="card"><h3>♂ الذكور حسب الغرض — ${esc(arOf(TYPES, TK))}</h3>${crow('🐏 فحول للقطيع', presentT.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire'))}${crow('💰 معدّ للبيع', presentT.filter(a => MrahiLogic.isForSale(a, loadPens())))}</div>` : ''}
       ${bornAll.length ? `<div class="card"><h3>👶 الإنتاج عندي بدون المشترى — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('ذكور', bornAll.filter(a => a.sex === 'male'))}${crow('إناث', bornAll.filter(a => a.sex === 'female'))}${crow('غير محدّد الجنس', bornAll.filter(a => a.sex !== 'male' && a.sex !== 'female'))}${crow('المجموع', bornAll)}</div>` : ''}
       ${boughtAll.length ? `<div class="card"><h3>🛒 المشترى — ${esc(arOf(TYPES, TK))} منفصلة عن الإنتاج</h3>${crow('ذكور', boughtAll.filter(a => a.sex === 'male'))}${crow('إناث', boughtAll.filter(a => a.sex === 'female'))}${crow('غير محدّد الجنس', boughtAll.filter(a => a.sex !== 'male' && a.sex !== 'female'))}${crow('المجموع', boughtAll)}</div>` : ''}${presentT.filter(a => a.source === 'gift').length ? `<div class="card"><h3>🎁 اهداء — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('المجموع', presentT.filter(a => a.source === 'gift'))}</div>` : ''}${unknownAll.length ? `<div class="card"><h3>❓ مجهول المصدر — ${esc(arOf(TYPES, TK))} يحتاج تصنيفاً</h3>${crow('المجموع', unknownAll)}</div>` : ''}
       <div class="card"><h3>🎂 توزيع الأعمار — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('صغار (أقل من ٦ أشهر)', withBirth.filter(a => ageMonths(a.birth) < 6))}${crow('من ٦ لـ ١٢ شهر', withBirth.filter(a => { const mo = ageMonths(a.birth); return mo >= 6 && mo < 12; }))}${crow('بالغة (سنة فأكثر)', withBirth.filter(a => ageMonths(a.birth) >= 12))}${crow('بلا تاريخ ميلاد', presentT.filter(a => !a.birth))}</div>
@@ -6665,7 +6669,6 @@ function screenCountAge() {
     <div class="muted" style="margin-bottom:8px">لكل نوع: <b>عمر حدّ البلوغ</b> — متى يُحتسب المولود ضمن «في الحظيرة» (<b>عند عمر</b>: تلقائياً عند بلوغه، <b>يدوي</b>: لا يُحتسب حتى تضيفه بنفسك). أصغر من ذلك «يتبع أمّه». المشترى/الاهداء يُحتسب دائماً. <b>حظيرة الوجهة</b> (اختياري) — إن حُدّدت، ستظهر لك البهيمة في 🔔 التنبيهات مقترَحاً نقلها إليها فور بلوغها هذا العمر (أو فور ضبط الغرض «معدّ للبيع»)، وتنقلها بنفسك بضغطة تأكيد — لا نقل صامت.</div>
     ${TYPES.map(t => {
       const r = countRuleFor(t.k);
-      ensureSalePen(t.k);   // تضمن وجود «💰 معدّ للبيع» كخيار جاهز دائماً في قائمتَي حظيرة الوجهة أدناه
       return `<div class="card"><h3>${esc(t.ar)}</h3>${fSelect('طريقة الاحتساب', 'cm_' + t.k, MODES, r.mode)}<div id="cab_${t.k}">${fInput('العمر (أشهر) — صفر = يُحتسب الجميع', 'ca_' + t.k, r.age || '', 'number', 'min="0" inputmode="numeric"')}</div>${fSelect('تنطبق على', 'cas_' + t.k, SEXSCOPE, r.sex)}
         <div class="field"><label>🐏 حظيرة وجهة الذكور (عند بلوغ العمر، أو عند ضبط غرضهم «معدّ للبيع»)</label>${penField('pm_' + t.k, r.malePenId, t.k)}</div>
         <div id="pf_box_${t.k}"><div class="field"><label>♀️ حظيرة وجهة الإناث (عند بلوغ العمر)</label>${penField('pf_' + t.k, r.femalePenId, t.k)}</div></div>
@@ -7249,6 +7252,7 @@ async function startLocalMode() {
   if (!location.hash) location.hash = '#/home';
   render();
   ensureNotifPermissionOnce();   // أفضل جهد، غير مُنتظَرة — لا تُبطئ فتح التطبيق
+  autoRotateBackup().catch(() => {});   // نسخة دورية مرة باليوم + بانر المجلد عند الإقلاع
 }
 
 async function init() {

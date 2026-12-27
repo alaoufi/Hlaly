@@ -102,7 +102,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 
 /* Chips — كثيفة ومتقاربة عمداً (صفوف فلاتر متعدّدة قد تتكرّر عدّة مرّات في نفس الشاشة) */
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.chip { overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; border: 1px solid var(--green-l); background: #fff; color: var(--green-d); padding: 5px 11px; border-radius: 999px; font-size: .78rem; cursor: pointer; min-height: 30px; display: inline-flex; align-items: center; }
+.chip { overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; border: 1px solid var(--green-l); background: #fff; color: var(--green-d); padding: 7px 12px; border-radius: 999px; font-size: .8rem; cursor: pointer; min-height: 38px; display: inline-flex; align-items: center; }
 .chip.active { background: var(--green); color: #fff; border-color: var(--green); }
 .chip:focus-visible, .btn:focus-visible, .nav-item:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 /* تبويبات سجل البهيمة: صف قابل للتمرير أفقياً بدل الالتفاف */
@@ -141,7 +141,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .aux-btn.listening { background: var(--green-l); border-color: var(--green); animation: micpulse 1s infinite; }
 @keyframes micpulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 .hint { color: var(--green); font-size: .85rem; margin-top: 4px; }
-.check { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; min-height: 24px; }
+.check { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0; min-height: 44px; cursor: pointer; }
 .check input { width: auto; }
 .bulk-row { display: flex; align-items: center; gap: var(--sp-2); padding: 11px 2px; border-bottom: 1px solid var(--border-soft); cursor: pointer; min-height: 44px; }
 .bulk-row:last-child { border-bottom: none; }
@@ -154,7 +154,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .btn.outline { background:#fff; color:var(--green); border:1.5px solid var(--green); }
 .btn.amber { background:var(--amber); color:#222; }
 .btn.danger { background:#fff; color:var(--danger); border:1.5px solid var(--danger); }
-.btn.sm { width:auto; padding:8px 14px; font-size:.9rem; min-height: 40px; }
+.btn.sm { width:auto; padding:9px 14px; font-size:.9rem; min-height: 44px; }
 .btn-row { display:flex; gap:var(--sp-2); flex-wrap:wrap; } .btn-row .btn { margin-top:0; }
 .btn-row .btn.sm { flex:1 1 auto; min-width:96px; min-height:44px; padding:9px 10px; }
 .fab { position:fixed; bottom:86px; inset-inline-start:16px; background:var(--green); color:#fff; border:0; border-radius:999px; padding:14px 20px; font-weight:700; box-shadow:var(--shadow-md); cursor:pointer; z-index:15; min-height: 48px; }
@@ -521,3 +521,10 @@ body.has-fab #app { padding-bottom: calc(154px + env(safe-area-inset-bottom)); }
 /* سطر النسب: الوسم مرسوم برابطه، والنص يلتف عند حدود الكلمات لا الحروف */
 .lineage-row { color: var(--green); font-weight: 600; overflow-wrap: break-word; word-break: normal; line-height: 1.6; }
 .lineage-row .ear-tag { vertical-align: middle; }
+
+/* محرر النصوص: حقول بلا .field */
+.input { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; background: #fff; color: var(--text); min-height: 44px; box-sizing: border-box; }
+textarea.input { min-height: 72px; resize: vertical; }
+/* روابط داخل الصفوف: هدف لمس أوسع بلا كسر السطر */
+.alink { padding: 4px 2px; }
+@media (max-height: 500px) { .gd-reading { min-height: 0 !important; } }

@@ -50,3 +50,21 @@ test('قاعدة قديمة: إضافة مولود تثبت بسجل وعدد، 
   assert.equal(final.data.length, 2);
   assert.equal(final.data.find(a => a.id === ins.data.id).counted_reason, 'إضافة يدوية');
 });
+
+test('إعادة إقلاع بعد إصلاح قاعدة برقم أعلى، وتحديث مفقود يفشل، وتصحيح رمز لا يُبتلع', async () => {
+  const fs2 = require('node:fs');
+  // وحدة جديدة = إقلاع جديد على القاعدة نفسها (قد تكون برقم 7 بعد الإصلاح)
+  eval(fs2.readFileSync(__dirname + '/../local-db.js', 'utf8'));
+  const sb2 = global.window.createMrahLocalClient();
+  const rows = await sb2.from('mrahi_animals').select('*');
+  assert.equal(rows.error, null, JSON.stringify(rows.error));
+  assert.ok(rows.data.length >= 2);
+  const missing = await sb2.from('mrahi_animals').update({ counted: true }).eq('id', 999999);
+  assert.ok(missing.error, 'تحديث سجل غير موجود يجب أن يفشل لا نجاح وهمي');
+  const ins = await sb2.from('mrahi_animals').insert({ type:'goat', sex:'male', status:'present', code:'77', client_token:'tok-fix-1' }).select().single();
+  assert.equal(ins.error, null);
+  const fixed = await sb2.from('mrahi_animals').insert({ type:'goat', sex:'female', status:'present', code:'78', client_token:'tok-fix-1' }).select().single();
+  assert.equal(fixed.data.id, ins.data.id);
+  assert.equal(fixed.data.code, '78');
+  assert.equal(fixed.data.sex, 'female');
+});

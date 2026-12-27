@@ -52,9 +52,10 @@
   function openDB() {
     if (_dbPromise) return _dbPromise;
     // إصلاح ذاتي: إن نقص أي متجر (مثلاً mrahi_expenses في قاعدة قديمة)، أعِد الفتح برقم نسخة أعلى لإنشائه.
-    _dbPromise = openAt(DB_VERSION).then(db => {
-      if (missingStores(db).length === 0) return db;
-      const next = db.version + 1;
+    // افتح بلا رقم أولاً: قاعدة أُصلحت سابقاً برقم أعلى (7) لا تُفتح برقم أقل
+    _dbPromise = openAt(null).then(db => {
+      if (db.version >= DB_VERSION && missingStores(db).length === 0) return db;
+      const next = Math.max(DB_VERSION, db.version + 1);
       db.close();
       return openAt(next);
     }).catch(e => { _dbPromise = null; throw e; }); // لا وعد فاشل محفوظ للأبد — إعادة المحاولة ممكنة
@@ -89,7 +90,7 @@
 
   const matchRow = (row, filters) => filters.every(([col, op, v]) => {
     const cell = row[col];
-    if (op === 'eq') return cell === v;
+    if (op === 'eq') return cell === v || (cell != null && v != null && String(cell) === String(v) && !isNaN(Number(cell)) && !isNaN(Number(v)));
     if (op === 'neq') return cell !== v;
     if (op === 'in') return Array.isArray(v) && v.includes(cell);
     return true;
@@ -144,7 +145,11 @@
         await writeTx(store, (os) => {
           // إصدار كل الطلبات متزامناً داخل المعاملة دون أي await بينها
           items.forEach((it, idx) => {
-            if (it && it.client_token && byToken[it.client_token]) { inserted[idx] = byToken[it.client_token]; return; }
+            if (it && it.client_token && byToken[it.client_token]) {
+              // إعادة محاولة بعد تصحيح: حدّث السجل نفسه بالحمولة الجديدة لا ابتلعها
+              const merged = Object.assign({}, byToken[it.client_token], it, { id: byToken[it.client_token].id });
+              os.put(merged); inserted[idx] = merged; byToken[it.client_token] = merged; return;
+            }
             const rec = Object.assign({}, it);
             if (rec.created_at == null && !KEY_STORES[store]) rec.created_at = new Date().toISOString();
             if (rec.updated_at == null && !KEY_STORES[store]) rec.updated_at = rec.created_at;
@@ -161,8 +166,9 @@
         const targets = all.filter(r => matchRow(r, this.filters));
         const payload = Object.assign({}, this._payload);
         if (payload.updated_at == null && !KEY_STORES[store]) payload.updated_at = new Date().toISOString();
+        if (!targets.length) return { data: null, error: { message: 'السجل غير موجود — لم يُحفظ شيء' } };
         await writeTx(store, (os) => { for (const r of targets) os.put(Object.assign({}, r, payload)); });
-        return { data: null, error: null };
+        return { data: targets, error: null };
       }
       if (this._op === 'upsert') {
         const conflict = this._onConflict;
@@ -181,8 +187,9 @@
         const all = await getAll(store);
         const targets = all.filter(r => matchRow(r, this.filters));
         const kp = KEY_STORES[store] || 'id';
+        if (!targets.length) return { data: null, error: { message: 'السجل غير موجود — لم يُحذف شيء' } };
         await writeTx(store, (os) => { for (const r of targets) os.delete(r[kp]); });
-        return { data: null, error: null };
+        return { data: targets, error: null };
       }
       return { data: null, error: null };
     }

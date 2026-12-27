@@ -192,7 +192,7 @@
         if (!list.length) return;
         var groups = {}, order = [];
         list.forEach(function (a) {
-          var key = a.pen_id == null || a.pen_id === '' ? 'none' : String(a.pen_id);
+          var key = a.pen_id == null || a.pen_id === '' || isSalePenDef(penById[String(a.pen_id)]) ? 'none' : String(a.pen_id);
           if (!groups[key]) {
             var def = key === 'none' ? null : penById[key];
             groups[key] = { penId: key === 'none' ? null : a.pen_id,
@@ -495,10 +495,30 @@
      كانا يظهران معاً من purpose وdesignation. التعريف المركزي هنا يقرأ القديم
      ذا الحقلين بلا فقد، ويكتب الحقلين متزامنين للتوافق مع الفلاتر والنسخ القديمة.
      الأولوية عند تعارض قديم: فحل للذكر، ثم بيع من أي حقل، ثم تربية. */
-  function canonicalPurpose(a) {
+  /* «معدّ للبيع» غرض لا مكان (قرار مالك 2026-12-27): حظيرة النظام القديمة
+     بهذا الاسم ليست حظيرة، فلا تظهر مكاناً ولا رابط قائمة ولا فلتر حظيرة.
+     بيانات قديمة pen_id عليها تُقرأ غرض بيع (ما لم يكن الغرض الصريح فحلاً
+     للذكر فيبقى فحلاً كما في لقطة القعود)، وحظيرتها الحقيقية غير معروفة
+     من هذا الحقل فتُعرض «بدون حظيرة» لا تُخترع ولا تضيع بقية بياناتها. */
+  function isSalePenDef(pen) {
+    if (!pen) return false;
+    if (pen.system === 'sale') return true;
+    var n = String(pen.name || '').replace(/[💰\s]/g, '');
+    return n === 'معدّلبيع' || n === 'معدللبيع' || n === 'معدةلبيع';
+  }
+  function penDefOf(a, pens) {
+    if (!a || a.pen_id == null) return null;
+    return (pens || []).filter(function (p) { return p && Number(p.id) === Number(a.pen_id); })[0] || null;
+  }
+  function placePenOf(a, pens) {
+    var p = penDefOf(a, pens);
+    return p && !isSalePenDef(p) ? p : null;
+  }
+  function canonicalPurpose(a, pens) {
     if (!a) return '';
     if (a.sex === 'male' && a.purpose === 'sire') return 'sire';
     if (a.purpose === 'sale' || a.designation === 'sale') return 'sale';
+    if (isSalePenDef(penDefOf(a, pens))) return 'sale';
     if (a.designation === 'raise' || a.purpose === 'raise') return 'raise';
     return '';
   }
@@ -510,10 +530,10 @@
       designation: v === 'sale' ? 'sale' : (v === 'raise' || v === 'sire' ? 'raise' : ''),
     };
   }
-  function purposeLabel(a) {
-    return { sire: '🐏 فحل', sale: '💰 معدّ للبيع', raise: '🌱 تربية' }[canonicalPurpose(a)] || '';
+  function purposeLabel(a, pens) {
+    return { sire: '🐏 فحل', sale: '💰 معدّ للبيع', raise: '🌱 تربية' }[canonicalPurpose(a, pens)] || '';
   }
-  function isForSale(a) { return canonicalPurpose(a) === 'sale'; }
+  function isForSale(a, pens) { return canonicalPurpose(a, pens) === 'sale'; }
 
   /* محرر نصوص التطبيق: سجل مركزي في texts.js بمفاتيح ثابتة، وتعديلات
      المالك في mrahi_text_overrides. التطبيع يقبل المعروف فقط ويرقّي
@@ -546,9 +566,7 @@
     for (var i = 0; i < pairs.length; i++) {
       if (trimmed === pairs[i].from) return s.replace(trimmed, pairs[i].to);
     }
-    pairs.forEach(function (p) {
-      if (p.from.length >= 4 && s.indexOf(p.from) >= 0) s = s.split(p.from).join(p.to);
-    });
+    // لا استبدال جزئياً: كلمة واجهة داخل اسم بهيمة أو ملاحظة بيانات مالك لا تُمس
     return s;
   }
 
@@ -576,7 +594,7 @@
     var saleOnly = !!opts.saleOnly || (rawSrc.length === 1 && rawSrc[0] === 'sale');
     var src = normalizeFilterSelection(rawSrc, SOURCE_VALUES);
     if (src.length && src.indexOf(a.source === 'born' ? 'born' : a.source === 'purchased' ? 'purchased' : a.source === 'gift' ? 'gift' : 'unknown') < 0) return false;
-    if (saleOnly && !isForSale(a)) return false;
+    if (saleOnly && !isForSale(a, opts.pens)) return false;
     var sex = normalizeFilterSelection(opts.sexSel, SEX_VALUES);
     if (sex.length && sex.indexOf(a.sex) < 0) return false;
     // ملاحظة: لا إخفاء للذكور هنا — «الكل» (مصفوفة فارغة) يعني الكل فعلاً،
@@ -586,7 +604,7 @@
     if (opts.onlyCounted && !counted) return false;
     // طلب المواليد من الرئيسية يتجاوز إخفاء غير المحتسَبة، وإلا طلعت القائمة فارغة
     if (!opts.onlyRealNewborn && opts.showUncounted === false && !counted) return false;
-    var validPen = a.pen_id != null && (!opts.validPenIds || opts.validPenIds.indexOf(Number(a.pen_id)) >= 0);
+    var validPen = a.pen_id != null && !isSalePenDef(penDefOf(a, opts.pens)) && (!opts.validPenIds || opts.validPenIds.indexOf(Number(a.pen_id)) >= 0);
     if (opts.noPenOnly && validPen) return false;
     if (opts.unnumberedOnly && String(a.code || '').trim()) return false;
     if (opts.codeSearch && normalizeAnimalCode(a.code).indexOf(normalizeAnimalCode(opts.codeSearch)) < 0 && normalizeSearch(a.name).indexOf(normalizeSearch(opts.codeSearch)) < 0) return false;
@@ -701,7 +719,7 @@
       });
       var penGroups = {}, penOrder = [];
       present.forEach(function (a) {
-        var key = a.pen_id == null || a.pen_id === '' ? 'none' : String(a.pen_id);
+        var key = a.pen_id == null || a.pen_id === '' || isSalePenDef(penById[String(a.pen_id)]) ? 'none' : String(a.pen_id);
         if (!penGroups[key]) {
           var def = key === 'none' ? null : penById[key];
           penGroups[key] = { penId: key === 'none' ? null : a.pen_id,
@@ -757,7 +775,7 @@
       breakdown: breakdown, total: breakdown.total, present: present,
       counted: breakdown.counted, following: following, other: breakdown.other || [],
       exited: breakdown.exited, byStatus: breakdown.byStatus,
-      forSale: present.filter(function (a) { return isForSale(a); }),
+      forSale: present.filter(function (a) { return isForSale(a, pens); }),
       newborn: following,
       newbornMale: following.filter(function (a) { return a.sex === 'male'; }),
       newbornFemale: following.filter(function (a) { return a.sex === 'female'; }),
@@ -834,18 +852,22 @@
       tag_color:'', tag_shape:'', tag_place:'', buy_date:null, buy_price:null, code_date:null, joined_date:null, counted:null, counted_reason:'', counted_changed_at:null, client_token:'', birth_interval_override:'',
       created_at:null, updated_at:null, sale_date:null,
       sale_price:null, dead_date:null, gift_date:null, gift_to:'', missing_date:null,
-      slaughter_date:null },
+      slaughter_date:null, pen_transfer_skip:null },
     matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'', client_token:'', created_at:null, updated_at:null },
     pregnancies: { animal_id:null, mating_id:null, mating_date:null, gest:null,
-      expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'', client_token:'', created_at:null, updated_at:null },
+      expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'', client_token:'', created_at:null, updated_at:null,
+      abort_date:null, abort_cause:'', abort_gest_days:null },
     births: { mother_id:null, offspring_id:null, offspring_code:'', date:null, sex:'', father_name:'',
       sire_name:'', sire_code:'', notes:'', client_token:'', birth_interval_override:'', created_at:null, updated_at:null },
-    vaccineTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
+    vaccineTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null, usage:'', dose:'', recommended_age:'', validity_days:null, milk_withdrawal_days:null, meat_withdrawal_days:null, species:null, source:'' },
     vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, withdrawal_end:null, notes:'', client_token:'', created_at:null, updated_at:null },
-    treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'', client_token:'', created_at:null, updated_at:null },
-    treatmentTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
-    expenses: { animal_id:null, date:null, amount:0, title:'', notes:'', created_at:null, updated_at:null },
-    medstock: { name:'', qty:0, unit:'', expiry:null, notes:'', created_at:null, updated_at:null },
+    treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'', client_token:'', created_at:null, updated_at:null,
+      treatment_type:'', med_name:'', withdrawal_days:null, next_due:null, action:'', form:'', treats:'' },
+    treatmentTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null, form:'', treats:'', dose:'', withdrawal_days:null },
+    expenses: { animal_id:null, date:null, amount:0, title:'', notes:'', created_at:null, updated_at:null, kind:'', category:'', note:'', recurring:false },
+    medstock: { name:'', qty:0, unit:'', expiry:null, notes:'', created_at:null, updated_at:null, low:null },
+    notes: { title:'', detail:'', created_at:null, updated_at:null },
+    tips: { kind:'', title:'', detail:'', created_at:null, updated_at:null },
   };
   var RESTORE_ALIASES = { gender:'sex', species:'type', birth_date:'birth', dob:'birth',
     tag:'code', number:'code', pen_name:'pen', sire:'father_name', dam:'mother_name',
@@ -856,8 +878,10 @@
     var out = {};
     Object.keys(rec || {}).forEach(function (k) {
       var nk = RESTORE_ALIASES[k] || k;
+      if (nk !== k && !Object.prototype.hasOwnProperty.call(defaults, nk) && Object.prototype.hasOwnProperty.call(defaults, k)) nk = k;   // species في نوع التطعيم ليست type البهيمة
       if (nk !== k) report.upgraded++;
-      if (nk !== 'id' && !Object.prototype.hasOwnProperty.call(defaults, nk)) { report.droppedFields = (report.droppedFields || 0) + 1; return; }
+      // حقل مجهول من نسخة أحدث لا يُحذف بصمت — يُحفظ كما هو
+      if (nk !== 'id' && !Object.prototype.hasOwnProperty.call(defaults, nk)) report.keptUnknownFields = (report.keptUnknownFields || 0) + 1;
       if (out[nk] === undefined) out[nk] = rec[k];
     });
     Object.keys(defaults).forEach(function (k) {
@@ -1212,6 +1236,7 @@
   }
   function animalInPen(a, penId, pens) {
     if (!a || a.pen_id == null) return false;
+    if (isSalePenDef(penDefOf(a, pens))) return false;
     var valid = (pens || []).some(function (p) { return p && Number(p.id) === Number(a.pen_id); });
     if (!valid) return false;
     return penDescendantIds(pens, penId).indexOf(Number(a.pen_id)) >= 0;
@@ -1581,6 +1606,8 @@
     sortUnnumbered: sortUnnumbered,
     dataQualityIssues: dataQualityIssues,
     isForSale: isForSale,
+    isSalePenDef: isSalePenDef,
+    placePenOf: placePenOf,
     canonicalPurpose: canonicalPurpose,
     purposeFields: purposeFields,
     purposeLabel: purposeLabel,
