@@ -556,18 +556,18 @@
     animals: { code:'', name:'', type:'', sex:'', status:'present', source:'',
       birth:null, pen:'', pen_id:null, mother_id:null, father_id:null, mother_name:'',
       father_name:'', color:'', notes:'', designation:'', purpose:'', idkind:'',
-      tag_color:'', tag_shape:'', tag_place:'', buy_date:null, buy_price:null, code_date:null, joined_date:null, counted:null, counted_reason:'', counted_changed_at:null,
+      tag_color:'', tag_shape:'', tag_place:'', buy_date:null, buy_price:null, code_date:null, joined_date:null, counted:null, counted_reason:'', counted_changed_at:null, client_token:'', birth_interval_override:'',
       created_at:null, updated_at:null, sale_date:null,
       sale_price:null, dead_date:null, gift_date:null, gift_to:'', missing_date:null,
       slaughter_date:null },
-    matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'', created_at:null, updated_at:null },
+    matings: { animal_id:null, date:null, sire_code:'', sire_name:'', notes:'', client_token:'', created_at:null, updated_at:null },
     pregnancies: { animal_id:null, mating_id:null, mating_date:null, gest:null,
-      expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'', created_at:null, updated_at:null },
+      expected:null, status:'monitoring', confirmed:false, sonar_date:null, notes:'', client_token:'', created_at:null, updated_at:null },
     births: { mother_id:null, offspring_id:null, offspring_code:'', date:null, sex:'', father_name:'',
-      sire_name:'', sire_code:'', notes:'', created_at:null, updated_at:null },
+      sire_name:'', sire_code:'', notes:'', client_token:'', birth_interval_override:'', created_at:null, updated_at:null },
     vaccineTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
-    vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, withdrawal_end:null, notes:'', created_at:null, updated_at:null },
-    treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'', created_at:null, updated_at:null },
+    vaccinations: { animal_id:null, type_id:null, date:null, next_due:null, withdrawal_end:null, notes:'', client_token:'', created_at:null, updated_at:null },
+    treatments: { animal_id:null, date:null, name:'', withdrawal_end:null, notes:'', client_token:'', created_at:null, updated_at:null },
     treatmentTypes: { name:'', sort:0, notes:'', created_at:null, updated_at:null },
     expenses: { animal_id:null, date:null, amount:0, title:'', notes:'', created_at:null, updated_at:null },
     medstock: { name:'', qty:0, unit:'', expiry:null, notes:'', created_at:null, updated_at:null },
@@ -1040,7 +1040,54 @@
     }
   }
 
+  // مهلة محددة لأي حفظ: لا انتظار بلا نهاية ولا فشل صامت. انتهاء المهلة لا يلغي
+  // العملية الأصلية، لذا إعادة المحاولة تعتمد على client_token نفسه لمنع التكرار.
+  function withTimeout(promise, ms, label) {
+    var limit = Number(ms) > 0 ? Number(ms) : 12000;
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return; done = true;
+        var e = new Error((label || 'الحفظ') + ' تأخر أكثر من ' + Math.round(limit / 1000) + ' ثانية ولم يثبت اكتماله');
+        e.code = 'save-timeout'; e.timeout = true; reject(e);
+      }, limit);
+      Promise.resolve(promise).then(function (v) {
+        if (done) return; done = true; clearTimeout(timer); resolve(v);
+      }, function (e) {
+        if (done) return; done = true; clearTimeout(timer); reject(e);
+      });
+    });
+  }
+  // أقل فارق معقول بين ولادتين: مدة حمل النوع ناقص سماح 30 يوماً (ماعز/غنم 150-30=120 يوماً ≈ 4 شهور).
+  // توائم اليوم نفسه فارقها 0 ولا تنبيه عليها. النتيجة تنبيه قابل للتجاوز، لا منع.
+  function birthIntervalCheck(existingDates, newDate, gestDays) {
+    var gest = Number(gestDays) > 0 ? Number(gestDays) : 150;
+    var limitDays = Math.max(1, gest - 30);
+    var nd = dateTimeOf(newDate); if (nd == null) return null;
+    var best = null;
+    (existingDates || []).forEach(function (d) {
+      var t = dateTimeOf(d); if (t == null) return;
+      var diff = Math.abs(Math.round((nd - t) / 86400000));
+      if (diff === 0) return;
+      if (!best || diff < best.diffDays) best = { previousDate: String(d).slice(0,10), diffDays: diff };
+    });
+    if (!best || best.diffDays >= limitDays) return null;
+    return { previousDate: best.previousDate, newDate: String(newDate).slice(0,10),
+      diffDays: best.diffDays, diffMonths: Math.round(best.diffDays / 30.4 * 10) / 10,
+      limitDays: limitDays, gestDays: gest };
+  }
+  function saveErrorMessage(e) {
+    var msg = String((e && e.message) || e || 'سبب غير معروف');
+    if (e && e.timeout) return msg + ' — بيانات النموذج باقية، أعد المحاولة ولن يتكرر ما حُفظ';
+    if (/blocked|onblocked/i.test(msg)) return 'قاعدة البيانات المحلية محجوبة بنسخة أخرى من التطبيق — أغلق النسخة الأخرى ثم أعد المحاولة، بيانات النموذج باقية';
+    if (/quota|storage.*full|NS_ERROR_DOM_QUOTA/i.test(msg)) return 'مساحة تخزين الجهاز ممتلئة — حرّر مساحة ثم أعد المحاولة، بيانات النموذج باقية';
+    return 'تعذّر الحفظ: ' + msg + ' — بيانات النموذج باقية، أعد المحاولة';
+  }
+
   return {
+    withTimeout: withTimeout,
+    birthIntervalCheck: birthIntervalCheck,
+    saveErrorMessage: saveErrorMessage,
     idKindFields: idKindFields,
     normalizeAnimalCode: normalizeAnimalCode,
     codeColorKey: codeColorKey,

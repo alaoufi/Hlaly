@@ -27,6 +27,9 @@
   // فتح قاعدة البيانات بنسخة محدّدة مع إنشاء أي متجر ناقص أثناء الترقية
   function openAt(version) {
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (e) => { if (!settled) { settled = true; reject(e); } };
+      const timer = setTimeout(() => fail(new Error('blocked: فتح قاعدة البيانات المحلية تأخر أكثر من 8 ثوانٍ')), 8000);
       const req = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME);
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -37,9 +40,11 @@
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: KEY_STORES[name] });
         });
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => { /* تثبيت آخر يفتح القاعدة — يُحلّ تلقائياً عند إغلاقه */ };
+      req.onsuccess = () => { if (!settled) { settled = true; clearTimeout(timer);
+        req.result.onversionchange = () => { try { req.result.close(); } catch (e) {} };
+        resolve(req.result); } };
+      req.onerror = () => { clearTimeout(timer); fail(req.error || new Error('تعذّر فتح قاعدة البيانات المحلية')); };
+      req.onblocked = () => { clearTimeout(timer); fail(new Error('blocked: نسخة أخرى من التطبيق تحجب قاعدة البيانات')); };
     });
   }
 
@@ -52,7 +57,7 @@
       const next = db.version + 1;
       db.close();
       return openAt(next);
-    });
+    }).catch(e => { _dbPromise = null; throw e; }); // لا وعد فاشل محفوظ للأبد — إعادة المحاولة ممكنة
     return _dbPromise;
   }
 
@@ -69,8 +74,16 @@
     if (!db.objectStoreNames.contains(store)) return null;
     const tx = db.transaction(store, 'readwrite');
     const os = tx.objectStore(store);
-    const out = await fn(os);
-    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); });
+    const done = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { try { tx.abort(); } catch (e) {}
+        reject(new Error('حفظ قاعدة البيانات المحلية تأخر أكثر من 10 ثوانٍ')); }, 10000);
+      tx.oncomplete = () => { clearTimeout(timer); resolve(); };
+      tx.onerror = () => { clearTimeout(timer); reject(tx.error || new Error('فشل حفظ قاعدة البيانات')); };
+      tx.onabort = () => { clearTimeout(timer); reject(tx.error || new Error('أُلغي حفظ قاعدة البيانات')); };
+    });
+    let out;
+    try { out = await fn(os); } catch (e) { try { tx.abort(); } catch (x) {} await done.catch(() => {}); throw e; }
+    await done;
     return out;
   }
 
@@ -121,12 +134,20 @@
         const items = Array.isArray(this._payload) ? this._payload : [this._payload];
         const inserted = [];
         await writeTx(store, async (os) => {
+          // إعادة محاولة آمنة: نفس client_token يرجع بالسجل المحفوظ نفسه ولا يكرره
+          let byToken = null;
+          if (items.some(it => it && it.client_token)) {
+            byToken = {};
+            (await promisify(os.getAll())).forEach(r => { if (r && r.client_token) byToken[r.client_token] = r; });
+          }
           for (const it of items) {
+            if (it && it.client_token && byToken[it.client_token]) { inserted.push(byToken[it.client_token]); continue; }
             const rec = Object.assign({}, it);
             if (rec.created_at == null && !KEY_STORES[store]) rec.created_at = new Date().toISOString();
             if (rec.updated_at == null && !KEY_STORES[store]) rec.updated_at = rec.created_at;
             const key = await promisify(os.add(rec));
             if (rec.id == null) rec.id = key;
+            if (rec.client_token && byToken) byToken[rec.client_token] = rec;
             inserted.push(rec);
           }
         });

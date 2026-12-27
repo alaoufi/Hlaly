@@ -1001,3 +1001,36 @@ test('فصل الأنواع والحظائر: إبل مباعة ظاهرة، و�
   assert.match(app,/optgroup label=/);
   assert.match(app,/speciesBreakdown\(list\)\.sections/);
 });
+
+test('حفظ المولود: مهلة وفشل وإعادة محاولة وفارق ولادتين تنبيه لا منع', async () => {
+  // فارق أقل من 4 شهور للماعز (حد 120 يوماً) ينبه، والتوائم والفارق الكافي لا ينبهان
+  const chk = L.birthIntervalCheck(['2026-09-01'], '2026-12-27', 150);
+  assert.equal(chk.diffDays, 117); assert.equal(chk.limitDays, 120); assert.equal(chk.previousDate, '2026-09-01');
+  assert.equal(L.birthIntervalCheck(['2026-12-27'], '2026-12-27', 150), null); // توائم
+  assert.equal(L.birthIntervalCheck(['2026-08-01'], '2026-12-27', 150), null); // فارق كافٍ
+  assert.equal(L.birthIntervalCheck(['2026-02-01'], '2026-12-27', 390).limitDays, 360); // إبل
+  // مهلة: بطء يرفض برسالة واضحة، ونجاح سريع يمر، وفشل يمر بسبب
+  await assert.rejects(L.withTimeout(new Promise(r => setTimeout(r, 60)), 10, 'حفظ المولود'), /تأخر أكثر/);
+  assert.equal(await L.withTimeout(Promise.resolve(7), 1000, 'الحفظ'), 7);
+  await assert.rejects(L.withTimeout(Promise.reject(new Error('قاعدة ممتلئة')), 1000, 'الحفظ'), /قاعدة ممتلئة/);
+  assert.match(L.saveErrorMessage(Object.assign(new Error('x تأخر'), { timeout: true })), /بيانات النموذج باقية.*لن يتكرر/);
+  assert.match(L.saveErrorMessage(new Error('blocked: x')), /نسخة أخرى/);
+  // الاستعادة تحفظ رمز عدم التكرار وتجاوز التنبيه
+  const norm = L.normalizeRestorePayload({ animals: [{ id: 1, client_token: 't1', birth_interval_override: 'حُفظ رغم التنبيه' }],
+    births: [{ id: 2, client_token: 't2', birth_interval_override: 'x' }] });
+  assert.equal(norm.payload.animals[0].client_token, 't1');
+  assert.equal(norm.payload.animals[0].birth_interval_override, 'حُفظ رغم التنبيه');
+  assert.equal(norm.payload.births[0].client_token, 't2');
+  // واجهة الحفظ: تقدم فوري، تنبيه قابل للتجاوز، رمز ثابت، لا تعطيل 15 ثانية
+  const app = require('node:fs').readFileSync(__dirname + '/../app.js', 'utf8');
+  const local = require('node:fs').readFileSync(__dirname + '/../local-db.js', 'utf8');
+  assert.match(app, /جارٍ الحفظ… انتظر لحظات/);
+  assert.match(app, /حفظ رغم التنبيه/);
+  assert.match(app, /confirmBirthInterval/);
+  assert.match(app, /formSaveToken\('of_save'/);
+  assert.match(app, /formSaveToken\('b_save'/);
+  assert.match(app, /refreshKeys\(\['animals', 'births', 'pregnancies'\]\)/);
+  assert.doesNotMatch(app, /dataset.busy.*15000/);
+  assert.match(local, /client_token/);
+  assert.match(local, /onblocked/);
+});

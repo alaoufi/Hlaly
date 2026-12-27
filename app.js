@@ -580,7 +580,7 @@ function codeColorBlocked(candidates, excludeId) {
     return `<div class="card" style="margin:6px 0"><div class="li-title">⚠️ الرقم «${esc(c.candidate.code)}»${shp ? ' • الشكل ' + esc(shp) : ' • بلا شكل'}${col ? ' • اللون ' + esc(col) + colorDot(col) : ' • بلا لون'}${plc ? ' • ' + esc(plc) : ''}</div>${who}</div>`;
   }).join('');
   openModal('⛔ تعارض رقم وشكل ولون', `<div class="muted" style="margin-bottom:8px">لا يُحفظ رقم موجود بنفس الرقم والشكل واللون في الحظيرة. غيّر الرقم أو الشكل أو اللون ثم احفظ.</div>${lines}<button class="btn outline" id="cc_close" style="margin-top:8px">فهمت</button>`,
-    () => { bindCards(document.getElementById('modalRoot')); const b = document.getElementById('cc_close'); if (b) b.addEventListener('click', closeModal); });
+    () => { bindCards(document.getElementById('modalRoot')); const b = document.getElementById('cc_close'); if (b) b.addEventListener('click', () => { closeModal(); clearSaveBusy(); }); });
   return true;
 }
 const penLink = (a, icon) => { const n = animalPenName(a); const pre = icon === false ? '' : '🏠 '; return n ? (a.status === 'present' && a.pen_id != null ? `<span class="alink" data-penlink="${a.pen_id}" data-pentype="${esc(a.type || '')}" role="link" tabindex="0">${pre}${esc(n)}</span>` : pre + esc(n)) : ''; };   // الرقم الداخلي للنظام لا يُعرض في الواجهة (داخلي فقط)
@@ -1027,6 +1027,14 @@ function rememberLastTag(a) {
   if (!a || !String(a.code || '').trim() || !(a.tag_color || a.tag_shape || a.tag_place)) return;
   try { localStorage.setItem('mrahi_last_tag', JSON.stringify({ tag_color: a.tag_color || '', tag_shape: a.tag_shape || '', tag_place: a.tag_place || '' })); } catch (e) {}
 }
+function mergeCacheRow(key, row) {
+  if (!row || row.id == null || !Array.isArray(C[key])) return row;
+  const i = C[key].findIndex(x => x.id === row.id);
+  if (i >= 0) C[key][i] = Object.assign({}, C[key][i], row); else C[key].push(row);
+  if (Array.isArray(C['_' + key])) { const j = C['_' + key].findIndex(x => x.id === row.id);
+    if (j >= 0) C['_' + key][j] = Object.assign({}, C['_' + key][j], row); else C['_' + key].push(row); }
+  _relCache = null; return row;
+}
 async function dbInsert(key, obj) {
   // ختم تاريخ الترقيم/الانضمام للحظيرة من الآن فصاعداً لتمييز المتعارضات لاحقاً.
   // الاستعادة تمرّر الحقلين صراحة (ولو فارغين) فلا تُختم بتاريخ الاستعادة.
@@ -1035,7 +1043,8 @@ async function dbInsert(key, obj) {
     if (obj.source && obj.source !== 'born') obj.joined_date = obj.buy_date || obj.gift_date || todayStr();
     else if (obj.birth && matureAgeFor(obj.type)) { const md = addMonths(obj.birth, matureAgeFor(obj.type)); if (md && md <= todayStr()) obj.joined_date = md; }
   }
-  const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error; markDataChanged();
+  const { data, error } = await sb.from(TABLES[key]).insert(obj).select().single(); if (error) throw error;
+  mergeCacheRow(key, data); markDataChanged();
   if (key === 'animals') rememberLastTag(obj);   // آخر حفظ تم
   return data;
 }
@@ -1059,7 +1068,8 @@ async function dbUpdate(key, id, obj, bypassLock) {
       if (!obj.counted_changed_at) obj.counted_changed_at = todayStr();
     }
   }
-  await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error; markDataChanged();
+  await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error;
+  mergeCacheRow(key, Object.assign({ id }, obj)); markDataChanged();
   // تعديل ترقيم محفوظ يصير افتراضي الإضافة التالية (آخر حفظ تم) — لا تحديثات الحالة وحدها
   if (key === 'animals' && obj && ['code', 'tag_color', 'tag_shape', 'tag_place'].some(f => f in obj)) {
     const rec = C.animals.find(x => x.id === id) || {};
@@ -1068,7 +1078,8 @@ async function dbUpdate(key, id, obj, bypassLock) {
 }
 async function dbDelete(key, id) {
   if (isEditLocked()) throw lockedError('🔒 الحذف مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
-  await trashSnap(key, id, 'delete'); const { error } = await sb.from(TABLES[key]).delete().eq('id', id); if (error) throw error; markDataChanged();
+  await trashSnap(key, id, 'delete'); const { error } = await sb.from(TABLES[key]).delete().eq('id', id); if (error) throw error;
+  if (Array.isArray(C[key])) C[key] = C[key].filter(x => x.id !== id); _relCache = null; markDataChanged();
 }
 // تسميات وقيم الحقول للعرض داخل سجل التعديلات (عربي مفهوم بدل أسماء الأعمدة التقنية)
 const EDIT_LOG_FIELD_LABELS = {
@@ -1136,14 +1147,73 @@ async function revertEditLogEntry(logId) {
   if (error) throw error;
   await sb.from('mrahi_edit_log').delete().eq('id', logId);
 }
+function clearSaveBusy() {
+  document.querySelectorAll('[data-busy]').forEach(b => {
+    delete b.dataset.busy; delete b.dataset.saving; b.disabled = false;
+    if (b.dataset.origText) { b.textContent = b.dataset.origText; delete b.dataset.origText; }
+  });
+}
+function newSaveToken(prefix) {
+  return (prefix || 'save') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+// رمز ثابت لنفس النموذج: إعادة المحاولة بعد مهلة/فشل ترجع بالسجل نفسه ولا تكرر مولوداً
+function formSaveToken(btnId, suffix) {
+  const b = document.getElementById(btnId);
+  if (b && !b.dataset.saveToken) b.dataset.saveToken = newSaveToken(btnId);
+  return ((b && b.dataset.saveToken) || newSaveToken(btnId)) + (suffix ? '-' + suffix : '');
+}
 document.addEventListener('click', (e) => {
-  const b = e.target && e.target.closest ? e.target.closest('#saveBtn,#of_save,#b_save,#bk_save,#bk_apply') : null;
+  const b = e.target && e.target.closest ? e.target.closest('#saveBtn,#bk_apply,button[id$="_save"]') : null;
   if (!b) return;
   if (b.dataset.busy) { e.preventDefault(); e.stopImmediatePropagation(); toast('انتظر لحظات… الحفظ جارٍ، لن يُكرر'); return; }
   b.dataset.busy = '1'; b.disabled = true;
-  setTimeout(() => { if (document.body.contains(b)) { delete b.dataset.busy; b.disabled = false; } }, 15000);
+  if (!b.dataset.origText) b.dataset.origText = b.textContent;
+  b.textContent = 'جارٍ الحفظ… انتظر لحظات';
+  // تحقق/تنبيه لم يبدأ حفظاً فعلياً: لا يبقى الزر معطلاً 15 ثانية كأنه علق
+  setTimeout(() => { if (document.body.contains(b) && b.dataset.busy && !b.dataset.saving) clearSaveBusy(); }, 2500);
 }, true);
-async function guard(fn) { try { await fn(); } catch (e) { const msg = (e.message || '' + e); toast(e.locked ? msg : (/Could not find the table|schema cache/i.test(msg) ? 'هذه الميزة تحتاج تنفيذ سكربت قاعدة البيانات أولاً (راجع التعليمات).' : 'تعذّر الحفظ: ' + msg)); return false; } return true; }
+async function guard(fn, opts = {}) {
+  document.querySelectorAll('[data-busy]').forEach(b => { b.dataset.saving = '1'; });
+  toast('جارٍ الحفظ… انتظر لحظات');
+  try {
+    const r = await MrahiLogic.withTimeout(Promise.resolve().then(fn), opts.timeout || 12000, opts.label || 'الحفظ');
+    return r === undefined ? true : r;
+  } catch (e) {
+    const msg = (e.message || '' + e);
+    toast(e.locked ? msg : (/Could not find the table|schema cache/i.test(msg)
+      ? 'هذه الميزة تحتاج تنفيذ سكربت قاعدة البيانات أولاً (راجع التعليمات).'
+      : MrahiLogic.saveErrorMessage(e)));
+    return false;
+  } finally { clearSaveBusy(); }
+}
+// تحديث جداول الحفظ فقط بمهلة، بدل loadAll الثقيل بعد كل مولود؛ الفشل لا ينفي حفظاً ثبت
+async function refreshKeys(keys) {
+  try {
+    await MrahiLogic.withTimeout(Promise.all(keys.map(async k => {
+      const r = await sb.from(TABLES[k]).select('*'); if (r.error) throw r.error;
+      const data = r.data || [];
+      if (HERD_KEYS.includes(k)) { C['_' + k] = data; C[k] = data.filter(x => mineHerdRow(x)); } else C[k] = data;
+    })), 8000, 'تحديث العرض بعد الحفظ');
+    _relCache = null; return true;
+  } catch (e) { toast('حُفظ، لكن تحديث العرض تأخر — حدّث الشاشة'); return false; }
+}
+// تنبيه فارق ولادتين: يعرض السابق والفارق والحد، وخيارا تصحيح التاريخ أو الحفظ رغم التنبيه
+async function confirmBirthInterval(mother, birthDate) {
+  if (!mother || !birthDate) return '';
+  const dates = offspringOfAnimal(mother).map(o => o.birth)
+    .concat((C.births || []).filter(b => b.mother_id === mother.id).map(b => b.date)).filter(Boolean);
+  const chk = MrahiLogic.birthIntervalCheck(dates, birthDate, gestOf(mother.type));
+  if (!chk) return '';
+  const ok = await confirm2(
+    `تنبيه: آخر ولادة مسجلة للأم ${displayText(mother)} بتاريخ ${fmtDate(chk.previousDate)}، ` +
+    `والولادة الجديدة ${fmtDate(chk.newDate)} — الفارق ${chk.diffDays} يوم (${chk.diffMonths} شهر)، ` +
+    `وهو أقل من الحد ${chk.limitDays} يوم (مدة حمل النوع ${chk.gestDays} يوم ناقص سماح 30 يوماً). ` +
+    `قد يكون التاريخ خطأ، أو ولادة سابقة لم تُسجل، أو حالة خاصة. ` +
+    `«حفظ رغم التنبيه» يحفظ ويسجل التجاوز، و«إلغاء» يرجعك لتصحيح التاريخ وبيانات النموذج باقية.`,
+    { okText: 'حفظ رغم التنبيه', title: 'تنبيه فارق ولادتين' });
+  if (!ok) return null;
+  return `حُفظ رغم تنبيه فارق ولادتين: سابق ${chk.previousDate}، فارق ${chk.diffDays} يوم، حد ${chk.limitDays} يوم، تأكيد ${todayStr()}`;
+}
 // حوار تأكيد احترافي داخل التطبيق (بدل نافذة المتصفح)
 function uiConfirm(message, opts = {}) {
   return new Promise(resolve => {
@@ -1161,7 +1231,7 @@ function uiConfirm(message, opts = {}) {
           <button class="btn ${danger ? 'danger' : ''}" id="cf_yes">${okText}</button>
         </div>
       </div></div>`;
-    const done = v => { root.innerHTML = ''; if (!v) document.querySelectorAll('[data-busy]').forEach(b => { delete b.dataset.busy; b.disabled = false; }); resolve(v); };
+    const done = v => { root.innerHTML = ''; if (!v) clearSaveBusy(); resolve(v); };
     root.querySelector('#cf_yes').addEventListener('click', () => done(true));
     root.querySelector('#cf_no').addEventListener('click', () => done(false));
     root.querySelector('.cf-back').addEventListener('click', e => { if (e.target.classList.contains('cf-back')) done(false); });
@@ -2634,16 +2704,29 @@ function screenAnimalEdit(arg) {
     if (obj.idkind === 'tag') obj.tag_color = ''; if (!['number', 'tag', 'color'].includes(obj.idkind)) { obj.tag_color = ''; obj.tag_shape = ''; obj.tag_place = ''; obj.code_date = null; }
     if (!obj.code) obj.code_date = null;   // تاريخ ترقيم بلا رقم لا يُحفظ
     // الأم من نفس نوع الحلال فقط — حماية أخيرة عند الحفظ حتى لو بقيت قيمة قديمة من نوع آخر
-    if (obj.mother_id) { const mom = animalById(obj.mother_id); if (!mom || mom.type !== obj.type || mom.sex !== 'female' || mom.id === id) { toast('الأم يجب أن تكون من نفس نوع الحلال'); return; } }
+    if (obj.mother_id) { const mom = animalById(obj.mother_id); if (!mom || mom.type !== obj.type || mom.sex !== 'female' || mom.id === id) { toast('الأم يجب أن تكون من نفس نوع الحلال'); clearSaveBusy(); return; } }
     { const n0 = !a && obj.source === 'born' ? Math.max(1, parseInt(val('f_bcount'), 10) || 1) : 1;
       const cands = n0 > 1
         ? Array.from({ length: n0 }, (_, i) => { const k = val('b_kind_' + (i + 1)) || 'number'; return { idkind: k, code: ['number', 'tag', 'chip', 'name'].includes(k) ? val('b_code_' + (i + 1)).trim() : '', tag_color: ['number', 'tag', 'color'].includes(k) ? val('b_tagcolor_' + (i + 1)) : '', tag_shape: ['number', 'tag', 'color'].includes(k) ? val('b_tagshape_' + (i + 1)) : '', tag_place: ['number', 'tag', 'color'].includes(k) ? val('b_tagplace_' + (i + 1)) : '' }; })
         : [obj];
       if (codeColorBlocked(cands, id || null)) return; }
     if (status === 'sold') { const wd = withdrawalActiveOn(id, obj.sale_date || todayStr()); if (wd && !await confirm2(`⚠️ هذه البهيمة تحت تحريم دواء حتى ${fmtDate(wd)} — لا يُنصح ببيعها/ذبحها قبله. متابعة الحفظ كمباعة؟`, { danger: true })) return; }
+    let birthOverride = '';
+    if (!a && obj.source === 'born' && obj.mother_id) {
+      const nChk = Math.max(1, parseInt(val('f_bcount'), 10) || 1);
+      const dates = nChk > 1 ? Array.from({ length: nChk }, (_, i) => val('b_birth_' + (i + 1)) || obj.birth) : [obj.birth];
+      for (const d of [...new Set(dates.filter(Boolean))]) {
+        const ov = await confirmBirthInterval(animalById(obj.mother_id), d);
+        if (ov === null) { clearSaveBusy(); return; }
+        if (ov) birthOverride = ov;
+      }
+    }
     if (a && !await confirm2('حفظ التعديل؟ تُحدَّث بيانات هذه البهيمة نفسها في مكانها (لا تتكرّر ولا تُنقل إلى أي مكان) — وتُسجَّل كل قيمة قديمة/جديدة في تبويب «📜 سجل التعديلات» داخل صفحتها، يمكنك التراجع عن أي حقل منها بمفرده لاحقاً.')) return;
+    const savedRows = [];
     const ok = await guard(async () => {
       if (a) { await dbUpdate('animals', id, obj); return; }
+      obj.client_token = formSaveToken('saveBtn', 'main');
+      if (birthOverride) obj.birth_interval_override = birthOverride;
       let n = obj.source === 'born' ? (parseInt(val('f_bcount'), 10) || 1) : 1;   // عدد المواليد
       if (n < 1) n = 1;
       if (obj.source === 'born' && n > 1) {
@@ -2666,12 +2749,14 @@ function screenAnimalEdit(arg) {
           // نظّف الحقول غير المناسبة لنوع المعرّف («بدون» لا يحفظ رقماً/وسماً)
           if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = ''; if (!o.code) o.code_date = null;
           if (o.idkind === 'tag') o.tag_color = ''; if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; o.code_date = null; }
-          await dbInsert('animals', o);
+          o.client_token = formSaveToken('saveBtn', 'nb' + i);
+          try { savedRows.push(await dbInsert('animals', o)); }
+          catch (e) { throw new Error(`حُفظ ${savedRows.length} من ${n} مولوداً ثم تعذر الباقي: ${e.message || e}`); }
         }
         await closeMotherMonitoringPregnancy(obj.mother_id);
         return;
       }
-      const inserted = await dbInsert('animals', obj);
+      const inserted = await dbInsert('animals', obj); savedRows.push(inserted);
       if (obj.source === 'born') await closeMotherMonitoringPregnancy(obj.mother_id);
       // مشترى مصحوبة بمواليد: تُنشأ لها بهائم مواليد مستقلّة مربوطة بها كأمّ (لا تُحتسب ضمن كفاءة إنجاجها داخل الحلال)
       if (obj.source === 'purchased') {
@@ -2680,8 +2765,8 @@ function screenAnimalEdit(arg) {
           const nMale = Math.max(0, parseInt(val('f_offmale'), 10) || 0);
           const nFemale = Math.max(0, parseInt(val('f_offfemale'), 10) || 0);
           const offObj = (sex) => ({ type: obj.type, pen_id: obj.pen_id, idkind: 'number', code: '', name: '', sex, purpose: '', source: 'purchased', designation: '', buy_price: null, birth: null, color: '', status: 'present', mother_id: inserted.id, father_name: '', notes: 'مولود رافق أمّه عند الشراء' });
-          for (let i = 0; i < nMale; i++) await dbInsert('animals', offObj('male'));
-          for (let i = 0; i < nFemale; i++) await dbInsert('animals', offObj('female'));
+          for (let i = 0; i < nMale; i++) { const o = offObj('male'); o.client_token = formSaveToken('saveBtn', 'offm' + i); savedRows.push(await dbInsert('animals', o)); }
+          for (let i = 0; i < nFemale; i++) { const o = offObj('female'); o.client_token = formSaveToken('saveBtn', 'offf' + i); savedRows.push(await dbInsert('animals', o)); }
         }
       }
     });
@@ -2692,7 +2777,12 @@ function screenAnimalEdit(arg) {
         lastAnimal = { type: obj.type, pen_id: obj.pen_id, idkind: obj.idkind, sex: obj.sex, source: obj.source, color: obj.color, tag_color: obj.tag_color, tag_shape: obj.tag_shape, tag_place: obj.tag_place, father_name: obj.father_name };
         try { localStorage.setItem('mrahi_last_animal', JSON.stringify(lastAnimal)); } catch (e) {}
       }
-      toast('تم الحفظ'); await loadAll(); goBack();
+      const nSaved = a ? 1 : Math.max(1, savedRows.length);
+      toast(obj.source === 'born' && !a ? `تم حفظ ${nSaved} مولوداً ✅` : 'تم الحفظ ✅');
+      await refreshKeys(['animals', 'births', 'pregnancies']);
+      if (!a && obj.source === 'born' && savedRows.length === 1) setHash('#/animal/' + savedRows[0].id);
+      else if (!a && obj.source === 'born' && obj.mother_id) setHash('#/animal/' + obj.mother_id);
+      else goBack();
     }
   });
   if (id) document.getElementById('delBtn').addEventListener('click', async () => {
@@ -3107,7 +3197,7 @@ function screenAnimalDetail(arg) {
 async function closeMotherMonitoringPregnancy(motherId) {
   if (!motherId) return;
   const active = (C.pregnancies || []).filter(p => p.animal_id === motherId && p.status === 'monitoring');
-  for (const p of active) { try { await dbUpdate('pregnancies', p.id, { status: 'born' }, true); } catch (e) { /* أفضل جهد */ } }
+  for (const p of active) { try { await MrahiLogic.withTimeout(dbUpdate('pregnancies', p.id, { status: 'born' }, true), 3000, 'إغلاق متابعة الحمل'); } catch (e) { /* أفضل جهد */ } }
 }
 // إصلاح ذاتي عند كل إقلاع: حمل «تحت المتابعة» يبقى كذلك للأبد لو سُجِّل مولوده قبل إضافة الإغلاق التلقائي أعلاه
 // (نسخة تطبيق أقدم) — أي حمل تحت المتابعة له مولود بأمّه بتاريخ ميلاد لاحق لتاريخ تلقيح ذلك الحمل يُغلَق تلقائياً
@@ -3180,17 +3270,22 @@ function addOffspringModal(mother) {
     };
     { const oc = document.getElementById('of_count'); if (oc) oc.addEventListener('input', renderOfRows); }
     document.getElementById('of_save').addEventListener('click', async () => {
-      const n = parseInt(val('of_count'), 10) || 0; if (n <= 0) { toast('أدخل عدد المواليد'); return; }
+      const n = parseInt(val('of_count'), 10) || 0; if (n <= 0) { toast('أدخل عدد المواليد'); clearSaveBusy(); return; }
       const pen = penValue('of_pen', mother.type);
       const base = { type: mother.type, pen_id: pen, source: 'born', status: 'present', mother_id: mother.id, father_name: MrahiLogic.normalizeFatherName(val('of_father')), notes: '' };
       // العدد > 1: لكل مولود حقوله الكاملة المستقلّة
       if (n > 1) {
         { const cands = Array.from({ length: n }, (_, i) => { const k = val('ob_kind_' + (i + 1)) || 'number'; return { idkind: k, code: ['number', 'tag', 'chip', 'name'].includes(k) ? val('ob_code_' + (i + 1)).trim() : '', tag_color: ['number', 'tag', 'color'].includes(k) ? val('ob_tagcolor_' + (i + 1)) : '', tag_shape: ['number', 'tag', 'color'].includes(k) ? val('ob_tagshape_' + (i + 1)) : '', tag_place: ['number', 'tag', 'color'].includes(k) ? val('ob_tagplace_' + (i + 1)) : '' }; });
           if (codeColorBlocked(cands, null)) return; }
+        const ovM = await confirmBirthInterval(mother, val('ob_birth_1') || val('of_birth') || todayStr());
+        if (ovM === null) { clearSaveBusy(); return; }
         if (!await confirm2(`إضافة ${n} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
+        const savedM = [];
         const ok = await guard(async () => {
           for (let i = 1; i <= n; i++) {
             const o = Object.assign({}, base);
+            o.client_token = formSaveToken('of_save', 'nb' + i);
+            if (ovM) o.birth_interval_override = ovM;
             o.idkind = val('ob_kind_' + i) || 'number';
             o.sex = val('ob_sex_' + i) || 'female';
             o.purpose = o.sex === 'male' ? val('ob_purpose_' + i) : '';
@@ -3205,28 +3300,35 @@ function addOffspringModal(mother) {
             o.color = val('ob_color_' + i).trim();
             if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = ''; if (!o.code) o.code_date = null;
             if (o.idkind === 'tag') o.tag_color = ''; if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; o.code_date = null; }
-            await dbInsert('animals', o);
+            try { savedM.push(await dbInsert('animals', o)); }
+            catch (e) { throw new Error(`حُفظ ${savedM.length} من ${n} مولوداً ثم تعذر الباقي: ${e.message || e}`); }
           }
           await closeMotherMonitoringPregnancy(mother.id);
         });
-        if (ok) { closeModal(); lastPen = pen; try { localStorage.setItem('mrahi_last_pen', pen == null ? '' : String(pen)); } catch (e) {} toast(`أُضيف ${n} مولوداً`); await loadAll(); screenAnimalDetail(String(mother.id)); }
+        if (ok) { closeModal(); lastPen = pen; try { localStorage.setItem('mrahi_last_pen', pen == null ? '' : String(pen)); } catch (e) {} toast(`أُضيف ${savedM.length} مولوداً ✅`); await refreshKeys(['animals', 'births', 'pregnancies']); screenAnimalDetail(String(mother.id)); }
         return;
       }
       // مولود واحد: الحقول المشتركة + خيار الترقيم
       let codes;
       if (omode === 'num') {
         const startRaw = val('of_start').trim();
-        if (startRaw === '') { toast('اكتب بداية الترقيم، أو اختر «بدون ترقيم»'); return; }
+        if (startRaw === '') { toast('اكتب بداية الترقيم، أو اختر «بدون ترقيم»'); clearSaveBusy(); return; }
         codes = genSeq(val('of_prefix'), startRaw, n);
         if (codeColorBlocked(codes.map(code => ({ code, tag_color: val('of_tagcolor'), tag_shape: val('of_tagshape') })), null)) return;
       } else {
         codes = new Array(n).fill('');   // بدون ترقيم
       }
+      const ovS = await confirmBirthInterval(mother, val('of_birth') || todayStr());
+      if (ovS === null) { clearSaveBusy(); return; }
       if (!await confirm2(`إضافة ${codes.length} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
       const sex = val('of_sex');
       const single = Object.assign({}, base, { sex, purpose: sex === 'male' ? val('of_purpose') : '', designation: val('of_des'), color: '', birth: val('of_birth') || null });
-      const ok = await guard(async () => { for (const code of codes) await dbInsert('animals', { ...single, idkind: idkindFor(code), code, name: '', tag_color: code ? val('of_tagcolor') : '', tag_shape: code ? val('of_tagshape') : '', tag_place: code ? val('of_tagplace') : '', code_date: code ? (val('of_codedate') || todayStr()) : null }); await closeMotherMonitoringPregnancy(mother.id); });
-      if (ok) { closeModal(); lastPen = pen; try { localStorage.setItem('mrahi_last_pen', pen == null ? '' : String(pen)); } catch (e) {} toast(`أُضيف ${codes.length} مولوداً`); await loadAll(); screenAnimalDetail(String(mother.id)); }
+      const savedS = [];
+      const ok = await guard(async () => { for (let ci = 0; ci < codes.length; ci++) { const code = codes[ci];
+        savedS.push(await dbInsert('animals', { ...single, client_token: formSaveToken('of_save', 'one' + ci), birth_interval_override: ovS || '', idkind: idkindFor(code), code, name: '', tag_color: code ? val('of_tagcolor') : '', tag_shape: code ? val('of_tagshape') : '', tag_place: code ? val('of_tagplace') : '', code_date: code ? (val('of_codedate') || todayStr()) : null })); }
+        await closeMotherMonitoringPregnancy(mother.id); });
+      if (ok) { closeModal(); lastPen = pen; try { localStorage.setItem('mrahi_last_pen', pen == null ? '' : String(pen)); } catch (e) {} toast(`أُضيف ${savedS.length} مولوداً ✅`); await refreshKeys(['animals', 'births', 'pregnancies']);
+        if (savedS.length === 1) setHash('#/animal/' + savedS[0].id); else screenAnimalDetail(String(mother.id)); }
     });
   });
 }
@@ -3267,10 +3369,10 @@ function screenMating(arg) {
     if (activePreg && !await confirm2(`لدى ${displayText(a)} حمل تحت المتابعة من تلقيح ${fmtDate(activePreg.mating_date)} — إنهاؤه (لم يثبت) وبدء متابعة التلقيح الجديد؟`)) return;
     const ok = await guard(async () => {
       if (activePreg) await dbUpdate('pregnancies', activePreg.id, { status: 'not_confirmed' }, true);   // جزء من بدء تلقيح جديد (إضافة) — لا يُقفل
-      const matingRow = await dbInsert('matings', { animal_id: a.id, date: d, sire_code: val('m_sireCode').trim(), sire_name: val('m_sireName').trim(), notes: val('m_notes').trim() });
-      if (wantsPreg) { const g = gestOf(a.type); await dbInsert('pregnancies', { animal_id: a.id, mating_id: matingRow.id, mating_date: d, gest: g, expected: addDays(d, g), status: 'monitoring', notes: val('m_notes').trim() }); }
+      const matingRow = await dbInsert('matings', { client_token: formSaveToken('m_save', 'mating'), animal_id: a.id, date: d, sire_code: val('m_sireCode').trim(), sire_name: val('m_sireName').trim(), notes: val('m_notes').trim() });
+      if (wantsPreg) { const g = gestOf(a.type); await dbInsert('pregnancies', { client_token: formSaveToken('m_save', 'preg'), animal_id: a.id, mating_id: matingRow.id, mating_date: d, gest: g, expected: addDays(d, g), status: 'monitoring', notes: val('m_notes').trim() }); }
     });
-    if (ok) { toast('تم الحفظ'); await loadAll(); goBack(); }
+    if (ok) { toast('تم الحفظ ✅'); await refreshKeys(['matings', 'pregnancies']); goBack(); }
   });
 }
 // تعديل سجل تلقيح موجود — إن كان مرتبطاً بحمل تحت المتابعة يُحدَّث موعد ولادته تلقائياً من التاريخ الجديد
@@ -3592,14 +3694,17 @@ function openBirthModal(preg) {
     };
     { const bc = document.getElementById('b_count'); if (bc) bc.addEventListener('input', renderBRows); }
     document.getElementById('b_save').addEventListener('click', async () => {
-      const n = parseInt(val('b_count'), 10) || 0; if (n <= 0) { toast('أدخل عدد المواليد'); return; }
+      const n = parseInt(val('b_count'), 10) || 0; if (n <= 0) { toast('أدخل عدد المواليد'); clearSaveBusy(); return; }
       const date = val('b_date') || todayStr(), father = val('b_father').trim(), notes = val('b_notes').trim(), create = document.getElementById('b_create').checked;
       const base = { type: mother.type, pen_id: mother.pen_id != null ? mother.pen_id : null, source: 'born', status: 'present', mother_id: mother.id, father_name: father, notes };
       // العدد > 1: لكل مولود حقوله الكاملة المستقلّة (جنس/غرض/معرّف)
       if (n > 1) {
         if (create) { const cands = Array.from({ length: n }, (_, i) => { const k = val('nb_kind_' + (i + 1)) || 'number'; return { idkind: k, code: ['number', 'tag', 'chip', 'name'].includes(k) ? val('nb_code_' + (i + 1)).trim() : '', tag_color: ['number', 'tag', 'color'].includes(k) ? val('nb_tagcolor_' + (i + 1)) : '', tag_shape: ['number', 'tag', 'color'].includes(k) ? val('nb_tagshape_' + (i + 1)) : '', tag_place: ['number', 'tag', 'color'].includes(k) ? val('nb_tagplace_' + (i + 1)) : '' }; });
           if (codeColorBlocked(cands, null)) return; }
+        const ovB = await confirmBirthInterval(mother, date);
+        if (ovB === null) { clearSaveBusy(); return; }
         if (!await confirm2(`تسجيل ولادة ${n} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
+        const savedB = [];
         const ok = await guard(async () => {
           for (let i = 1; i <= n; i++) {
             const sex = val('nb_sex_' + i) || 'female';
@@ -3610,30 +3715,36 @@ function openBirthModal(preg) {
               const o = Object.assign({}, base, { idkind, code, name: val('nb_name_' + i).trim(), sex, purpose: sex === 'male' ? val('nb_purpose_' + i) : '', designation: val('nb_des_' + i), tag_color: val('nb_tagcolor_' + i), tag_shape: val('nb_tagshape_' + i), tag_place: val('nb_tagplace_' + i), code_date: val('nb_codedate_' + i) || todayStr(), birth: val('nb_birth_' + i) || date, color: val('nb_color_' + i).trim() });
               if (!['number', 'tag', 'chip', 'name'].includes(o.idkind)) o.code = ''; if (!o.code) o.code_date = null;
               if (o.idkind === 'tag') o.tag_color = ''; if (!['number', 'tag', 'color'].includes(o.idkind)) { o.tag_color = ''; o.tag_shape = ''; o.tag_place = ''; o.code_date = null; }
-              const created = await dbInsert('animals', o); offId = created.id;
+              o.client_token = formSaveToken('b_save', 'nb' + i); if (ovB) o.birth_interval_override = ovB;
+              const created = await dbInsert('animals', o); offId = created.id; savedB.push(created);
             }
-            await dbInsert('births', { mother_id: mother.id, offspring_id: offId, offspring_code: code, date, sex, father_name: father, notes });
+            await dbInsert('births', { mother_id: mother.id, offspring_id: offId, offspring_code: code, date, sex, father_name: father, notes, client_token: formSaveToken('b_save', 'birth' + i), birth_interval_override: ovB || '' });
           }
           await dbUpdate('pregnancies', preg.id, { status: 'born' }, true);   // تسجيل ولادة (إضافة) — لا يُقفل
         });
-        if (ok) { closeModal(); toast(`تم تسجيل الولادة (${n})`); await loadAll(); (parseHash().name === 'pregnancies' ? screenPregnancies() : screenAnimalDetail(String(preg.animal_id))); }
+        if (ok) { closeModal(); toast(`تم تسجيل الولادة (${create ? savedB.length : n}) ✅`); await refreshKeys(['animals', 'births', 'pregnancies']); (parseHash().name === 'pregnancies' ? screenPregnancies() : screenAnimalDetail(String(preg.animal_id))); }
         return;
       }
       // مولود واحد: الحقول المشتركة (جنس/غرض) + خيار الترقيم
       const sex = val('b_sex');
       let codes;
-      if (bom === 'num') { const sr = val('b_start').trim(); if (sr === '') { toast('اكتب بداية الترقيم أو اختر «بدون ترقيم»'); return; } codes = genSeq(val('b_prefix'), sr, n); }
+      if (bom === 'num') { const sr = val('b_start').trim(); if (sr === '') { toast('اكتب بداية الترقيم أو اختر «بدون ترقيم»'); clearSaveBusy(); return; } codes = genSeq(val('b_prefix'), sr, n); }
       else codes = new Array(n).fill('');
       if (create && codeColorBlocked(codes.map(code => ({ code, tag_color: val('b_tagcolor'), tag_shape: val('b_tagshape') })), null)) return;
+      const ovB1 = await confirmBirthInterval(mother, date);
+      if (ovB1 === null) { clearSaveBusy(); return; }
+      const savedB1 = [];
       const ok = await guard(async () => {
-        for (const code of codes) {
+        for (let ci = 0; ci < codes.length; ci++) { const code = codes[ci];
           let offId = null;
-          if (create) { const created = await dbInsert('animals', Object.assign({}, base, { idkind: idkindFor(code), code, name: '', sex, purpose: sex === 'male' ? val('b_purpose') : '', designation: val('b_des'), color: '', birth: date, tag_color: code ? val('b_tagcolor') : '', tag_shape: code ? val('b_tagshape') : '', tag_place: code ? val('b_tagplace') : '', code_date: code ? (val('b_codedate') || todayStr()) : null })); offId = created.id; }
-          await dbInsert('births', { mother_id: mother.id, offspring_id: offId, offspring_code: code, date, sex, father_name: father, notes });
+          if (create) { const created = await dbInsert('animals', Object.assign({}, base, { client_token: formSaveToken('b_save', 'one' + ci), birth_interval_override: ovB1 || '', idkind: idkindFor(code), code, name: '', sex, purpose: sex === 'male' ? val('b_purpose') : '', designation: val('b_des'), color: '', birth: date, tag_color: code ? val('b_tagcolor') : '', tag_shape: code ? val('b_tagshape') : '', tag_place: code ? val('b_tagplace') : '', code_date: code ? (val('b_codedate') || todayStr()) : null })); offId = created.id; savedB1.push(created); }
+          await dbInsert('births', { mother_id: mother.id, offspring_id: offId, offspring_code: code, date, sex, father_name: father, notes, client_token: formSaveToken('b_save', 'birthone' + ci), birth_interval_override: ovB1 || '' });
         }
         await dbUpdate('pregnancies', preg.id, { status: 'born' }, true);   // تسجيل ولادة (إضافة) — لا يُقفل
       });
-      if (ok) { closeModal(); toast(`تم تسجيل الولادة (${n})`); await loadAll(); (parseHash().name === 'pregnancies' ? screenPregnancies() : screenAnimalDetail(String(preg.animal_id))); }
+      if (ok) { closeModal(); toast(`تم تسجيل الولادة (${create ? savedB1.length : n}) ✅`); await refreshKeys(['animals', 'births', 'pregnancies']);
+        if (create && savedB1.length === 1) setHash('#/animal/' + savedB1[0].id);
+        else (parseHash().name === 'pregnancies' ? screenPregnancies() : screenAnimalDetail(String(preg.animal_id))); }
     });
   });
 }
@@ -3808,8 +3919,8 @@ function screenVaccinate(arg) {
   document.getElementById('v_save').addEventListener('click', async () => {
     const a = preset || animalById(parseInt(val('v_animal'), 10)); const t = C.vaccineTypes.find(x => x.id === parseInt(val('v_type'), 10)); const d = val('v_date');
     if (!a) { toast('اختر البهيمة'); return; } if (!t) { toast('اختر التطعيم'); return; }
-    const ok = await guard(async () => { await dbInsert('vaccinations', { animal_id: a.id, type_id: t.id, date: d, withdrawal_end: addDays(d, vtWithdraw(t)), next_due: val('v_next') || null, notes: val('v_notes').trim() }); });
-    if (ok) { toast('تم الحفظ'); await loadAll(); goBack(); }
+    const ok = await guard(async () => { await dbInsert('vaccinations', { client_token: formSaveToken('v_save', 'vacc'), animal_id: a.id, type_id: t.id, date: d, withdrawal_end: addDays(d, vtWithdraw(t)), next_due: val('v_next') || null, notes: val('v_notes').trim() }); });
+    if (ok) { toast('تم الحفظ ✅'); await refreshKeys(['vaccinations']); goBack(); }
   });
 }
 // تعديل تطعيم مُعطى سابقاً — يُعاد احتساب تاريخ انتهاء التحريم من النوع/التاريخ الجديدين
@@ -3870,8 +3981,8 @@ function screenTreat(arg) {
   document.getElementById('t_save').addEventListener('click', async () => {
     const a = preset || animalById(parseInt(val('t_animal'), 10)); const d = val('t_date'), days = num('t_days');
     if (!a) { toast('اختر البهيمة'); return; }
-    const ok = await guard(async () => { await dbInsert('treatments', { animal_id: a.id, treatment_type: val('t_type').trim(), med_name: val('t_med').trim(), withdrawal_days: days, date: d, withdrawal_end: addDays(d, days), next_due: val('t_next') || null, action: val('t_action').trim(), notes: val('t_notes').trim() }); });
-    if (ok) { toast('تم الحفظ'); await loadAll(); goBack(); }
+    const ok = await guard(async () => { await dbInsert('treatments', { client_token: formSaveToken('t_save', 'treat'), animal_id: a.id, treatment_type: val('t_type').trim(), med_name: val('t_med').trim(), withdrawal_days: days, date: d, withdrawal_end: addDays(d, days), next_due: val('t_next') || null, action: val('t_action').trim(), notes: val('t_notes').trim() }); });
+    if (ok) { toast('تم الحفظ ✅'); await refreshKeys(['treatments']); goBack(); }
   });
 }
 // تعديل علاج مُعطى سابقاً — يُعاد احتساب تاريخ انتهاء التحريم من المدة/التاريخ الجديدين
@@ -4470,7 +4581,7 @@ function renderBulkBody() {
       const n = parseInt(val('bk_count'), 10) || 0; if (n <= 0) { toast('أدخل العدد'); return; }
       if (bmode === 'num') {
         const startRaw = val('bk_start').trim();
-        if (startRaw === '') { toast('اكتب بداية الترقيم، أو اختر «بدون ترقيم»'); return; }   // لا نفرض رقماً
+        if (startRaw === '') { toast('اكتب بداية الترقيم، أو اختر «بدون ترقيم»'); clearSaveBusy(); return; }   // لا نفرض رقماً
         genSeq(val('bk_prefix'), startRaw, n).forEach(code => bulkRows.push({ sex, code }));
         const last = parseInt(startRaw, 10); if (!isNaN(last)) { const el = document.getElementById('bk_start'); if (el) el.value = String(last + n); }  // قدّم البداية للدفعة التالية
       } else {
