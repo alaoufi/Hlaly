@@ -933,7 +933,7 @@ test('الخارج سجل تاريخي متوقف: عمر عند الخروج ل
     A(4, { code:'1', birth:'2024-01-01', status:'dead', dead_date:'2024-07-01' }), null, '6 شهر', ()=>'أنثى', ()=>'نافقة', null, '');
   const youngerBirthOlderExit = L.filterPrintRow(
     A(5, { code:'2', birth:'2025-01-01', status:'sold', sale_date:'2026-01-01' }), null, '1 سنة', ()=>'أنثى', ()=>'مباعة', null, '');
-  assert.deepEqual(L.filterPrintSections([youngerBirthOlderExit, olderBirthYoungerExit], 'asc')[0].rows.map(r=>r.id), [4,5]);
+  assert.deepEqual(L.filterPrintSections([youngerBirthOlderExit, olderBirthYoungerExit], 'asc').flatMap(x=>x.rows.map(r=>r.id)), [5,4]); // مفصولة بالحالة: مباعة ثم نافقة
   // لا تنبيه احتساب لشقيقات خارجات ولو اختلف الحقل اليدوي المخزن
   const base = { type:'goat', sex:'female', source:'born', mother_id:34, birth:'2026-01-01', status:'dead', dead_date:'2026-06-01' };
   assert.equal(L.countedAnomalyGroups([A(6,base), A(7,{...base,counted:true})], a=>a.counted===true).length, 0);
@@ -944,4 +944,59 @@ test('الخارج سجل تاريخي متوقف: عمر عند الخروج ل
   assert.match(app, /const monPreg = exited \? null/);
   assert.match(app, /presentAnimal\(p\.animal_id\)/);
   assert.match(app, /ageLineOf\(a\)/);
+});
+
+test('فصل الأنواع والحظائر: إبل مباعة ظاهرة، وكل نوع بحظائره وخارجه والإجمالي بعد التفصيل', () => {
+  const types = [{k:'camel',ar:'إبل'},{k:'sheep',ar:'غنم'},{k:'goat',ar:'ماعز'},{k:'cattle',ar:'بقر'}];
+  const pens = [
+    {id:1,name:'حظيرة الإبل',type:'camel'}, {id:2,name:'الماعز الأولى',type:'goat'},
+    {id:3,name:'حظيرة مشتركة',type:''}, {id:4,name:'حظيرة غنم فارغة',type:'sheep'},
+  ];
+  const arr = [A(1,{type:'camel',sex:'male',status:'present',pen_id:1,code:'1'}),
+    A(2,{type:'camel',sex:'female',status:'sold',pen_id:1,code:'2',sale_date:'2026-01-01'})];
+  for (let i=0;i<44;i++) arr.push(A(100+i,{type:'goat',sex:i%2?'male':'female',status:'present',pen_id:i<40?2:3,code:String(i+1)}));
+  for (let i=0;i<10;i++) arr.push(A(200+i,{type:'goat',sex:'female',status:'sold',pen_id:2,code:String(50+i),sale_date:'2026-01-01'}));
+  for (let i=0;i<7;i++) arr.push(A(300+i,{type:'goat',sex:'female',status:'dead',pen_id:2,code:String(70+i),dead_date:'2026-01-01'}));
+  arr.push(A(400,{type:'camel',sex:'female',status:'present',pen_id:3,code:'3'}));
+  // لقطة المالك بلا الأخيرة: إبل موجود 1، ماعز موجود 44 محتسب 36، مباعة 11 فيها إبل، نافقة 7، إجمالي 63
+  const ownerArr = arr.filter(a=>a.id!==400);
+  const countedFn = a => a.type==='goat' && a.id>=100 && a.id<136;
+  const bd = L.speciesBreakdown(ownerArr, types, pens, countedFn, a=>a.type==='camel'&&a.status==='present');
+  assert.deepEqual(bd.sections.map(s=>s.label), ['إبل','ماعز']); // لا قسم غنم/بقر فارغ
+  const camel = bd.sections[0], goat = bd.sections[1];
+  assert.equal(camel.present.length,1); assert.equal(camel.counted.length,0);
+  assert.equal(camel.byStatus.sold.length,1); assert.equal(camel.total,2);
+  assert.equal(goat.present.length,44); assert.equal(goat.counted.length,36);
+  assert.equal(goat.byStatus.sold.length,10); assert.equal(goat.byStatus.dead.length,7);
+  assert.equal(goat.total,61);
+  assert.equal(bd.present.length,45); assert.equal(bd.byStatus.sold.length,11);
+  assert.equal(bd.byStatus.dead.length,7); assert.equal(bd.total,63);
+  assert.equal(bd.present.length+bd.exited.length,bd.total);
+  assert.equal(bd.sections.reduce((n,s)=>n+s.total,0),bd.total);
+  assert.equal(bd.sections.reduce((n,s)=>n+(s.byStatus.sold?s.byStatus.sold.length:0),0),bd.byStatus.sold.length);
+  assert.deepEqual(camel.pens.map(p=>[p.penName,p.items.length]), [['حظيرة الإبل',1]]);
+  assert.deepEqual(goat.pens.map(p=>[p.penName,p.items.length]), [['الماعز الأولى',40],['حظيرة مشتركة',4]]);
+  // حظيرة مشتركة فيها إبل وماعز: تظهر في قسم كل نوع بعدد نوعه وحده
+  const bd2 = L.speciesBreakdown(arr, types, pens, countedFn, ()=>false);
+  assert.equal(bd2.sections[0].pens.find(p=>p.penName==='حظيرة مشتركة').items.length,1);
+  assert.equal(bd2.sections[1].pens.find(p=>p.penName==='حظيرة مشتركة').items.length,4);
+  // فلتر حظيرة مفصول بالنوع لا يجمع الإبل مع الماعز في الحظيرة نفسها
+  assert.deepEqual(ids(L.filterAnimals(arr,{penId:'camel|3',validPenIds:[1,2,3,4]},()=>true)),[400]);
+  assert.equal(L.filterAnimals(arr,{penId:'goat|3',validPenIds:[1,2,3,4]},()=>true).length,4);
+  // الطباعة: نوع ثم حظيرة/حالة ثم مرقّمة، ولا عنوان فارغ
+  const rows = ownerArr.map(a=>L.filterPrintRow(a,null,'3 شهر',x=>x.sex==='male'?'ذكر':'أنثى',
+    x=>({sold:'مباعة',dead:'نافقة'})[x.status]||'موجودة',()=>'بالحظيرة','',
+    {typeLabel:a.type==='camel'?'إبل':'ماعز',typeOrder:a.type==='camel'?0:2,
+     penName:a.status==='present'?(a.type==='camel'?'حظيرة الإبل':(a.pen_id===3?'حظيرة مشتركة':'الماعز الأولى')):''}));
+  const text = L.filterPrintText('الحلال','كل الأنواع',rows,'2026/12/27','asc');
+  assert.match(text,/إبل • 🏠 حظيرة الإبل • مرقّمة \(1\)/);
+  assert.match(text,/إبل • مباعة • مرقّمة \(1\)/);
+  assert.match(text,/ماعز • مباعة • مرقّمة \(10\)/);
+  assert.match(text,/ماعز • نافقة • مرقّمة \(7\)/);
+  assert.doesNotMatch(text,/غنم|بقر/);
+  const app = require('node:fs').readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.match(app,/speciesBreakdown\(A\)/);
+  assert.match(app,/الإجمالي العام — بعد التفصيل حسب النوع/);
+  assert.match(app,/optgroup label=/);
+  assert.match(app,/speciesBreakdown\(list\)\.sections/);
 });

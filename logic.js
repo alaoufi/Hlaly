@@ -358,9 +358,13 @@
     if (opts.unnumberedOnly && String(a.code || '').trim()) return false;
     if (opts.codeSearch && normalizeAnimalCode(a.code).indexOf(normalizeAnimalCode(opts.codeSearch)) < 0) return false;
     if (opts.penId !== undefined && opts.penId !== null && opts.penId !== '') {
-      if (opts.penId === 'none') { if (validPen) return false; }
+      // فلتر حظيرة مفصول بالنوع: «نوع|حظيرة» أو «نوع|none» فلا تجمع حظيرة إبل مع ماعز
+      var penSel = String(opts.penId), penType = '';
+      if (penSel.indexOf('|') >= 0) { var pp = penSel.split('|'); penType = pp[0]; penSel = pp.slice(1).join('|'); }
+      if (penType && a.type !== penType) return false;
+      if (penSel === 'none') { if (validPen) return false; }
       else {
-        var penIds = opts.penIds && opts.penIds.length ? opts.penIds.map(Number) : [Number(opts.penId)];
+        var penIds = opts.penIds && opts.penIds.length ? opts.penIds.map(Number) : [Number(penSel)];
         if (!validPen || penIds.indexOf(Number(a.pen_id)) < 0) return false;
       }
     }
@@ -421,6 +425,71 @@
       return String(x.penName).localeCompare(String(y.penName), 'ar');
     });
     return groups;
+  }
+  /* فصل كامل للأنواع والحظائر بقرار المالك 2026-12-27: كل نوع قسم مستقل
+     بحظائره وموجوده ومحتسبه وخارجه مفصلاً بالحالة، ولا حظيرة نوع تحت نوع آخر.
+     الحظيرة تظهر تحت نوع البهائم الموجودة فيها فعلاً فقط وبعدد ذلك النوع وحده،
+     ولو اشترك نوعان في حظيرة واحدة ظهرت في قسم كل نوع بعدده وحده. الإجمالي
+     العام وحده يجمع بعد التفصيل. القسم/السطر الفارغ لا يظهر. */
+  var EXIT_STATUSES = ['sold', 'dead', 'given', 'missing', 'slaughtered'];
+  function speciesBreakdown(arr, types, pens, countedFn, followingFn) {
+    var typeDefs = (types || []).slice();
+    var seen = {};
+    typeDefs.forEach(function (t) { seen[t.k] = true; });
+    (arr || []).forEach(function (a) {
+      var k = (a && a.type) || '';
+      if (!seen[k]) { seen[k] = true; typeDefs.push({ k: k, ar: k || 'غير محدّد النوع' }); }
+    });
+    var penById = {};
+    (pens || []).forEach(function (p) { if (p && p.id != null) penById[String(p.id)] = p; });
+    var sections = [];
+    typeDefs.forEach(function (t) {
+      var items = (arr || []).filter(function (a) { return a && ((a.type || '') === t.k); });
+      if (!items.length) return;
+      var present = items.filter(function (a) { return a.status === 'present'; });
+      var counted = countedFn ? present.filter(function (a) { return countedFn(a); }) : [];
+      var following = followingFn ? present.filter(function (a) { return followingFn(a); }) : [];
+      var byStatus = {};
+      EXIT_STATUSES.forEach(function (s) {
+        var list = items.filter(function (a) { return a.status === s; });
+        if (list.length) byStatus[s] = list;
+      });
+      var penGroups = {}, penOrder = [];
+      present.forEach(function (a) {
+        var key = a.pen_id == null || a.pen_id === '' ? 'none' : String(a.pen_id);
+        if (!penGroups[key]) {
+          var def = key === 'none' ? null : penById[key];
+          penGroups[key] = { penId: key === 'none' ? null : a.pen_id,
+            penName: key === 'none' ? 'بدون حظيرة' : (def ? def.name : 'حظيرة محذوفة'),
+            penType: def ? (def.type || '') : '',
+            mismatch: !!(def && def.type && def.type !== t.k), items: [] };
+          penOrder.push(key);
+        }
+        penGroups[key].items.push(a);
+      });
+      var penList = penOrder.map(function (k) { return penGroups[k]; }).sort(function (x, y) {
+        if ((x.penId == null) !== (y.penId == null)) return x.penId == null ? 1 : -1;
+        return String(x.penName).localeCompare(String(y.penName), 'ar');
+      });
+      sections.push({ type: t.k, label: t.ar || t.k || 'غير محدّد النوع', items: items,
+        total: items.length, present: present, counted: counted,
+        uncounted: present.filter(function (a) { return counted.indexOf(a) < 0; }),
+        following: following,
+        exited: items.filter(function (a) { return EXIT_STATUSES.indexOf(a.status) >= 0; }),
+        byStatus: byStatus, pens: penList });
+    });
+    var all = arr || [];
+    var presentAll = all.filter(function (a) { return a && a.status === 'present'; });
+    var countedAll = countedFn ? presentAll.filter(function (a) { return countedFn(a); }) : [];
+    var byStatusAll = {};
+    EXIT_STATUSES.forEach(function (s) {
+      var list = all.filter(function (a) { return a && a.status === s; });
+      if (list.length) byStatusAll[s] = list;
+    });
+    return { sections: sections, total: all.length, items: all, present: presentAll,
+      counted: countedAll, uncounted: presentAll.filter(function (a) { return countedAll.indexOf(a) < 0; }),
+      exited: all.filter(function (a) { return a && EXIT_STATUSES.indexOf(a.status) >= 0; }),
+      byStatus: byStatusAll };
   }
   // الولادات الجديدة: الأحدث ميلاداً أولاً، بعدّ جنس يطابق القائمة الكاملة
   function recentBirths(arr, isNewbornFn, limit) {
@@ -602,7 +671,7 @@
      asc الأصغر أولاً وdesc الأكبر أولاً، وبلا تاريخ ميلاد آخر القسم في الاتجاهين،
      ثم رقم الأم مطبّعاً عربياً/لاتينياً وبلا أم آخراً. لا مصدر ولا شرح احتساب
      ولا إنجاب في سطر الطباعة؛ التفاصيل في بطاقة البهيمة. */
-  function filterPrintRow(a, mother, age, sexOf, statusOf, placeOf, alert) {
+  function filterPrintRow(a, mother, age, sexOf, statusOf, placeOf, alert, meta) {
     var code = String((a && a.code) || '').trim();
     var motherText = mother ? String(mother.code || mother.name || '').trim() : String((a && a.mother_name) || '').trim();
     var place = a && a.status === 'present' ? (placeOf ? placeOf(a) : '') : (statusOf && a ? statusOf(a) : '');
@@ -612,7 +681,10 @@
       id: a && a.id, numbered: !!code, code: code, name: String((a && a.name) || '').trim(),
       sex: sexOf && a ? sexOf(a) : '', mother: motherText, place: place || '',
       age: age || '', birth: (a && a.birth) || '', alert: alert || '',
-      status: (a && a.status) || '', exitDate: exitDateOf(a), exitAgeMonths: exitAgeMonths(a)
+      status: (a && a.status) || '', exitDate: exitDateOf(a), exitAgeMonths: exitAgeMonths(a),
+      type: (a && a.type) || '', typeLabel: (meta && meta.typeLabel) || '',
+      typeOrder: meta && meta.typeOrder != null ? meta.typeOrder : 999,
+      penName: (meta && meta.penName) || '', statusLabel: statusOf && a ? statusOf(a) : ''
     };
   }
   function motherPrintKey(text) {
@@ -643,13 +715,51 @@
     return idOf(x) - idOf(y);
   }
   function filterPrintSections(rows, dir) {
-    var numbered = [], unnumbered = [];
-    (rows || []).forEach(function (r) { (r && r.numbered ? numbered : unnumbered).push(r); });
+    /* فصل كامل: نوع ← حظيرة (للموجود) أو حالة خروج (للخارج) ← مرقّمة/غير مرقّمة،
+       وداخل كل قسم العمر ثم الأم. بلا بيانات نوع/حظيرة يبقى قسما مرقّمة وحدهما. */
     var cmp = function (x, y) { return compareFilterPrintRows(x, y, dir === 'asc' ? 'asc' : 'desc'); };
-    numbered.sort(cmp); unnumbered.sort(cmp);
+    var groups = {}, order = [];
+    (rows || []).forEach(function (r) {
+      if (!r) return;
+      var exited = r.status && r.status !== 'present';
+      var sub = exited ? (r.statusLabel || r.status) : (r.penName || '');
+      var key = [r.type || '', r.typeLabel || '', exited ? 'x' : 'p', sub].join('|');
+      if (!groups[key]) {
+        groups[key] = { type: r.type || '', typeLabel: r.typeLabel || '',
+          typeOrder: r.typeOrder != null ? r.typeOrder : 999,
+          exited: !!exited, sub: sub, numbered: [], unnumbered: [] };
+        order.push(key);
+      }
+      (r.numbered ? groups[key].numbered : groups[key].unnumbered).push(r);
+    });
+    var list = order.map(function (k) { return groups[k]; }).sort(function (x, y) {
+      if (x.typeOrder !== y.typeOrder) return x.typeOrder - y.typeOrder;
+      if (x.typeLabel !== y.typeLabel) return String(x.typeLabel).localeCompare(String(y.typeLabel), 'ar');
+      if (x.exited !== y.exited) return x.exited ? 1 : -1;
+      if (x.exited && y.exited) {
+        var labels = { sold: 'مباعة', dead: 'نافقة', given: 'اهداء', missing: 'مفقودة', slaughtered: 'ذُبحت (استهلاك)' };
+        var orderOf = function (sub) {
+          for (var i = 0; i < EXIT_STATUSES.length; i++)
+            if (sub === EXIT_STATUSES[i] || sub === labels[EXIT_STATUSES[i]] || (EXIT_STATUSES[i] === 'slaughtered' && sub === 'مذبوحة')) return i;
+          return 99;
+        };
+        if (orderOf(x.sub) !== orderOf(y.sub)) return orderOf(x.sub) - orderOf(y.sub);
+      }
+      if (!x.sub !== !y.sub) return x.sub ? -1 : 1;
+      return String(x.sub).localeCompare(String(y.sub), 'ar');
+    });
     var sections = [];
-    if (numbered.length) sections.push({ label: 'مرقّمة', rows: numbered });
-    if (unnumbered.length) sections.push({ label: 'غير مرقّمة', rows: unnumbered });
+    list.forEach(function (g) {
+      [['مرقّمة', g.numbered], ['غير مرقّمة', g.unnumbered]].forEach(function (pair) {
+        if (!pair[1].length) return;
+        pair[1].sort(cmp);
+        var parts = [];
+        if (g.typeLabel) parts.push(g.typeLabel);
+        if (g.sub) parts.push(g.exited ? g.sub : '🏠 ' + g.sub);
+        parts.push(pair[0]);
+        sections.push({ label: parts.join(' • '), type: g.type, sub: g.sub, rows: pair[1] });
+      });
+    });
     return sections;
   }
   function filterPrintLine(r, index) {
@@ -988,6 +1098,7 @@
     filterCount: filterCount,
     applyPendingAnimalRequest: applyPendingAnimalRequest,
     groupAnimals: groupAnimals,
+    speciesBreakdown: speciesBreakdown,
     recentBirths: recentBirths,
     normalizeFatherName: normalizeFatherName,
     MIRROR_BACKUP_FILE: MIRROR_BACKUP_FILE,
