@@ -1734,21 +1734,19 @@ function groupedAnimalsHtml(list, cardFn) {
 
 /* ===== طباعة نتائج أي فلتر TXT/PDF بنفس الشكل الأول، وإخفاء الأزرار إن فرغت النتيجة ===== */
 function filterPrintRows(list) {
-  const withAge = C.animals.map(x => Object.assign({}, x, { _age: x.birth ? ageText(x.birth) : '' }));
-  const idx = MrahiLogic.relationIndex(withAge);
   return (list || []).map(a => {
-    if (a && a._extSire) return { title: externalSireLabel(a), groups: { 'النوع': a.type ? arOf(TYPES, a.type) : '', 'الحالة': 'فحل خارجي' }, fields: [['الجنس', 'ذكر'], ['الحالة', 'فحل خارجي']] };
-    const mother = motherAnimalOf(a);
-    const place = a.status === 'present' ? placeLabel(a) : arOf(STATUS, a.status);
-    const groups = { 'النوع': arOf(TYPES, a.type), 'الحظيرة': animalPenName(a) || 'بدون حظيرة', 'الجنس': sexTerm(a), 'الحالة': place };
-    const self = withAge.find(x => x.id === a.id) || a;
-    const fields = MrahiLogic.filterPrintDetail(self, withAge, mother, a.birth ? ageText(a.birth) : '', sexTerm, x => arOf(STATUS, x.status), idx, placeLabel);
-    if (countedAnomalyShort(a)) fields.push(['⚠️ تنبيه', 'متطابقة وتختلف في الاحتساب — أصلحها']);
-    if (identicalSourceShort(a)) fields.push(['⚠️ تنبيه', 'متطابقة وتختلف في المصدر — أصلحها']);
-    return { title: displayText(a), groups, fields };
+    if (a && a._extSire) return MrahiLogic.filterPrintRow(
+      Object.assign({}, a, { sex: 'male', status: 'present' }), null,
+      a.birth ? ageText(a.birth) : '', () => 'ذكر', null, () => 'فحل خارجي', '');
+    const alerts = [countedAnomalyShort(a) ? 'متطابقة وتختلف في الاحتساب — أصلحها' : '',
+      identicalSourceShort(a) ? 'متطابقة وتختلف في المصدر — أصلحها' : ''].filter(Boolean).join('؛ ');
+    return MrahiLogic.filterPrintRow(a, motherAnimalOf(a), a.birth ? ageText(a.birth) : '',
+      sexTerm, x => arOf(STATUS, x.status), placeLabel, alerts);
   });
 }
-
+function printAgeDirLabel() {
+  return animalSortDir() === 'asc' ? 'العمر تصاعدي (الأصغر أولاً) ثم الأم' : 'العمر تنازلي (الأكبر أولاً) ثم الأم';
+}
 function filterPrintHtml(list) {
   if (!list || !list.length) return '';
   return `<div class="btn-row" style="margin:8px 0"><button class="btn sm outline" data-fprint="txt">📄 عرض النص TXT</button><button class="btn sm outline" data-fprint="pdf">🖨️ طباعة PDF</button></div>`;
@@ -1829,12 +1827,12 @@ function pdfFromJpegs(pages) {
   push('trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
   return new Blob(chunks, { type: 'application/pdf' });
 }
-async function makeFilterPdf(title, filterDesc, rows) {
-  const rawLines = MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr())).split('\n');
+async function makeFilterPdf(title, filterDesc, rows, ageDir) {
+  const rawLines = MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr()), ageDir).split('\n');
   const measure = document.createElement('canvas').getContext('2d');
   measure.font = '30px sans-serif';
   const wrap = (line) => {
-    if (!line || measure.measureText(line).width <= 1120) return [line];
+    if (!line || /^\d+\. /.test(line) || /^(مرقّمة|غير مرقّمة) \(\d+\)$/.test(line) || measure.measureText(line).width <= 1120) return [line];
     const indent = (line.match(/^\s*/) || [''])[0];
     const words = line.trim().split(/\s+/); const out = []; let cur = indent;
     words.forEach(w => {
@@ -1862,8 +1860,8 @@ async function makeFilterPdf(title, filterDesc, rows) {
   }
   return pdfFromJpegs(pages);
 }
-function showFilterText(title, filterDesc, rows) {
-  const text = MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr()));
+function showFilterText(title, filterDesc, rows, ageDir) {
+  const text = MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr()), ageDir);
   const filename = 'حلالي-فلتر-' + title.replace(/[\\/:*?"<>|]/g, '-') + '-' + stamp() + '.txt';
   openModal('نص الفلتر — ' + title, `<pre style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;max-height:55vh;overflow:auto;font:inherit;line-height:1.9">${esc(text)}</pre>
     <div class="btn-row" style="margin-top:8px"><button class="btn sm" id="fprintCopy">📋 نسخ</button><button class="btn sm outline" id="fprintShare">📨 مشاركة مباشرة</button><button class="btn sm outline" id="fprintSave">💾 حفظ ملف… تحديد المكان</button></div>
@@ -1888,11 +1886,11 @@ function showFilterText(title, filterDesc, rows) {
     });
   });
 }
-function showFilterPdf(title, filterDesc, rows) {
+function showFilterPdf(title, filterDesc, rows, ageDir) {
   const filename = 'حلالي-فلتر-' + title.replace(/[\\/:*?"<>|]/g, '-') + '-' + stamp() + '.pdf';
   let blobCache = null;
-  const getBlob = async () => { if (!blobCache) { toast('انتظر لحظات… يُجهَّز PDF'); blobCache = await makeFilterPdf(title, filterDesc, rows); } return blobCache; };
-  openModal('طباعة PDF — ' + title, `<div class="muted">العدد: ${rows.length} • ${esc(filterDesc || '')}</div>
+  const getBlob = async () => { if (!blobCache) { toast('انتظر لحظات… يُجهَّز PDF'); blobCache = await makeFilterPdf(title, filterDesc, rows, ageDir); } return blobCache; };
+  openModal('طباعة PDF — ' + title, `<div class="muted">العدد: ${rows.length} • ${esc(filterDesc || '')} • الترتيب داخل القسم: ${printAgeDirLabel()}</div>
     <div class="btn-row" style="margin-top:8px"><button class="btn sm outline" id="fpdfShare">📨 مشاركة PDF مباشرة</button><button class="btn sm outline" id="fpdfSave">💾 حفظ PDF… تحديد المكان</button></div>
     <div class="muted" id="fpdfSaveInfo" style="margin-top:8px"></div>`, () => {
     const info = document.getElementById('fpdfSaveInfo');
@@ -1917,13 +1915,12 @@ function showFilterPdf(title, filterDesc, rows) {
 function bindFilterPrint(title, filterDesc, list, grouped, root) {
   (root || view()).querySelectorAll('[data-fprint]').forEach(b => b.addEventListener('click', async () => {
     toast('انتظر لحظات… يُجهَّز النص');
-    const ordered = grouped
-      ? MrahiLogic.groupAnimals((list || []).filter(a => !a._extSire), TYPES.map(t => t.k), animalPenName).flatMap(g => g.items)
-          .concat((list || []).filter(a => a._extSire))
-      : list;
-    const rows = filterPrintRows(ordered);
-    if (b.dataset.fprint === 'txt') showFilterText(title, filterDesc, rows);
-    else showFilterPdf(title, filterDesc, rows);
+    // طباعة الفلتر دائماً قسما مرقّمة/غير مرقّمة وداخلهما العمر ثم الأم؛
+    // اتجاه العمر من شريط الترتيب، ووصف ترتيب القائمة لا يُطبع حتى لا يناقضها
+    const desc = String(filterDesc || '').replace(/\s*•\s*الترتيب:.*$/, '');
+    const rows = filterPrintRows(list || []);
+    if (b.dataset.fprint === 'txt') showFilterText(title, desc, rows, animalSortDir());
+    else showFilterPdf(title, desc, rows, animalSortDir());
   }));
 }
 function currentTypePenDesc() {

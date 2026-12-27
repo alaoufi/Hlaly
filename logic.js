@@ -568,57 +568,93 @@
   }
 
 
-  // تفصيل طباعة الفلتر والعرض بقرار المالك: عدد الإنجاب وقائمة إنتاجه نفسها مرقّمًا
-  // وغير مرقّم بالجنس والعمر والحالة إن خرج من الحظيرة — لا «التابع صفر» مضلل إن كان
-  // الإنتاج مرقّمًا أو مباعًا/نافقًا، فالقسم الفارغ لا يظهر أصلًا (2026-12-27: رقم 22
-  // إنجابها 1 والتابع صفر، فأين الإنجاب؟). وغير المرقّمة برقم أمها وعمرها إن وجد.
-  function filterPrintDetail(a, animals, mother, age, sexOf, statusOf, index, placeOf) {
-    var offspring = a ? offspringOf(a, animals, index) : [];
-    var describe = function(x){
-      var code = String(x.code || '').trim();
-      return [code ? 'رقم ' + code : 'غير مرقّمة',
-        sexOf ? sexOf(x) : '',
-        x._age ? 'العمر ' + x._age : '',
-        x.status === 'present' ? (placeOf ? placeOf(x) : '') : (statusOf ? statusOf(x) : '')].filter(Boolean).join(' • ');
-    };
-    // طباعة مختصرة جداً بقرار المالك: جنس، أم إن وجدت، بالحظيرة/تابعة لأمها، عمر.
-    // لا مصدر ولا شرح احتساب ولا حظيرة مكررة؛ الإنجاب سطر واحد إن وُجد فقط.
-    var fields = [];
-    if (sexOf && a) fields.push(['الجنس', sexOf(a)]);
-    var motherText = mother ? (mother.code || mother.name || '') : ((a && a.mother_name) || '');
-    if (motherText) fields.push(['الأم', motherText]);
+  /* طباعة الفلتر بقرار المالك 2026-12-27: كل بهيمة سطر واحد مختصر فقط،
+     قسمان «مرقّمة (العدد)» و«غير مرقّمة (العدد)» إن وُجدا ولا عنوان فارغ،
+     وداخل كل قسم الترتيب حسب العمر ثم الأم. اتجاه العمر من شريط الترتيب:
+     asc الأصغر أولاً وdesc الأكبر أولاً، وبلا تاريخ ميلاد آخر القسم في الاتجاهين،
+     ثم رقم الأم مطبّعاً عربياً/لاتينياً وبلا أم آخراً. لا مصدر ولا شرح احتساب
+     ولا إنجاب في سطر الطباعة؛ التفاصيل في بطاقة البهيمة. */
+  function filterPrintRow(a, mother, age, sexOf, statusOf, placeOf, alert) {
+    var code = String((a && a.code) || '').trim();
+    var motherText = mother ? String(mother.code || mother.name || '').trim() : String((a && a.mother_name) || '').trim();
     var place = a && a.status === 'present' ? (placeOf ? placeOf(a) : '') : (statusOf && a ? statusOf(a) : '');
-    if (place) fields.push(['الحالة', place]);
-    if (age) fields.push(['العمر', age]);
-    if (offspring.length) fields.push(['الإنجاب (' + offspring.length + ')', offspring.map(describe).join('؛ ')]);
+    // في سطر الطباعة «تابع» وحدها كما مثال المالك، والأم مذكورة قبلها؛ بلا أم تُكتب كاملة
+    if (place === 'تابعة لأمها' || place === 'تابع لأمه') place = motherText ? 'تابع' : place;
+    return {
+      id: a && a.id, numbered: !!code, code: code, name: String((a && a.name) || '').trim(),
+      sex: sexOf && a ? sexOf(a) : '', mother: motherText, place: place || '',
+      age: age || '', birth: (a && a.birth) || '', alert: alert || ''
+    };
+  }
+  function motherPrintKey(text) {
+    var t = asciiDigits(text).trim();
+    var m = t.match(/(\d+)/);
+    return { num: m ? parseInt(m[1], 10) : null, text: t.toLowerCase() };
+  }
+  function compareFilterPrintRows(x, y, dir) {
+    var tx = birthTime(x), ty = birthTime(y);
+    if (tx != null && ty != null && tx !== ty) return dir === 'asc' ? ty - tx : tx - ty;
+    if (tx == null && ty != null) return 1;
+    if (tx != null && ty == null) return -1;
+    var mx = motherPrintKey(x && x.mother), my = motherPrintKey(y && y.mother);
+    if (mx.num != null && my.num != null && mx.num !== my.num) return mx.num - my.num;
+    if (mx.num == null && my.num != null) return 1;
+    if (mx.num != null && my.num == null) return -1;
+    if (mx.text !== my.text) {
+      if (!mx.text) return 1;
+      if (!my.text) return -1;
+      return mx.text.localeCompare(my.text, 'ar', { numeric: true });
+    }
+    var cx = codeNumOf(x), cy = codeNumOf(y);
+    if (cx != null && cy != null && cx !== cy) return cx - cy;
+    return idOf(x) - idOf(y);
+  }
+  function filterPrintSections(rows, dir) {
+    var numbered = [], unnumbered = [];
+    (rows || []).forEach(function (r) { (r && r.numbered ? numbered : unnumbered).push(r); });
+    var cmp = function (x, y) { return compareFilterPrintRows(x, y, dir === 'asc' ? 'asc' : 'desc'); };
+    numbered.sort(cmp); unnumbered.sort(cmp);
+    var sections = [];
+    if (numbered.length) sections.push({ label: 'مرقّمة', rows: numbered });
+    if (unnumbered.length) sections.push({ label: 'غير مرقّمة', rows: unnumbered });
+    return sections;
+  }
+  function filterPrintLine(r, index) {
+    var parts = [];
+    if (r.numbered) parts.push(r.code);
+    else if (r.name) parts.push(r.name);
+    if (r.sex) parts.push(r.sex);
+    if (r.mother) parts.push('الأم: ' + r.mother);
+    if (r.place) parts.push(r.place);
+    if (r.age) parts.push(r.age);
+    return (index + 1) + '. ' + parts.join(' ');
+  }
+  // توافق خلفي لنداءات قديمة: تفصيل مختصر بلا إنجاب ولا مصدر ولا شرح احتساب
+  function filterPrintDetail(a, animals, mother, age, sexOf, statusOf, index, placeOf) {
+    var r = filterPrintRow(a, mother, age, sexOf, statusOf, placeOf, '');
+    var fields = [];
+    if (r.sex) fields.push(['الجنس', r.sex]);
+    if (r.mother) fields.push(['الأم', r.mother]);
+    if (r.place) fields.push(['الحالة', r.place]);
+    if (r.age) fields.push(['العمر', r.age]);
     return fields;
   }
 
-  // طباعة نتائج فلتر: نص عربي مرتب بأعداد تجمع للمجموع، وحقول فارغة تُحذف
-  function filterPrintText(title, filterDesc, rows, dateText) {
+  // طباعة نتائج فلتر TXT/PDF وعرض النص والمشاركة من تعريف واحد
+  function filterPrintText(title, filterDesc, rows, dateText, ageDir) {
     rows = rows || [];
+    var asc = ageDir === 'asc';
     var lines = ['حلالي — ' + (title || 'نتائج الفلتر')];
     if (filterDesc) lines.push('الفلتر: ' + filterDesc);
-    lines.push('العدد: ' + rows.length);
-    if (dateText) lines.push('التاريخ: ' + dateText);
-    var dims = {};
-    rows.forEach(function(r){
-      var g = r.groups || {};
-      if (Array.isArray(g)) g = g.length ? { 'المجموعة': g[0] } : {};
-      Object.keys(g).forEach(function(dim){
-        var label = String(g[dim] || '').trim() || 'غير محدّد';
-        dims[dim] = dims[dim] || {}; dims[dim][label] = (dims[dim][label] || 0) + 1;
+    lines.push('العدد: ' + rows.length + (dateText ? ' • التاريخ: ' + dateText : ''));
+    lines.push('الترتيب داخل القسم: العمر ' + (asc ? 'تصاعدي (الأصغر أولاً)' : 'تنازلي (الأكبر أولاً)') + ' ثم الأم');
+    filterPrintSections(rows, asc ? 'asc' : 'desc').forEach(function (section) {
+      lines.push('');
+      lines.push(section.label + ' (' + section.rows.length + ')');
+      section.rows.forEach(function (r, i) {
+        lines.push(filterPrintLine(r, i));
+        if (r.alert) lines.push('   ⚠️ ' + r.alert);
       });
-    });
-    Object.keys(dims).forEach(function(dim){
-      var parts = Object.keys(dims[dim]).sort(function(a,b){return a.localeCompare(b,'ar');})
-        .map(function(g){return g + ': ' + dims[dim][g];});
-      if (parts.length) lines.push('التوزيع حسب ' + dim + ': ' + parts.join(' • '));
-    });
-    lines.push('');
-    rows.forEach(function(r,i){
-      lines.push((i+1) + '. ' + (r.title || '—'));
-      (r.fields||[]).forEach(function(f){ if(f && f[1] !== '' && f[1] != null) lines.push('   ' + f[0] + ': ' + f[1]); });
     });
     return lines.join('\n') + '\n';
   }
@@ -886,6 +922,9 @@
     sireMatchesType: sireMatchesType,
     filterPrintText: filterPrintText,
     filterPrintDetail: filterPrintDetail,
+    filterPrintRow: filterPrintRow,
+    filterPrintSections: filterPrintSections,
+    filterPrintLine: filterPrintLine,
     asciiDigits: asciiDigits,
     codeNumOf: codeNumOf,
     compareAnimals: compareAnimals,
