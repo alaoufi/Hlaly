@@ -1055,7 +1055,7 @@ test('بطاقة القائمة صف قصير متوازن ببيانات واض
   assert.match(app, /class="card click animal-row"/);
   assert.match(app, /arOf\(TYPES, a\.type\).*sexTerm\(a\).*place/s);
   assert.match(app, /الأم:.*ageLineOf\(a\).*الإنجاب.*penLink\(a\)/s);
-  assert.match(css, /\.animal-row \{ display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:8px; \}/);
+  assert.match(css, /\.animal-row \{ display:grid; grid-template-columns:auto minmax\(0,1fr\) auto;/);
   assert.match(css, /body\.has-fab #app \{ padding-bottom: calc\(154px/);
   assert.match(app, /document\.body\.classList\.add\('has-fab'\)/);
 });
@@ -1390,4 +1390,28 @@ test('إحصائيات لقطة المالك: فرق 27/37 إعادة تصنيف
   assert.match(app, /activeFilterNames[\s\S]*غير المحتسَبة مخفية بالإعدادات/);
   assert.match(app, /العدد الظاهر: \$\{list\.length\} من موجود كله \$\{presentAll\.length\}[\s\S]*مخفي بالفلاتر/);
   assert.match(app, /مسح الفلاتر النشطة وإظهار موجود كله/);
+});
+
+
+test('صف الإنجاب وملخصه لا ينضغطان حرفاً حرفاً ولا يتداخلان', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  // لقطة مالك بطاقة 42: «ذكر • العمر 11 شهر» منضغط عمودياً وملخص مقصوص
+  assert.match(app, /class="card click animal-row offspring-row" data-aid=/);
+  assert.match(app, /animal-part/);
+  assert.match(app, /btn sm outline animal-edit" data-aeditlink=/);
+  assert.match(app, /function offspringStatsHtml\(list\)/);
+  assert.match(app, /const offStats = offspringStatsHtml\(offspring\);/);
+  assert.match(css, /\.animal-row \{ display:grid; grid-template-columns:auto minmax\(0,1fr\) auto;[^}]*width:100%;/);
+  assert.match(css, /\.animal-line \{[^}]*overflow-wrap:break-word; word-break:normal;/);
+  assert.doesNotMatch(css, /\.animal-line \{[^}]*overflow-wrap:anywhere/);
+  assert.match(css, /\.animal-part \{ white-space:nowrap; \}/);
+  assert.match(css, /\.animal-edit \{[^}]*min-width:76px;[^}]*white-space:nowrap;/);
+  assert.match(css, /\.offspring-stats \{ display:flex; flex-wrap:wrap;/);
+  assert.match(css, /\.offspring-stat \{ white-space:nowrap; \}/);
+  assert.match(css, /\.animal-row > \.animal-main:only-child \{ grid-column:1 \/ -1; \}/);
+  // فتح وتعديل وعدد من التعريف المركزي نفسه بلا تغيير
+  assert.match(app, /offspringSummaryOf\(a\)/);
+  assert.match(app, /data-aeditlink/);
 });

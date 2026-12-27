@@ -584,14 +584,32 @@ function offspringSummaryOf(a) { return a ? MrahiLogic.offspringSummary(a, C.ani
    مواليد الأم، فلا قائمة إنجاب بصيغة وقائمة بصيغة أخرى. */
 function offspringRowHtml(o) {
   const place = o.status === 'present' ? placeLabel(o) : (STATUS_ICON[o.status] || '') + ' ' + arOf(STATUS, o.status) + (exitDateOf(o) ? ' • ' + fmtDate(exitDateOf(o)) : '');
-  const sub = [String(o.code || '').trim() ? '' : (o.name ? '' : 'غير مرقّمة'), esc(sexTerm(o)),
-    ageTextOf(o) ? esc(ageLineOf(o)) : '', esc(place),
-    o.birth ? '🎂 ولادة ' + fmtDate(o.birth) : ''].filter(Boolean).join(' • ');
-  return `<div class="card click animal-row" data-aid="${o.id}" role="link" tabindex="0" style="margin:6px 0">
+  // سطران متقاربان بعناصر كاملة لا تنكسر حرفاً حرفاً: الجنس والعمر، ثم
+  // المكان/الحالة وتاريخ الولادة. الوسم/الاسم عمود مستقل وزر التعديل عمود
+  // ثابت، فلا ينافس أيٌّ منهما النص على عرضه (لقطة مالك 2026-12-27).
+  const line1 = [String(o.code || '').trim() ? '' : (o.name ? '' : 'غير مرقّمة'), esc(sexTerm(o)),
+    ageTextOf(o) ? esc(ageLineOf(o)) : ''].filter(Boolean).map(x => `<span class="animal-part">${x}</span>`).join(' • ');
+  const line2 = [esc(place), o.birth ? '🎂 ولادة ' + fmtDate(o.birth) : '']
+    .filter(Boolean).map(x => `<span class="animal-part">${x}</span>`).join(' • ');
+  return `<div class="card click animal-row offspring-row" data-aid="${o.id}" role="link" tabindex="0" style="margin:6px 0">
     <div class="animal-id li-title">${display(o)}</div>
-    <div class="animal-main"><div class="li-sub animal-line">${sub}</div></div>
-    ${can('animals', 'edit') ? `<button class="btn sm outline" data-aeditlink="${o.id}" style="flex:0 0 auto">✎ تعديل</button>` : ''}
+    <div class="animal-main"><div class="li-sub animal-line">${line1}</div>${line2 ? `<div class="li-sub animal-line">${line2}</div>` : ''}</div>
+    ${can('animals', 'edit') ? `<button class="btn sm outline animal-edit" data-aeditlink="${o.id}">✎ تعديل</button>` : ''}
   </div>`;
+}
+// ملخص الإنجاب: كل عدد عنصر كامل يلتفّ لسطر جديد عند ضيق العرض أو كبر
+// الخط، لا نص واحد طويل يتداخل أو يُقصّ. الأرقام كتلة واحدة.
+function offspringStatsHtml(list) {
+  if (!list || !list.length) return '';
+  const part = (label, n) => `<span class="offspring-stat">${label} <b class="num-block">${n}</b></span>`;
+  return `<div class="offspring-stats muted">${[
+    part('🟢 موجود', list.filter(o => o.status === 'present').length),
+    part('بالحظيرة', list.filter(o => isHerdMember(o)).length),
+    part('تابع لأمه', list.filter(o => isFollowingMother(o)).length),
+    part('💰 مباعة', list.filter(o => o.status === 'sold').length),
+    part('📉 نافقة', list.filter(o => o.status === 'dead').length),
+    part('🎁 إهداء', list.filter(o => o.status === 'given').length),
+  ].join('')}</div>`;
 }
 function offspringListHtml(summary) {
   if (!summary || !summary.total) return '';
@@ -3375,7 +3393,7 @@ function screenAnimalDetail(arg) {
   }
   const lastBirth = offSummary.lastBirth;
   const fertilityPct = matings.length ? Math.round((parities / matings.length) * 100) : null;
-  const offStats = offspring.length ? `<div class="muted" style="margin:2px 0 6px;font-size:.85rem">🟢 موجود ${offspring.filter(o => o.status === 'present').length} (بالحظيرة ${offspring.filter(o => isHerdMember(o)).length} • تابع لأمه ${offspring.filter(o => isFollowingMother(o)).length}) • 💰 مباعة ${offspring.filter(o => o.status === 'sold').length} • 📉 نافقة ${offspring.filter(o => o.status === 'dead').length} • 🎁 اهداء ${offspring.filter(o => o.status === 'given').length}</div>` : '';
+  const offStats = offspringStatsHtml(offspring);
   const offList = offspring.length ? offspringListHtml(offSummary) : noItem();
   // قائمة الإنجاب تحت كفاءة الإنجاب مباشرة (قرار مالك 2026-12-27): نفس
   // القائمة والعدد، وكل مولود يفتح بطاقته وزر تعديله مباشرة. لا قسم إن لا إنجاب.
