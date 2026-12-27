@@ -12,8 +12,8 @@ const STATUS = MrahiLogic.ANIMAL_STATUS_OPTIONS;   // تعريف مركزي: م�
 const STATUS_ICON = { present: '🟢', sold: '💰', dead: '📉', given: '🎁', missing: '🔎', slaughtered: '🔪' };
 // حالات الإضافة (كيف دخلت): ولادة/شراء/اهداء
 const SOURCE = [{ k: 'born', ar: 'إنتاج الحظيرة (مولودة عندي)' }, { k: 'purchased', ar: 'مشترى' }, { k: 'gift', ar: 'اهداء' }, { k: 'unknown', ar: 'مجهول المصدر — يحتاج تصنيفاً' }];
-// قائمة حالة التعديل تبدأ بـ«موجودة بالحظيرة» لتصحيح خروج بالخطأ، ثم حالات الخروج
-const EXIT = STATUS;
+// تعديل الخارجة حالات خروج فقط — لا رجوع من التعديل؛ الرجوع تصحيح خطأ من بطاقة الأرشيف فقط
+const EXIT = MrahiLogic.ANIMAL_EXIT_OPTIONS;
 // الغرض حقل واحد فقط (قرار مالك 2026-12-27): لا «معدّ للبيع» و«للبيع» معاً.
 // التعريف المركزي في logic.js: canonicalPurpose/purposeFields/purposeLabel —
 // يقرأ القديم ذا الحقلين (purpose+designation) ويكتبهما متزامنين للتوافق.
@@ -2687,10 +2687,12 @@ function screenAnimals() {
   if (canEdit) addFab('+ إضافة بهيمة', () => setHash('#/animal-edit/0'));
 }
 
-/* ===== الأرشيف: الحلال الذي خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ===== */
-// خمس حالات الخروج تنتقل هنا مباشرة (تلقائياً بمجرّد تسجيل الخروج) ولا تظهر إطلاقاً في 🐑 الحلال ولا 🐏 الفحول ولا 👶 المواليد
-// ولا في بحث الرئيسية — مكانها الوحيد هذه الشاشة، بانتظار «↩ إعادة للحظيرة» إن كان الخروج بالخطأ، أو «🗑️ حذف نهائي».
-const ARCHIVE_STATUSES = ['sold', 'dead', 'given', 'missing', 'slaughtered'];
+/* ===== المباع/النافق — الأرشيف: الحلال الذي خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ===== */
+// خمس حالات الخروج تنتقل هنا مباشرة (تلقائياً بمجرّد تسجيل الخروج) ولا تظهر إطلاقاً في قوائم الحظيرة
+// ولا الحلال ولا الإناث ولا الفحول ولا المواليد ولا بحث الرئيسية ولا فلاترها — مكانها الوحيد هذه
+// الشاشة من النقاط الثلاث ⋮، مفصلة بالحالة والنوع والحظيرة السابقة. تصحيح الرجوع من خطأ من
+// بطاقة الأرشيف هنا فقط (لا من بطاقة البهيمة ولا من تعديلها) حتى لا تضيع بيانات إن كان البيع خطأ.
+const ARCHIVE_STATUSES = MrahiLogic.EXIT_STATUSES;
 let archiveStatusFilter = '';   // '' = الكل، أو إحدى ARCHIVE_STATUSES
 let pendingArchiveStatus = null;   // طلب لمرة واحدة من بطاقات الرئيسية (مباعة/نافقة)
 function screenArchive() {
@@ -2704,11 +2706,12 @@ function screenArchive() {
         <button class="btn sm outline" data-arback="${a.id}">↩ إعادة للحظيرة</button>
         <button class="btn sm danger" data-ardel="${a.id}">🗑️ حذف نهائي</button>
       </div>` : '');
-  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => ARCHIVE_STATUSES.includes(a.status) && (!k || a.type === k)).length) + `<div class="muted" style="margin:8px 0">الحلال الذي خرج من الحظيرة — لا يظهر في 🐑 الحلال ولا 🐏 الفحول ولا 👶 المواليد ولا الرئيسية. أعِده للحظيرة إن كان الخروج بالخطأ، أو احذفه نهائياً (يُنقل إلى 🗑️ سلة المحذوفات، يمكن استعادته خلال ٣٠ يوماً).</div>
+  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => ARCHIVE_STATUSES.includes(a.status) && (!k || a.type === k)).length) + `<div class="muted" style="margin:8px 0">المباع/النافق وبقية الخارج من الحظيرة — لا يظهر في قوائم الحظيرة ولا 🐑 الحلال ولا الإناث ولا 🐏 الفحول ولا 👶 المواليد ولا بحث الرئيسية ولا فلاترها. سجله تاريخي متوقف، وتصحيح الرجوع إن كان الخروج بالخطأ من بطاقته هنا في الأرشيف فقط، أو احذفه نهائياً (يُنقل إلى 🗑️ سلة المحذوفات، يمكن استعادته خلال ٣٠ يوماً).</div>
     <div class="chips">${statChip('', 'الكل')}${statChip('sold', '💰 مباعة')}${statChip('dead', '📉 نافقة')}${statChip('given', '🎁 اهداء')}${statChip('missing', '🔎 مفقودة')}${statChip('slaughtered', '🔪 مذبوحة')}</div>
     <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${sortBarHtml(list)}${filterPrintHtml(list)}
-    ${list.length ? speciesBreakdown(list).sections.map(sec => `<div class="li-title" style="margin:14px 2px 6px;color:var(--green)">${esc(sec.label)} (${sec.total})</div>` +
-      ARCHIVE_STATUSES.filter(st => sec.byStatus[st]).map(st => `<div class="li-title" style="margin:10px 2px 6px">${STATUS_ICON[st] || ''} ${esc(arOf(STATUS, st))} (${sec.byStatus[st].length})</div>` + sec.byStatus[st].map(card).join('')).join('')).join('')
+    ${list.length ? MrahiLogic.archiveBreakdown(list, TYPES, loadPens()).sections.map(sec => `<div class="li-title" style="margin:14px 2px 6px;color:var(--green)">${esc(sec.label)} (${sec.total})</div>` +
+      sec.statuses.map(st => `<div class="li-title" style="margin:10px 2px 6px">${STATUS_ICON[st.status] || ''} ${esc(arOf(STATUS, st.status))} (${st.total})</div>` +
+        st.pens.map(pg => `<div class="muted" style="margin:8px 2px 4px">الحظيرة السابقة: ${esc(pg.penName)} (${pg.items.length})</div>` + pg.items.map(card).join('')).join('')).join('')).join('')
       : '<div class="center-empty">الأرشيف فارغ.</div>'}`;
   bindSortBar(screenArchive);
   bindTypeChips(screenArchive, () => { archiveStatusFilter = ''; });
@@ -3246,9 +3249,8 @@ function screenAnimalEdit(arg) {
         if (ov) birthOverride = ov;
       }
     }
-    if (a && isExited(a) && status === 'present' && (a.status === 'dead' || a.status === 'slaughtered')) {
-      if (!await confirm2(`هذه البهيمة مسجلة ${arOf(STATUS, a.status)} — إرجاعها إلى «موجودة بالحظيرة» تصحيح خطأ فقط، وسيُمسح تاريخ الخروج وسببه من سجلها الحالي ويبقى التصحيح في سجل التعديلات. متابعة الحفظ؟`, { danger: true })) return;
-    } else if (a && !await confirm2('حفظ التعديل؟ تُحدَّث بيانات هذه البهيمة نفسها في مكانها (لا تتكرّر ولا تُنقل إلى أي مكان) — وتُسجَّل كل قيمة قديمة/جديدة في تبويب «📜 سجل التعديلات» داخل صفحتها، يمكنك التراجع عن أي حقل منها بمفرده لاحقاً.')) return;
+    if (a && isExited(a) && status === 'present') { showSaveError('البهيمة الخارجة لا ترجع من التعديل — تصحيح الرجوع إن كان الخروج بالخطأ من بطاقتها في 🗄️ المباع/النافق — الأرشيف من النقاط الثلاث ⋮ فقط. بيانات النموذج باقية'); return; }
+    if (a && !await confirm2('حفظ التعديل؟ تُحدَّث بيانات هذه البهيمة نفسها في مكانها (لا تتكرّر ولا تُنقل إلى أي مكان) — وتُسجَّل كل قيمة قديمة/جديدة في تبويب «📜 سجل التعديلات» داخل صفحتها، يمكنك التراجع عن أي حقل منها بمفرده لاحقاً.')) return;
     const savedRows = [];
     const ok = await guard(async () => {
       if (a) { await dbUpdate('animals', id, obj); return; }
@@ -3613,7 +3615,7 @@ function screenAnimalDetail(arg) {
       ${a.name ? row('الاسم', esc(a.name)) : ''}
       ${row('الجنس', (function () { var s = sexTerm(a), g = arOf(SEX, a.sex); return esc(s) + (s !== g ? ' <span class="muted">(' + g + ')</span>' : ''); })())}
       ${!exited && purposeLabelOf(a) ? row('الغرض', purposeLabelOf(a)) : ''}
-      ${!exited ? row('🏠 المكان', penLink(a, false) || '—') : ''}
+      ${!exited ? row('🏠 المكان', penLink(a, false) || '—') : row('🏠 الحظيرة السابقة', esc(animalPenName(a) || 'بدون حظيرة سابقة'))}
       ${mother || a.mother_name ? row('🤱 الأم', mother ? animalLink(mother) : esc(a.mother_name)) : ''}
       ${father || a.father_name ? row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)) : ''}
       ${row('المصدر', esc(sourceLabelOf(a)))}
@@ -3639,10 +3641,10 @@ function screenAnimalDetail(arg) {
         ${a.sex === 'female' && breedingAge && a.status === 'present' && can('breeding', 'edit') ? (monPreg
           ? `<button class="btn sm outline" id="addBirth">🍼 تسجيل ولادة</button><button class="btn sm outline" id="addSonar">🔊 سونار</button><button class="btn sm danger" id="addAbort">🩸 تسجيل إجهاض</button>`
           : `<button class="btn sm outline" id="addMating">➕ تسجيل تلقيح</button><button class="btn sm outline" id="addBirthNoMating">🍼 تسجيل ولادة بدون تلقيح</button><button class="btn sm outline" id="addSonar">🔊 سونار</button>`) : ''}
-        ${can('animals', 'edit') ? (a.status === 'present'
+        ${can('animals', 'edit') && a.status === 'present'
           ? `<button class="btn sm" id="qSell">💰 بيع</button><button class="btn sm danger" id="qDead">📉 نفوق</button><button class="btn sm" id="qGift">🎁 إهداء</button><button class="btn sm outline" id="qMissing">🔎 فقد</button><button class="btn sm danger" id="qSlaughter">🔪 ذبح</button>${!inHerdCount(a) ? `<button class="btn sm outline" id="qCount">➕ احتساب</button>` : `<button class="btn sm outline" id="qUncount">➖ إخراج من العدد</button>`}`
-          : `<button class="btn sm outline" id="qBack">↩ إعادة للحظيرة</button>`) : ''}
-      </div></div>`;
+          : ''}
+      </div>${exited ? '<div class="muted" style="margin-top:8px">خرجت من الحظيرة وسجلها تاريخي متوقف — تصحيح الرجوع إن كان الخروج بالخطأ من بطاقتها في 🗄️ المباع/النافق — الأرشيف من النقاط الثلاث ⋮ فقط.</div>' : ''}</div>`;
 
   if (offspring.length) REC.basic += `<div class="card"><h3>👶 الإنتاج — إنجابها${exited ? ' قبل الخروج' : ''} (${offspring.length})</h3>${offStats}${offList}</div>`;
 
@@ -3699,7 +3701,6 @@ function screenAnimalDetail(arg) {
   const qg = document.getElementById('qGift'); if (qg) qg.addEventListener('click', () => quickGift(a));
   const qc = document.getElementById('qCount'); if (qc) qc.addEventListener('click', async () => { const ok = await guard(async () => { await dbUpdate('animals', a.id, { counted: true }); }); if (ok) { toast('أُضيفت لعدد الحظيرة'); await loadAll(); screenAnimalDetail(String(a.id)); } });
   const qu = document.getElementById('qUncount'); if (qu) qu.addEventListener('click', async () => { const ok = await guard(async () => { await dbUpdate('animals', a.id, { counted: false }); }); if (ok) { toast('أُخرجت من عدد الحظيرة'); await loadAll(); screenAnimalDetail(String(a.id)); } });
-  const qb = document.getElementById('qBack'); if (qb) qb.addEventListener('click', () => quickRevert(a));
   const qm = document.getElementById('qMissing'); if (qm) qm.addEventListener('click', () => quickMissing(a));
   const qsl = document.getElementById('qSlaughter'); if (qsl) qsl.addEventListener('click', () => quickSlaughter(a));
   const qsh = document.getElementById('qShare'); if (qsh) qsh.addEventListener('click', () => shareAnimalCard(a));
@@ -3858,7 +3859,7 @@ function addOffspringModal(mother) {
 function screenMating(arg) {
   if (!can('breeding', 'edit')) { view().innerHTML = noPerm(); return; }
   const animalId = parseInt(arg, 10) || 0;
-  const females = C.animals.filter(a => a.sex === 'female');
+  const females = MrahiLogic.presentAnimals(C.animals).filter(a => a.sex === 'female');
   const preset = animalId ? animalById(animalId) : null;
   view().innerHTML = `<div class="card"><h3>سجل التلقيح</h3>
     ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة (الأم)', 'm_animal', 0, females, '— اختر —', true)}
@@ -3883,7 +3884,7 @@ function screenMating(arg) {
     }); }
   document.getElementById('m_save').addEventListener('click', saveHandler(async () => {
     const a = preset || animalById(parseInt(val('m_animal'), 10)); const d = val('m_date');
-    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; } if (!d) { toast('أدخل التاريخ'); clearSaveBusy(); return; }
+    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; } if (isExited(a)) { toast('بهيمة خارجة من الحظيرة — سجلها في الأرشيف، لا تلقيح جديد'); clearSaveBusy(); return; } if (!d) { toast('أدخل التاريخ'); clearSaveBusy(); return; }
     const wantsPreg = document.getElementById('m_preg').checked;
     // إن كان لديها حمل تحت المتابعة من تلقيح سابق ونريد بدء متابعة جديدة: نسأل قبل إنهاء القديم (لا يبقى تلقيحان نشطان معاً)
     const activePreg = wantsPreg ? C.pregnancies.filter(p => p.animal_id === a.id && p.status === 'monitoring').sort((x, y) => y.id - x.id)[0] : null;
@@ -4414,7 +4415,7 @@ function screenVaccinate(arg) {
   const vtWithdraw = vtWithdrawDays; // أطول مدة تحريم (حليب/لحم)
   const typeOpts = C.vaccineTypes.map(v => ({ k: String(v.id), ar: `${v.name} (${vtWithdraw(v)}ي)` }));
   view().innerHTML = `<div class="card"><h3>بيانات التطعيم</h3>
-    ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة', 'v_animal', 0, C.animals)}
+    ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة', 'v_animal', 0, MrahiLogic.presentAnimals(C.animals))}
     ${fSelect('التطعيم', 'v_type', typeOpts, '', '— اختر —')}
     ${fInput('تاريخ التطعيم', 'v_date', todayStr(), 'date')}
     <div class="hint" id="v_hint"></div>
@@ -4437,7 +4438,7 @@ function screenVaccinate(arg) {
   document.getElementById('v_type').addEventListener('change', upd); document.getElementById('v_date').addEventListener('change', upd);
   document.getElementById('v_save').addEventListener('click', saveHandler(async () => {
     const a = preset || animalById(parseInt(val('v_animal'), 10)); const t = C.vaccineTypes.find(x => x.id === parseInt(val('v_type'), 10)); const d = val('v_date');
-    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; } if (!t) { toast('اختر التطعيم'); clearSaveBusy(); return; }
+    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; } if (isExited(a)) { toast('بهيمة خارجة من الحظيرة — سجلها في الأرشيف، لا تطعيم جديد'); clearSaveBusy(); return; } if (!t) { toast('اختر التطعيم'); clearSaveBusy(); return; }
     const ok = await guard(async () => { await dbInsert('vaccinations', { client_token: formSaveToken('v_save', 'vacc'), animal_id: a.id, type_id: t.id, date: d, withdrawal_end: addDays(d, vtWithdraw(t)), next_due: val('v_next') || null, notes: val('v_notes').trim() }); });
     if (ok) finishSave('تم الحفظ ✅', goBack, () => refreshKeys(['vaccinations']));
   }));
@@ -4466,7 +4467,7 @@ function screenTreat(arg) {
   if (!can('treatments', 'edit')) { view().innerHTML = noPerm(); return; }
   const animalId = parseInt(arg, 10) || 0; const preset = animalId ? animalById(animalId) : null;
   view().innerHTML = `<div class="card"><h3>بيانات العلاج</h3>
-    ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة', 't_animal', 0, C.animals)}
+    ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة', 't_animal', 0, MrahiLogic.presentAnimals(C.animals))}
     ${C.treatmentTypes.length ? fSelect('اختر من أنواع العلاج (اختياري)', 't_pick', C.treatmentTypes.map(x => ({ k: String(x.id), ar: x.name })), '', '— للتعبئة التلقائية —') : ''}
     ${fInput('نوع العلاج (مثال: مضاد حيوي)', 't_type', '')}
     ${fInput('اسم العلاج (مثال: أوكسي تترا)', 't_med', '')}
@@ -4499,7 +4500,7 @@ function screenTreat(arg) {
   });
   document.getElementById('t_save').addEventListener('click', saveHandler(async () => {
     const a = preset || animalById(parseInt(val('t_animal'), 10)); const d = val('t_date'), days = num('t_days');
-    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; }
+    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; } if (isExited(a)) { toast('بهيمة خارجة من الحظيرة — سجلها في الأرشيف، لا علاج جديد'); clearSaveBusy(); return; }
     const ok = await guard(async () => { await dbInsert('treatments', { client_token: formSaveToken('t_save', 'treat'), animal_id: a.id, treatment_type: val('t_type').trim(), med_name: val('t_med').trim(), withdrawal_days: days, date: d, withdrawal_end: addDays(d, days), next_due: val('t_next') || null, action: val('t_action').trim(), notes: val('t_notes').trim() }); });
     if (ok) finishSave('تم الحفظ ✅', goBack, () => refreshKeys(['treatments']));
   }));
@@ -5216,7 +5217,7 @@ function quickMenuCats() {
       I(can('animals', 'view'), '🔍 تفقد الحلال وإحصائيات', '#/inspect', 'احصائيات اعداد فهرس تكرار ارقام انتاج انساب نواقص'),
       I(can('breeding', 'view'), '🤰 الحمل والمتابعة', '#/pregnancies', 'تلقيح ولادة متوقعة'),
       I(can('animals', 'add') || can('animals', 'edit') || can('vaccines', 'edit') || can('treatments', 'edit') || can('breeding', 'edit'), '⚙️ عمليات جماعية (تطعيم/علاج/بيع…)', '#/bulk', 'جماعي دفعة بيع تلقيح'),
-      I(can('animals', 'view'), '🗄️ الأرشيف (مباعة/نافقة/مُهداة/مفقودة/مذبوحة)', '#/archive', 'خرج بيع نفوق اهداء فقد ذبح'),
+      I(can('animals', 'view'), '🗄️ المباع/النافق — الأرشيف (مُهداة/مفقودة/مذبوحة)', '#/archive', 'مباع نافق خرج بيع نفوق اهداء فقد ذبح أرشيف'),
     ].filter(Boolean) },
     { key: 'health', title: '💉 الصحة (تطعيم وعلاج)', items: [
       I(can('vaccines', 'edit'), '💉 إعطاء تطعيم', '#/vaccinate/0', 'لقاح تحصين'),
@@ -6104,14 +6105,12 @@ function renderInspect() {
     const breakdown = speciesBreakdown(A);
     const speciesHtml = breakdown.sections.map(sec => {
       const otherUncounted = sec.uncounted.filter(a => !isFollowingMother(a));
-      return `<div class="card"><h3>${esc(sec.label)} (${sec.total})</h3>
+      return `<div class="card"><h3>${esc(sec.label)} — موجود (${sec.present.length})</h3>
         ${sec.present.length ? clickRow('موجود حالياً', sec.present, sec.label + ' — موجود حالياً') : ''}
         ${sec.counted.length ? clickRow('🟢 بالحظيرة (محتسَب)', sec.counted, sec.label + ' — بالحظيرة') : ''}
         ${sec.following.length ? clickRow('👶 تابع لأمه — لا يدخل عدد الحظيرة', sec.following, sec.label + ' — تابع لأمه') : ''}
         ${otherUncounted.length ? clickRow('غير محتسَب أخرى (يدوي/إعداد)', otherUncounted, sec.label + ' — غير محتسَب أخرى') : ''}
         ${sec.pens.map(pg => clickRow('🏠 ' + esc(pg.penName) + (pg.mismatch ? ' ⚠️ حظيرة نوع آخر' : '') + ' — موجود', pg.items, sec.label + ' • ' + pg.penName)).join('')}
-        ${ARCHIVE_STATUSES.filter(st => sec.byStatus[st]).map(st => clickRow((STATUS_ICON[st] || '') + ' ' + esc(arOf(STATUS, st)), sec.byStatus[st], sec.label + ' — ' + arOf(STATUS, st))).join('')}
-        ${clickRow('إجمالي ' + esc(sec.label) + ' (موجود + خارج)', sec.items, sec.label + ' — كل السجلات')}
       </div>`;
     }).join('');
     const grandHtml = `<div class="card"><h3>الإجمالي العام — بعد التفصيل حسب النوع</h3>
@@ -6119,8 +6118,7 @@ function renderInspect() {
       ${breakdown.counted.length ? clickRow('🟢 بالحظيرة — ' + speciesCountText(breakdown.counted), breakdown.counted, 'كل المحتسَب بالحظيرة') : ''}
       ${breakdown.following && breakdown.following.length ? clickRow('👶 تابع لأمه — ' + speciesCountText(breakdown.following), breakdown.following, 'كل التابع لأمه') : ''}
       ${breakdown.other && breakdown.other.length ? clickRow('غير محتسَب أخرى — ' + speciesCountText(breakdown.other), breakdown.other, 'غير محتسَب أخرى') : ''}
-      ${ARCHIVE_STATUSES.filter(st => breakdown.byStatus[st]).map(st => clickRow((STATUS_ICON[st] || '') + ' ' + esc(arOf(STATUS, st)) + ' — ' + speciesCountText(breakdown.byStatus[st]), breakdown.byStatus[st], arOf(STATUS, st) + ' — كل الأنواع')).join('')}
-      ${clickRow('إجمالي كل السجلات (كل الحالات، كل الوقت)', A, 'كل السجلات')}
+      ${breakdown.exited.length ? `<div class="row click" data-goarchive="1"><span class="k">🗄️ المباع/النافق وبقية الخارج — في الأرشيف من النقاط الثلاث ⋮</span><span class="v v-num">${breakdown.exited.length}</span></div>` : ''}
     </div>`;
     const reasonHtml = notCounted.length ? `<div class="card"><h3>❓ لماذا لا تُحتسب؟ — مفصلة حسب النوع</h3>` +
       breakdown.sections.map(sec => {
@@ -6133,7 +6131,7 @@ function renderInspect() {
         return rows;
       }).join('') + `</div>` : '';
     body.innerHTML = `
-      <div class="muted" style="margin:4px 0 8px">كل نوع قسم مستقل بحظائره وموجوده ومحتسبه وخارجه، والإجمالي العام بعد التفصيل. اضغط أي رقم لعرض بهائمه.</div>
+      <div class="muted" style="margin:4px 0 8px">كل نوع قسم مستقل بحظائره وموجوده ومحتسبه فقط — الخارج لا يدخل أعداد الحظيرة ومكانه الأرشيف. اضغط أي رقم لعرض بهائمه.</div>
       ${speciesHtml}
       ${grandHtml}
       ${reasonHtml}
@@ -6143,6 +6141,7 @@ function renderInspect() {
     inspRowLists.cAll = { list: counted, title: 'البهائم المحتسَبة الآن' };
     inspRowLists.ncAll = { list: notCounted, title: 'البهائم الموجودة غير المحتسَبة' };
     body.querySelectorAll('[data-rowlist]').forEach(el => el.addEventListener('click', () => { const d = inspRowLists[el.dataset.rowlist]; if (d) animalListModal(d.title, d.list); }));
+    body.querySelectorAll('[data-goarchive]').forEach(el => el.addEventListener('click', () => setHash('#/archive')));
     bindCards(body);
     return;
   }
@@ -6163,7 +6162,7 @@ function renderInspect() {
   }
   if (inspectTab === 'stats') {
     const TK = inspType || (TYPES[0] && TYPES[0].k) || '';
-    const typeChips = `<div class="chips">${TYPES.filter(t => TK === t.k || C.animals.some(a => a.type === t.k)).map(t => `<span class="chip ${TK === t.k ? 'active' : ''}" data-itype="${t.k}">${t.ar} (${C.animals.filter(a => a.type === t.k).length})</span>`).join('')}</div>`;
+    const typeChips = `<div class="chips">${TYPES.filter(t => TK === t.k || C.animals.some(a => a.type === t.k)).map(t => `<span class="chip ${TK === t.k ? 'active' : ''}" data-itype="${t.k}">${t.ar} (${C.animals.filter(a => a.type === t.k && a.status === 'present').length})</span>`).join('')}</div>`;
     const At = C.animals.filter(a => a.type === TK);          // النوع المحدّد فقط (كل نوع مستقلّ)
     const presentT = At.filter(a => a.status === 'present');
     const inHerdT = presentT.filter(inHerdCount).length;   // العدد المحتسَب (يستثني الصغار أصغر من عمر الاحتساب)
@@ -6218,9 +6217,10 @@ function renderInspect() {
       <div class="card"><h3>🎂 توزيع الأعمار — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('صغار (أقل من ٦ أشهر)', withBirth.filter(a => ageMonths(a.birth) < 6))}${crow('من ٦ لـ ١٢ شهر', withBirth.filter(a => { const mo = ageMonths(a.birth); return mo >= 6 && mo < 12; }))}${crow('بالغة (سنة فأكثر)', withBirth.filter(a => ageMonths(a.birth) >= 12))}${crow('بلا تاريخ ميلاد', presentT.filter(a => !a.birth))}</div>
       <div class="card"><h3>📈 مؤشّرات الإنتاج — ${esc(arOf(TYPES, TK))}</h3>${row('معدّل التوائم', twinRate + '%')}${row('متوسط المواليد لكل أم', avgOff)}${row('عدد الأمهات المنتِجة', damCount)}</div>
       ${underNow ? `<div class="card"><h3>⛔ تحت التحريم الآن — ${esc(arOf(TYPES, TK))}</h3>${crow('عدد البهائم', presentT.filter(a => underSet.has(a.id)))}</div>` : ''}
-      <div class="card"><h3>الحالة (${esc(arOf(TYPES, TK))})</h3>${crow('موجود حالياً', presentT)}${crow('بالحظيرة (محتسَب)', presentT.filter(inHerdCount))}${crow('تابع لأمه — لا يدخل عدد الحظيرة', presentT.filter(isFollowingMother))}${crow('غير محتسَب أخرى (يدوي/إعداد)', presentT.filter(a => !inHerdCount(a) && !isFollowingMother(a)))}${ARCHIVE_STATUSES.filter(st => secT && secT.byStatus[st]).map(st => crow((STATUS_ICON[st] || '') + ' ' + esc(arOf(STATUS, st)), secT.byStatus[st])).join('')}${crow('إجمالي ' + esc(arOf(TYPES, TK)), At)}</div>
+      <div class="card"><h3>الحالة (${esc(arOf(TYPES, TK))})</h3>${crow('موجود حالياً', presentT)}${crow('بالحظيرة (محتسَب)', presentT.filter(inHerdCount))}${crow('تابع لأمه — لا يدخل عدد الحظيرة', presentT.filter(isFollowingMother))}${crow('غير محتسَب أخرى (يدوي/إعداد)', presentT.filter(a => !inHerdCount(a) && !isFollowingMother(a)))}${At.some(isExited) ? `<div class="row click" data-goarchive="1"><span class="k">🗄️ المباع/النافق وبقية الخارج — في الأرشيف من النقاط الثلاث ⋮</span><span class="v v-num">${At.filter(isExited).length}</span></div>` : ''}</div>
       ${secT && secT.pens.length ? `<div class="card"><h3>🏠 حظائر ${esc(arOf(TYPES, TK))} — موجود</h3>${secT.pens.map(pg => crow('🏠 ' + esc(pg.penName) + (pg.mismatch ? ' ⚠️ حظيرة نوع آخر' : ''), pg.items, arOf(TYPES, TK) + ' • ' + pg.penName)).join('')}</div>` : ''}`;
     body.querySelectorAll('[data-statlist]').forEach(el => el.addEventListener('click', () => { const d = statLists[el.dataset.statlist]; if (d) animalListModal(d.title, d.list); }));
+    body.querySelectorAll('[data-goarchive]').forEach(el => el.addEventListener('click', () => { animalFilter = TK; archiveStatusFilter = ''; setHash('#/archive'); }));
     body.querySelectorAll('[data-itype]').forEach(c => c.addEventListener('click', () => { inspType = c.dataset.itype; renderInspect(); }));
     return;
   }

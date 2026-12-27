@@ -1561,3 +1561,63 @@ test('صفوف التفاصيل لا تنضغط وشرح الاحتساب مخت
   assert.match(app, /row\('الاحتساب في الحظيرة', countedLabel\(a\)\)/);
   assert.doesNotMatch(app.slice(app.indexOf('function conflictCard'), app.indexOf('function sexTerm')), /countedLabel\(a\)/);
 });
+
+test('فصل المباع/النافق عن الحظيرة: قوائم وفلاتر وأعداد الموجود فقط والأرشيف مفصل والرجوع منه فقط', () => {
+  const types = [{k:'camel',ar:'إبل'},{k:'goat',ar:'ماعز'}];
+  const pens = [{id:1,name:'الماعز الأولى',type:'goat'},{id:2,name:'الإبل',type:'camel'}];
+  const arr = [
+    A(1,{type:'goat',sex:'female',status:'present',pen_id:1,code:'10',source:'purchased'}),
+    A(2,{type:'goat',sex:'male',status:'present',pen_id:1,code:'11',purpose:'sire',source:'purchased'}),
+    A(3,{type:'goat',sex:'female',status:'present',pen_id:1,source:'born',mother_id:1,birth:'2026-10-01'}),
+    A(4,{type:'goat',sex:'female',status:'sold',pen_id:1,code:'12',sale_date:'2026-12-01',sale_price:900}),
+    A(5,{type:'goat',sex:'male',status:'dead',pen_id:null,code:'13',dead_date:'2026-12-02'}),
+    A(6,{type:'camel',sex:'male',status:'present',pen_id:2,code:'1',source:'purchased'}),
+    A(7,{type:'camel',sex:'female',status:'sold',pen_id:2,code:'2',sale_date:'2026-11-01'}),
+    A(8,{type:'goat',sex:'female',status:'given',pen_id:99,code:'14',gift_date:'2026-10-01'}),
+  ];
+  const counted = a => a.status === 'present' && a.id !== 3;
+  // تعريفا الفصل المركزيان
+  assert.deepEqual(ids(L.presentAnimals(arr)), [1,2,3,6]);
+  assert.deepEqual(ids(L.exitedAnimals(arr)), [4,5,7,8]);
+  // الحلال وفلاتره والبحث بالرقم: الخارج لا يدخل أي فلتر
+  assert.deepEqual(ids(L.filterAnimals(arr, {}, counted)), [1,2,3,6]);
+  assert.deepEqual(ids(L.filterAnimals(arr, {type:'goat', sexSel:['female']}, counted)), [1,3]);
+  assert.deepEqual(ids(L.filterAnimals(arr, {codeSearch:'12'}, counted)), []);
+  assert.deepEqual(ids(L.filterAnimals(arr, {penId:1}, counted)), [1,2,3]);
+  // أفراد الحظيرة وأعداد الرئيسية: موجود كله بلا خارج
+  assert.deepEqual(ids(L.penMembers(arr, 1, pens, counted).items), [1,2,3]);
+  const stats = L.herdStats(arr, types, pens, counted, a => L.isFollowingMother(a, counted));
+  assert.deepEqual(ids(stats.present), [1,2,3,6]);
+  assert.deepEqual(ids(stats.sold), [4,7]);
+  assert.deepEqual(ids(stats.dead), [5]);
+  // الأرشيف مفصل نوع ثم حالة ثم حظيرة سابقة، والمحذوفة/الغائبة موسومة
+  const arch = L.archiveBreakdown(arr, types, pens);
+  assert.equal(arch.total, 4);
+  const goat = arch.sections.find(s => s.type === 'goat');
+  assert.deepEqual(goat.statuses.map(s => s.status), ['sold','dead','given']);
+  assert.equal(goat.statuses[0].pens[0].penName, 'الماعز الأولى');
+  assert.equal(goat.statuses[1].pens[0].penName, 'بدون حظيرة سابقة');
+  assert.equal(goat.statuses[2].pens[0].penName, 'حظيرة سابقة محذوفة');
+  const camel = arch.sections.find(s => s.type === 'camel');
+  assert.deepEqual(ids(camel.statuses[0].pens[0].items), [7]);
+  // تعديل الخارجة حالات خروج فقط بلا «موجودة بالحظيرة»
+  assert.deepEqual(L.statusEditOptions(arr[3]).map(o => o.k), L.EXIT_STATUSES);
+  assert.equal(L.ANIMAL_EXIT_OPTIONS.some(o => o.k === 'present'), false);
+  // واجهة: لا زر رجوع في بطاقة البهيمة، والرجوع من بطاقة الأرشيف باقٍ،
+  // وقوائم التلقيح/التطعيم/العلاج للموجود، وتصنيف النقاط الثلاث باسم المباع/النافق
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const guide = fs.readFileSync(__dirname + '/../guide.js', 'utf8');
+  assert.doesNotMatch(app, /id="qBack"|getElementById\('qBack'\)/);
+  assert.match(app, /data-arback/);
+  assert.match(app, /const EXIT = MrahiLogic\.ANIMAL_EXIT_OPTIONS;/);
+  assert.match(app, /isExited\(a\) && status === 'present'\) \{ showSaveError/);
+  assert.match(app, /المباع\/النافق — الأرشيف/);
+  assert.match(app, /presentAnimals\(C\.animals\)\.filter\(a => a\.sex === 'female'\)/);
+  assert.equal((app.match(/fAnimalSelect\('البهيمة', '[vt]_animal', 0, MrahiLogic\.presentAnimals\(C\.animals\)\)/g) || []).length, 2);
+  assert.match(app, /الحظيرة السابقة: /);
+  assert.match(app, /row\('🏠 الحظيرة السابقة'/);
+  assert.doesNotMatch(app, /إجمالي كل السجلات \(كل الحالات/);
+  assert.match(guide, /تصحيح الرجوع إن كان الخروج بالخطأ من بطاقتها هنا فقط/);
+  assert.match(guide, /لا رجوع من بطاقة البهيمة ولا من «✎ تعديل»/);
+});

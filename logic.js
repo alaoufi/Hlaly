@@ -157,6 +157,62 @@
      والمصدر والإنتاج وتاريخ الخروج وسببه والعمر عند الخروج فقط. */
   var EXIT_STATUSES = ['sold', 'dead', 'given', 'missing', 'slaughtered'];
   function isExited(a) { return !!a && EXIT_STATUSES.indexOf(a.status) >= 0; }
+  /* فصل الموجود عن الخارج تعريف مركزي واحد (قرار مالك 2026-12-27): قوائم
+     الحظيرة والحلال والإناث والفحول والمواليد والبحث وفلاترها للموجود فقط،
+     والمباع/النافق وبقية الخارج في تصنيف الأرشيف من النقاط الثلاث فقط.
+     لا حذف بيانات: الخارج سجل تاريخي متوقف، وتصحيح رجوعه من بطاقة
+     الأرشيف فقط لا من قائمة الحظيرة ولا من نموذج التعديل. */
+  function presentAnimals(arr) {
+    return (arr || []).filter(function (a) { return a && a.status === 'present'; });
+  }
+  function exitedAnimals(arr) {
+    return (arr || []).filter(function (a) { return isExited(a); });
+  }
+  /* تفصيل الأرشيف: نوع ثم حالة خروج ثم الحظيرة السابقة (pen_id المحفوظ
+     تاريخياً، لا حظيرة حالية). «بدون حظيرة سابقة» عند غيابها، و«حظيرة
+     سابقة محذوفة» إن حُذفت الحظيرة من القائمة وبقي معرّفها. */
+  function archiveBreakdown(arr, types, pens) {
+    var exited = exitedAnimals(arr);
+    var typeDefs = (types || []).slice();
+    var seen = {};
+    typeDefs.forEach(function (t) { seen[t.k] = true; });
+    exited.forEach(function (a) {
+      var k = a.type || '';
+      if (!seen[k]) { seen[k] = true; typeDefs.push({ k: k, ar: k || 'غير محدّد النوع' }); }
+    });
+    var penById = {};
+    (pens || []).forEach(function (p) { if (p && p.id != null) penById[String(p.id)] = p; });
+    var sections = [];
+    typeDefs.forEach(function (t) {
+      var items = exited.filter(function (a) { return (a.type || '') === t.k; });
+      if (!items.length) return;
+      var statuses = [];
+      EXIT_STATUSES.forEach(function (st) {
+        var list = items.filter(function (a) { return a.status === st; });
+        if (!list.length) return;
+        var groups = {}, order = [];
+        list.forEach(function (a) {
+          var key = a.pen_id == null || a.pen_id === '' ? 'none' : String(a.pen_id);
+          if (!groups[key]) {
+            var def = key === 'none' ? null : penById[key];
+            groups[key] = { penId: key === 'none' ? null : a.pen_id,
+              penName: key === 'none' ? 'بدون حظيرة سابقة' : (def ? def.name : 'حظيرة سابقة محذوفة'),
+              items: [] };
+            order.push(key);
+          }
+          groups[key].items.push(a);
+        });
+        var penList = order.map(function (k) { return groups[k]; }).sort(function (x, y) {
+          if ((x.penId == null) !== (y.penId == null)) return x.penId == null ? 1 : -1;
+          return String(x.penName).localeCompare(String(y.penName), 'ar');
+        });
+        statuses.push({ status: st, total: list.length, items: list, pens: penList });
+      });
+      sections.push({ type: t.k, label: t.ar || t.k || 'غير محدّد النوع',
+        total: items.length, items: items, statuses: statuses });
+    });
+    return { sections: sections, total: exited.length, items: exited };
+  }
   function exitDateOf(a) {
     if (!isExited(a)) return null;
     var d = { sold: a.sale_date, dead: a.dead_date, given: a.gift_date,
@@ -177,14 +233,19 @@
     return m < 0 ? 0 : m;
   }
   function exitAgeMonths(a) { return isExited(a) ? ageMonthsBetween(a.birth, exitDateOf(a)) : null; }
-  /* حالة البهيمة تعريف مركزي واحد (قرار مالك 2026-12-27): قائمة التعديل
-     تبدأ دائماً بـ«موجودة بالحظيرة» ثم حالات الخروج، فتصحيح خطأ مباعة/
-     نافقة وغيرها يكون باختيارها وحفظه. الانتقال يمسح كل حقول الخروج غير
-     المناسبة للحالة الجديدة ولا يمس الإنتاج أو التاريخ أو النسب. */
+  /* حالة البهيمة تعريف مركزي واحد (قرار مالك 2026-12-27): الخارجة لا
+     ترجع من نموذج التعديل ولا من بطاقتها؛ خيارات تعديلها حالات الخروج
+     فقط لتصحيح نوع الخروج وتاريخه وسببه. تصحيح الرجوع من خطأ من بطاقة
+     الأرشيف فقط حتى لا تضيع بيانات إن كان البيع خطأ. الانتقال يمسح كل
+     حقول الخروج غير المناسبة للحالة الجديدة ولا يمس الإنتاج أو التاريخ. */
   var ANIMAL_STATUS_OPTIONS = [
     { k: 'present', ar: 'موجودة بالحظيرة' }, { k: 'sold', ar: 'مباعة' },
     { k: 'dead', ar: 'نافقة' }, { k: 'given', ar: 'اهداء' },
     { k: 'missing', ar: 'مفقودة' }, { k: 'slaughtered', ar: 'ذُبحت (استهلاك)' }];
+  var ANIMAL_EXIT_OPTIONS = ANIMAL_STATUS_OPTIONS.filter(function (o) {
+    return EXIT_STATUSES.indexOf(o.k) >= 0;
+  });
+  function statusEditOptions(a) { return isExited(a) ? ANIMAL_EXIT_OPTIONS : ANIMAL_STATUS_OPTIONS; }
   function animalStatusLabel(status) {
     var o = ANIMAL_STATUS_OPTIONS.filter(function (x) { return x.k === status; })[0];
     return o ? o.ar : String(status || '');
@@ -1498,6 +1559,11 @@
     herdPlaceLabel: herdPlaceLabel,
     EXIT_STATUSES: EXIT_STATUSES,
     isExited: isExited,
+    presentAnimals: presentAnimals,
+    exitedAnimals: exitedAnimals,
+    archiveBreakdown: archiveBreakdown,
+    ANIMAL_EXIT_OPTIONS: ANIMAL_EXIT_OPTIONS,
+    statusEditOptions: statusEditOptions,
     exitDateOf: exitDateOf,
     exitAgeLabel: exitAgeLabel,
     ageMonthsBetween: ageMonthsBetween,
