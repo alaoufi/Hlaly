@@ -66,7 +66,7 @@ test('فلاتر طبيعية: نوع/حظيرة/إنتاج/حالة', () => {
   ];
   assert.deepEqual(ids(L.filterAnimals(arr, { type: 'goat' }, counted)), [1]);
   assert.deepEqual(ids(L.filterAnimals(arr, { noPenOnly: true }, counted)), [2]);
-  assert.deepEqual(ids(L.filterAnimals(arr, { productionOnly: true }, counted)), [3]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { productionOnly: true }, counted)), [3, 4]); // الإنتاج بدون المشترى: محتسبة وتابعة أمها
   assert.deepEqual(ids(L.filterAnimals(arr, {}, counted)), [1, 2, 3, 4]);
 });
 
@@ -142,11 +142,13 @@ test('فلتر المواليد يستخدم تعريف المولود من ال
   assert.deepEqual(r.map(a => a.id), [1]);
 });
 
-test('فلتر الإنتاج يستبعد المواليد الصغار حتى لو كانوا محتسَبين', () => {
+test('الإنتاج عندي بدون المشترى يشمل المحتسَبة وتابعة أمها ويستبعد المشتراة والمجهول', () => {
   const young = { id: 1, status: 'present', source: 'born', sex: 'male' };
   const grown = { id: 2, status: 'present', source: 'born', sex: 'female' };
-  const r = L.filterAnimals([young, grown], { productionOnly: true, isNewborn: a => a.id === 1 }, () => true);
-  assert.deepEqual(r.map(a => a.id), [2]);
+  const bought = { id: 3, status: 'present', source: 'purchased', sex: 'female' };
+  const unknown = { id: 4, status: 'present', source: '', sex: 'female' };
+  const r = L.filterAnimals([young, grown, bought, unknown], { productionOnly: true }, () => true);
+  assert.deepEqual(r.map(a => a.id), [1, 2]);
 });
 
 test('فلتر حظيرة معينة لا يتداخل مع نوع آخر أو حظيرة أخرى', () => {
@@ -771,4 +773,87 @@ test('تدقيق موسع يكشف فئات فاتت فحص الأعداد: عل
   // بيانات سليمة: لا إنذار كاذب
   assert.deepEqual(L.dataQualityIssues([animals[0], animals[1]], { today: '2026-12-27', pens: [{ id: 2, type: 'goat' }],
     countedInfoOf: (a) => L.countedInfo(a, ctxGoat), matureAgeOf: () => 6, ageMonths: () => 3 }), []);
+});
+
+test('تنبيه تطابق أم 34 وإصلاحه بخيارَي المالك: معاينة وسبب وتاريخ واختفاء التنبيه وتطابق الأعداد', () => {
+  const base = { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 34, pen_id: 2, birth: '2026-09-27' };
+  const twins = [A(3, base), A(4, { ...base, counted: true, joined_date: '2026-12-20' })];
+  const fn = (a) => L.countedInfo(a, ctxGoat).counted;
+  assert.equal(L.countedAnomalyGroups(twins, fn).length, 1);
+  // اختلاف الحظيرة يكسر التطابق فلا تنبيه
+  assert.equal(L.countedAnomalyGroups([twins[0], { ...twins[1], pen_id: 3 }], fn).length, 0);
+  for (const target of [true, false]) {
+    const prev = L.countedFixPreview(twins, target);
+    assert.equal(prev.total, 2);
+    // محتسبات: واحدة تتغيّر؛ غير محتسبات: الاثنتان (الفارغ يصير صريحاً) ولا مطابقة أصلاً
+    assert.equal(prev.toChange.length, target ? 1 : 2);
+    assert.equal(prev.already.length, target ? 1 : 0);
+    // إلغاء/فشل نسخة = لا تطبيق للمعاينة، والبيانات كما هي والتنبيه باقٍ
+    assert.equal(twins[0].counted, undefined); assert.equal(twins[1].counted, true);
+    assert.equal(L.countedAnomalyGroups(twins, fn).length, 1);
+    const fixed = twins.map(a => prev.toChange.includes(a) ? L.applyCountedFix(a, target, '2026-12-27') : a);
+    assert.equal(L.countedAnomalyGroups(fixed, fn).length, 0);
+    assert.equal(fixed.filter(fn).length, target ? 2 : 0);
+    const changed = fixed.find(a => a.counted_reason);
+    assert.match(changed.counted_reason, /إصلاح تنبيه تطابق الشقيقات باختيار المالك/);
+    assert.equal(changed.counted_changed_at, '2026-12-27');
+    assert.match(L.countedInfo(changed, ctxGoat).label, /السبب:.*تاريخ التعديل اليدوي: 2026\/12\/27/);
+    if (target) assert.equal(fixed[0].joined_date, '2026-12-27');
+  }
+  // بوابة النسخة الخارجية في واجهة الإصلاح قبل أي dbUpdate، وفشلها يمنع التنفيذ
+  const app = require('node:fs').readFileSync(__dirname + '/../app.js', 'utf8');
+  const modal = app.slice(app.indexOf('function countedFixModal'), app.indexOf('function countedFixModal') + 5000);
+  assert.ok(modal.indexOf('saveManualBackupExternal') < modal.indexOf("dbUpdate('animals'"));
+  assert.match(modal, /if \(!bk\.ok\)[\s\S]*لم يُنفَّذ الإصلاح الجماعي/);
+  assert.match(app, /تنبيه: بيانات متطابقة لكن تختلف في الاحتساب؛ إحداهما خطأ على الأرجح\. أصلح بياناتك واجعلها متطابقة متناغمة/);
+});
+test('أنماط متطابقة أخرى بحذر: اختلاف المصدر ينبّه، والغرض والترقيم لا إنذار كاذب، وحقول السبب تنجو من الاستعادة', () => {
+  const base = { type: 'goat', sex: 'male', source: 'born', mother_id: 9, pen_id: 2, birth: '2026-01-01' };
+  const fn = () => false;
+  assert.deepEqual(L.identicalSiblingAlerts([A(1, base), A(2, { ...base, source: 'purchased' })], fn).map(x => x.kind), ['source']);
+  assert.deepEqual(L.identicalSiblingAlerts([A(1, { ...base, purpose: 'sire', code: '1' }),
+    A(2, { ...base, purpose: 'sale', designation: 'sale', code: '' })], fn), []);
+  const { payload } = L.normalizeRestorePayload({ animals: [
+    { id: 1, type: 'goat', counted: true, counted_reason: 'سبب', counted_changed_at: '2026-12-27' },
+    { id: 2, type: 'goat' },
+  ] });
+  assert.equal(payload.animals[0].counted_reason, 'سبب');
+  assert.equal(payload.animals[0].counted_changed_at, '2026-12-27');
+  assert.equal(payload.animals[1].counted_reason, '');
+  assert.equal(payload.animals[1].counted_changed_at, null);
+});
+
+test('المحتسَبة عضو حظيرة كامل بلا انعزال، وغير المحتسَبة تتبع أمها، والإنتاج بدون المشترى بأعداد متطابقة', () => {
+  const ctx = { rule: { mode: 'age', age: 6, sex: 'female' }, matureAge: 6, ageMonths: () => 3, includeMales: true, includeSires: true };
+  const countedYoungMale = A(1, { type: 'goat', sex: 'male', source: 'born', mother_id: 34, birth: '2026-09-27', pen_id: 2 });
+  const following = A(2, { type: 'goat', sex: 'female', source: 'born', mother_id: 34, birth: '2026-09-27', pen_id: 2 });
+  const bought = A(3, { type: 'goat', sex: 'female', source: 'purchased', pen_id: 2 });
+  const gift = A(4, { type: 'goat', sex: 'male', source: 'gift', pen_id: 2 });
+  const unknown = A(5, { type: 'goat', sex: 'female', source: '', pen_id: 2 });
+  const soldProd = A(6, { type: 'goat', sex: 'female', source: 'born', status: 'sold', pen_id: 2 });
+  const fn = (a) => L.countedInfo(a, ctx).counted;
+  assert.equal(fn(countedYoungMale), true); // قاعدة جنس: محتسَب رغم عمره 3
+  assert.equal(L.isHerdMember(countedYoungMale, fn), true);
+  assert.equal(L.isFollowingMother(countedYoungMale, fn), false);
+  assert.match(L.countedInfo(countedYoungMale, ctx).label, /أصبحت من الحظيرة: كل ما ينطبق على أفراد الحظيرة ينطبق عليها، بلا ميزة أو انعزال/);
+  assert.equal(L.isFollowingMother(following, fn), true);
+  assert.match(L.countedInfo(following, ctx).label, /تتبع أمّها ولا تُحسب فرد حظيرة/);
+  const report = L.productionReport([countedYoungMale, following, bought, gift, unknown, soldProd], fn);
+  assert.deepEqual(report.map(g => [g.kind, g.total, g.counted, g.following, g.male, g.female]), [
+    ['production', 2, 1, 1, 1, 1], ['purchased', 1, 1, 0, 0, 1],
+    ['gift', 1, 1, 0, 1, 0], ['unknown', 1, 1, 0, 0, 1],
+  ]);
+  assert.equal(report.reduce((n, g) => n + g.total, 0), 5);
+  assert.equal(L.sourceKind(unknown), 'unknown');
+  assert.match(L.sourceKindLabel('unknown'), /مجهول المصدر — يحتاج تصنيفاً/);
+  assert.deepEqual(ids(L.filterAnimals([countedYoungMale, following, bought, unknown],
+    { sourceSel: ['unknown'] }, fn)), [5]);
+  // استعادة بلا مصدر: مجهول لا مشترى مفترض
+  const { payload } = L.normalizeRestorePayload({ animals: [{ id: 9, type: 'goat' }] });
+  assert.equal(payload.animals[0].source, '');
+  assert.equal(L.sourceKind(payload.animals[0]), 'unknown');
+  const app = require('node:fs').readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.match(app, /function isNewborn\(a\) \{ return isFollowingMother\(a\); \}/);
+  assert.match(app, /الإنتاج عندي بدون المشترى/);
+  assert.doesNotMatch(app, /a\.source \|\| 'purchased'/);
 });
