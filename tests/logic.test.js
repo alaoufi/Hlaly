@@ -535,7 +535,7 @@ test('الأم والأب من نفس نوع الحلال فقط: إبل لا ت
   // الإضافة/التعديل: الأم مفلترة بالنوع وتُبنى من جديد عند تغييره، وحماية عند الحفظ
   assert.ok(app.includes("mothersOfType(a ? a.type : (animalFilter || 'sheep'), id)"));
   assert.ok(app.includes("rebuildMotherSelect(val('f_type'), id)"));
-  assert.ok(app.includes("toast('الأم يجب أن تكون من نفس نوع الحلال')"));
+  assert.ok(app.includes("showSaveError('الأم يجب أن تكون من نفس نوع الحلال"));
   // النتاج والولادة والتلقيح: الفحل بنوع الأم، والتلقيح بلا أم مختارة بلا قائمة فحول
   assert.ok(app.includes("sireSelectHtml('of_fatherSel'") && app.includes('mother.type'));
   assert.ok(app.includes("sireSelectHtml('b_sireSel'") && app.includes('mother ? mother.type : null'));
@@ -1058,4 +1058,73 @@ test('بطاقة القائمة صف قصير متوازن ببيانات واض
   assert.match(css, /\.animal-row \{ display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:8px; \}/);
   assert.match(css, /body\.has-fab #app \{ padding-bottom: calc\(154px/);
   assert.match(app, /document\.body\.classList\.add\('has-fab'\)/);
+});
+
+test('الغرض حقل واحد: قراءة القديم ذي الحقلين بلا فقد وكتابة متزامنة', () => {
+  // سيناريو المالك: ذكر purpose=sale وdesignation=sale معاً = غرض واحد «معدّ للبيع»
+  assert.equal(L.canonicalPurpose({ sex: 'male', purpose: 'sale', designation: 'sale' }), 'sale');
+  assert.equal(L.purposeLabel({ sex: 'male', purpose: 'sale', designation: 'sale' }), '💰 معدّ للبيع');
+  // كل تركيبات القديم
+  assert.equal(L.canonicalPurpose({ sex: 'male', purpose: 'sire', designation: 'sale' }), 'sire');
+  assert.equal(L.canonicalPurpose({ sex: 'male', purpose: 'sale', designation: 'raise' }), 'sale');
+  assert.equal(L.canonicalPurpose({ sex: 'male', purpose: '', designation: 'sale' }), 'sale');
+  assert.equal(L.canonicalPurpose({ sex: 'female', purpose: '', designation: 'raise' }), 'raise');
+  assert.equal(L.canonicalPurpose({ sex: 'female', purpose: 'sale', designation: '' }), 'sale');
+  assert.equal(L.canonicalPurpose({ sex: 'male', purpose: '', designation: '' }), '');
+  assert.equal(L.canonicalPurpose(null), '');
+  // الكتابة: الحقلان متزامنان دائماً، وفلاتر البيع والفحل ترى النتيجة نفسها
+  assert.deepEqual(L.purposeFields('male', 'sale'), { purpose: 'sale', designation: 'sale' });
+  assert.deepEqual(L.purposeFields('male', 'sire'), { purpose: 'sire', designation: 'raise' });
+  assert.deepEqual(L.purposeFields('male', 'raise'), { purpose: '', designation: 'raise' });
+  assert.deepEqual(L.purposeFields('female', 'sale'), { purpose: '', designation: 'sale' });
+  assert.deepEqual(L.purposeFields('female', 'sire'), { purpose: '', designation: 'raise' });
+  assert.deepEqual(L.purposeFields('male', ''), { purpose: '', designation: '' });
+  assert.equal(L.isForSale({ sex: 'male', ...L.purposeFields('male', 'sale') }), true);
+  assert.equal(L.isForSale({ sex: 'male', ...L.purposeFields('male', 'sire') }), false);
+  // واجهة: لا حقل ثانٍ في أي مدخل، وحقل واحد في الإضافة/التعديل/النتاج/الولادة/الصفوف
+  const app = require('node:fs').readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.doesNotMatch(app, /MALE_PURPOSE|const DESIGN|_des_|f_design|of_des|b_des|غرض الذكر/);
+  assert.match(app, /fSelect\('الغرض', prefix \+ '_purpose_' \+ i/);
+  assert.match(app, /fSelect\('الغرض', 'f_purpose'/);
+  assert.match(app, /fSelect\('الغرض', 'of_purpose'/);
+  assert.match(app, /fSelect\('الغرض', 'b_purpose'/);
+  assert.equal((app.match(/purposeFields\(/g) || []).length >= 6, true);
+  // العرض واحد: بطاقة/تفاصيل/مشاركة/تعارض من purposeLabelOf
+  assert.equal((app.match(/purposeLabelOf\(a\)/g) || []).length >= 4, true);
+});
+
+test('حفظ أم 27: لا تعطيل زر في الالتقاط، وبدء مرصود، وفشل صريح لا صامت', () => {
+  const app = require('node:fs').readFileSync(__dirname + '/../app.js', 'utf8');
+  // جذر العطل: disabled في مرحلة الالتقاط قبل وصول النقرة لمعالج الزر
+  assert.doesNotMatch(app, /b\.dataset\.busy = '1'; b\.disabled = true;/);
+  assert.match(app, /setTimeout\(\(\) => \{ if \(document\.body\.contains\(b\) && b\.dataset\.busy\) b\.disabled = true; \}, 0\)/);
+  assert.match(app, /b\.dataset\.started = '1'/);
+  assert.match(app, /لم يبدأ الحفظ — نقرة زر الحفظ لم تصل معالجه/);
+  assert.match(app, /unhandledrejection/);
+  assert.match(app, /saveFailureDialog/);
+  // العدد الافتراضي 1 فلا حفظ بلا عدد، وخطأ العدد حوار ثابت لا تنبيه يختفي
+  assert.match(app, /fInput\('العدد', 'of_count', '1'/);
+  assert.match(app, /showSaveError\('أدخل عدد المواليد أولاً/);
+  // تاريخ بشرطة مائلة من WebView يُقرأ في فارق الولادتين
+  assert.notEqual(L.birthIntervalCheck(['2026/09/28'], '2026/12/27', 150), null);
+});
+
+test('بوابة انحدار سيناريوهات اليوم كلها قبل أي تسليم', () => {
+  // كل سيناريو له اختبار مخصص أعلاه؛ هنا تثبيت وجودها حتى لا يُحذف أحدها بصمت
+  const src = require('node:fs').readFileSync(__filename, 'utf8');
+  for (const name of [
+    'حفظ المولود: مهلة وفشل وإعادة محاولة وفارق ولادتين',
+    'بطاقة القائمة صف قصير متوازن',
+    'لقطة المالك: 36 ماعزاً منها 28 محتسبة و8 غير',
+    'عدد كل شريحة فلتر يطابق قائمتها',
+    'علاقات مركزية: قعود إبل',
+    'طباعة فلتر سطر واحد',
+    'فصل الأنواع والحظائر: إبل مباعة ظاهرة',
+    'الخارج سجل تاريخي متوقف',
+    'تنبيه تطابق أم 34',
+    'الإنتاج عندي بدون المشترى يشمل المحتسَبة',
+    'الرقم كتلة واحدة: 63',
+    'الغرض حقل واحد',
+    'حفظ أم 27: لا تعطيل زر في الالتقاط',
+  ]) assert.ok(src.includes(name), 'سيناريو مفقود من بوابة الانحدار: ' + name);
 });

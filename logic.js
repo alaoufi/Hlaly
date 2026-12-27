@@ -21,7 +21,7 @@
 
   function dateTimeOf(v) {
     if (!v) return null;
-    var t = Date.parse(asciiDigits(v).slice(0, 10) + 'T00:00:00');
+    var t = Date.parse(asciiDigits(v).slice(0, 10).replace(/\//g, '-') + 'T00:00:00');
     return isNaN(t) ? null : t;
   }
   function birthTime(a) { return dateTimeOf(a && a.birth); }
@@ -325,7 +325,29 @@
     return cats.filter(function (c) { return found[c[0]].length; })
       .map(function (c) { return { kind: c[0], label: c[1], items: found[c[0]] }; });
   }
-  function isForSale(a) { return !!a && (a.designation === 'sale' || a.purpose === 'sale'); }
+  /* الغرض واحد لا حقلان (قرار مالك 2026-12-27): للذكر «معدّ للبيع» و«للبيع»
+     كانا يظهران معاً من purpose وdesignation. التعريف المركزي هنا يقرأ القديم
+     ذا الحقلين بلا فقد، ويكتب الحقلين متزامنين للتوافق مع الفلاتر والنسخ القديمة.
+     الأولوية عند تعارض قديم: فحل للذكر، ثم بيع من أي حقل، ثم تربية. */
+  function canonicalPurpose(a) {
+    if (!a) return '';
+    if (a.sex === 'male' && a.purpose === 'sire') return 'sire';
+    if (a.purpose === 'sale' || a.designation === 'sale') return 'sale';
+    if (a.designation === 'raise' || a.purpose === 'raise') return 'raise';
+    return '';
+  }
+  function purposeFields(sex, value) {
+    var v = ['sire', 'sale', 'raise'].indexOf(value) >= 0 ? value : '';
+    if (sex !== 'male' && v === 'sire') v = 'raise';
+    return {
+      purpose: sex === 'male' && (v === 'sire' || v === 'sale') ? v : '',
+      designation: v === 'sale' ? 'sale' : (v === 'raise' || v === 'sire' ? 'raise' : ''),
+    };
+  }
+  function purposeLabel(a) {
+    return { sire: '🐏 فحل للقطيع', sale: '💰 معدّ للبيع', raise: '🌱 تربية' }[canonicalPurpose(a)] || '';
+  }
+  function isForSale(a) { return canonicalPurpose(a) === 'sale'; }
 
   /* فلترة قائمة الحلال. opts:
      type, sourceSel[], sexSel[] (فارغة = الكل), noPenOnly, productionOnly,
@@ -1139,6 +1161,9 @@
     sortUnnumbered: sortUnnumbered,
     dataQualityIssues: dataQualityIssues,
     isForSale: isForSale,
+    canonicalPurpose: canonicalPurpose,
+    purposeFields: purposeFields,
+    purposeLabel: purposeLabel,
     animalMatchesFilters: animalMatchesFilters,
     filterAnimals: filterAnimals,
     filterCount: filterCount,

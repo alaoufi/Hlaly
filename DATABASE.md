@@ -50,8 +50,8 @@
 `mrahi_pens` أدناه، وليس الاسم) · `idkind` (نوع المعرّف الخارجي:
 number/tag/chip/name/color/none) · `code` (المعرّف/الوسم) · `name` · `tag_color`
 · `tag_shape` (شكل الرقم/الوسم) · `tag_place` (مكان الرقم:
-neck=طوق بالرقبة / ear=على الأذن / فارغ=غير محدّد) · `sex` (male/female) · `purpose` (للذكور: sire=فحل / sale) ·
-`source` (born/purchased/gift) · `designation` (raise/sale) · `buy_price` ·
+neck=طوق بالرقبة / ear=على الأذن / فارغ=غير محدّد) · `sex` (male/female) · `purpose`+`designation` (الغرض حقل واحد في الواجهة منذ 2026-12-27، والحقلان مخزنان متزامنين للتوافق: sire=فحل / sale=معدّ للبيع / raise=تربية — التعريف المركزي `canonicalPurpose/purposeFields` في `logic.js`، انظر خريطة التأثير في `DEVELOPER.md` قسم 10) ·
+`source` (born/purchased/gift) · `buy_price` ·
 `birth` (تاريخ الولادة/الميلاد) · `code_date` (تاريخ الترقيم — يُختم عند
 الترقيم أو تغيير الرقم/شكله/لونه/مكانه ما لم يُعدَّل صراحةً) · `joined_date`
 (تاريخ الانضمام للحظيرة — شراء/إهداء/إضافة يدوية، وللمولودة بلوغ عمر الاحتساب
