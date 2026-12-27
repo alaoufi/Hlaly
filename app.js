@@ -433,7 +433,10 @@ function bindSireSelectSingle(selectId, targetId) {
     setVal(targetId, r.code || r.name || '');
   });
 }
-const row = (k, v) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+// قيمة رقمية/تاريخ/سعر/عمر قصيرة تبقى كتلة واحدة؛ النص الطويل يلتفّ عند المسافات فقط
+const row = (k, v) => { const plain = String(v == null ? '' : v).replace(/<[^>]*>/g, '').trim();
+  const num = /^[+\-]?[0-9٠-٩۰-۹][0-9٠-٩۰-۹\s.,:%\/\-]*$/.test(plain) || /^[0-9٠-٩۰-۹]+\s*(شهر|أشهر|سنة|سنوات|يوم|أيام|ر\.س|ريال)?$/.test(plain);
+  return `<div class="row"><span class="k">${k}</span><span class="v${num ? ' v-num' : ''}">${v}</span></div>`; };
 // صفّ سجل قابل للتعديل: عنوان + تفاصيل + زرّ تعديل صغير (للتلقيح/الحمل/التطعيمات/العلاجات)
 const editRow = (title, sub, attr, id) => `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid #eee">
   <div style="flex:1;min-width:0"><div class="li-title" style="font-size:.95rem">${title}</div>${sub ? `<div class="li-sub">${sub}</div>` : ''}</div>
@@ -1267,7 +1270,7 @@ function screenHome() {
   const hasHerd = can('animals', 'view');
   const roleLabel = 'صاحب حلال';
   // الشكل الأول كاملاً كما لقطة المالك: بطاقات ملوّنة ٢×٢ فوق بألوانها، مواليد، بيع، بحث، ثم الولادات تحت
-  const statRow = (cols, cards) => `<div class="stats" style="grid-template-columns:repeat(${cols},1fr)">${cards.join('')}</div>`;
+  const statRow = (cols, cards) => `<div class="stats" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cards.join('')}</div>`;
   const stat = (attrs, n, label, cls = '') => `<div class="stat ${cls}" ${attrs} style="cursor:pointer"><div class="n">${n}</div><div class="l">${label}</div></div>`;
   view().innerHTML = `
     <div class="title-lg">حلالي</div>
@@ -1863,7 +1866,7 @@ async function makeFilterPdf(title, filterDesc, rows, ageDir) {
 function showFilterText(title, filterDesc, rows, ageDir) {
   const text = MrahiLogic.filterPrintText(title, filterDesc, rows, fmtDate(todayStr()), ageDir);
   const filename = 'حلالي-فلتر-' + title.replace(/[\\/:*?"<>|]/g, '-') + '-' + stamp() + '.txt';
-  openModal('نص الفلتر — ' + title, `<pre style="white-space:pre-wrap;word-break:break-word;background:#fff;border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;max-height:55vh;overflow:auto;font:inherit;line-height:1.9">${esc(text)}</pre>
+  openModal('نص الفلتر — ' + title, `<pre style="white-space:pre-wrap;overflow-wrap:normal;word-break:normal;background:#fff;border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;max-height:55vh;overflow:auto;font:inherit;line-height:1.9">${esc(text)}</pre>
     <div class="btn-row" style="margin-top:8px"><button class="btn sm" id="fprintCopy">📋 نسخ</button><button class="btn sm outline" id="fprintShare">📨 مشاركة مباشرة</button><button class="btn sm outline" id="fprintSave">💾 حفظ ملف… تحديد المكان</button></div>
     <div class="muted" id="fprintSaveInfo" style="margin-top:8px"></div>`, () => {
     const info = document.getElementById('fprintSaveInfo');
@@ -2749,7 +2752,7 @@ async function refreshMediaList(animalId) {
   const items = await mediaListFor(animalId);
   const photos = items.filter(m => m.kind === 'photo'), others = items.filter(m => m.kind !== 'photo');
   box.innerHTML = items.length
-    ? (photos.length ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${photos.map(mediaThumbHtml).join('')}</div>` : '') + others.map(mediaThumbHtml).join('')
+    ? (photos.length ? `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${photos.map(mediaThumbHtml).join('')}</div>` : '') + others.map(mediaThumbHtml).join('')
     : noItem();
   box.querySelectorAll('[data-meddel]').forEach(b => b.addEventListener('click', async (e) => {
     e.stopPropagation();
@@ -4175,7 +4178,7 @@ function screenSires() {
         <button class="btn sm outline" data-exedit="${s.id}">تعديل</button><button class="btn sm danger" data-exdel="${s.id}">حذف</button></div>` : ''}
     </div>`;
   view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && a.purpose === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
-    <div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
+    <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
     ${filterPrintHtml(present.concat(extSires))}
     <div class="btn-row" style="margin:8px 0">
       ${can('animals', 'add') ? `<button class="btn" id="s_addbuy">➕ إضافة فحل داخل المراح (شراء)</button>` : ''}
@@ -4252,7 +4255,7 @@ function screenFemales() {
   };
   const chip = (k, label, n) => (!n && femaleFilter !== k && k !== 'all') ? '' : `<span class="chip ${femaleFilter === k ? 'active' : ''}" data-ff="${k}">${label} (${n})</span>`;
   view().innerHTML = typeChipsHtml(k => C.animals.filter(eligibleBase(k)).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">الإناث بالحظيرة والبالغات سنّ النضج</div>
-    <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+    <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
       <div class="stat green"><div class="n">${mated.length}</div><div class="l">ملقّحة</div></div>
       <div class="stat blue"><div class="n">${produced.length}</div><div class="l">معها مواليد</div></div>
       <div class="stat amber"><div class="n">${notMated.length}</div><div class="l">لم تُلقّح بعد</div></div>
@@ -4305,7 +4308,7 @@ function screenNewborns() {
   const sexChip = (k, label) => { const n = sexCount(k); return (!n && newbornSexFilter !== k && k !== 'all') ? '' : `<span class="chip ${newbornSexFilter === k ? 'active' : ''}" data-nsex="${k}">${label} (${n})</span>`; };
   const ageChip = (k, label) => { const n = ageCount(k); return (!n && newbornAgeFilter !== k && k !== 'all') ? '' : `<span class="chip ${newbornAgeFilter === k ? 'active' : ''}" data-nage="${k}">${label} (${n})</span>`; };
   view().innerHTML = typeChipsHtml(k => C.animals.filter(newbornBase(k)).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">تابع لأمه فقط — لا يدخل عدد الحظيرة</div>
-    <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+    <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
       <div class="stat"><div class="n">${males.length}</div><div class="l">👦 ذكور</div></div>
       <div class="stat"><div class="n">${females.length}</div><div class="l">👧 إناث</div></div>
       <div class="stat green"><div class="n">${all.length}</div><div class="l">المجموع</div></div>
@@ -5431,11 +5434,11 @@ function renderInspect() {
     // كل رقم هنا قابل للضغط — يفتح قائمة البهائم فعلياً، وكل بهيمة في القائمة رابط مباشر لسجلّها (بدل رقم صامت فقط)
     const inspRowLists = {};
     let rk = 0;
-    const clickRow = (label, list, title) => { const key = 'r' + (rk++); inspRowLists[key] = { list, title: title || label }; return `<div class="row click" data-rowlist="${key}"><span class="k">${label}</span><span class="v">${list.length}</span></div>`; };
+    const clickRow = (label, list, title) => { const key = 'r' + (rk++); inspRowLists[key] = { list, title: title || label }; return `<div class="row click" data-rowlist="${key}"><span class="k">${label}</span><span class="v v-num">${list.length}</span></div>`; };
     body.innerHTML = `
       <div class="muted" style="margin:4px 0 8px">يوضّح هذا التحليل مصدر كل رقم، ولماذا قد يختلف عدد «في الحظيرة» بالرئيسية عن «العدد» أعلى قائمة الحلال. اضغط أي رقم لعرض بهائمه.</div>
       <div class="card"><h3>🟢 في الحظيرة (رقم الرئيسية)</h3>
-        <div class="stats" style="grid-template-columns:1fr 1fr">
+        <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <div class="stat green click" data-rowlist="cAll" style="cursor:pointer"><div class="n">${counted.length}</div><div class="l">محتسَبة الآن</div></div>
           <div class="stat click" data-rowlist="ncAll" style="cursor:pointer"><div class="n">${notCounted.length}</div><div class="l">موجودة وغير محتسَبة</div></div>
         </div>
@@ -5495,7 +5498,7 @@ function renderInspect() {
     const rootsWithKids = penDefsT.filter(p => p.parentId == null && penDefsT.some(c => c.parentId === p.id));
     const penTotal = (id) => MrahiLogic.penDescendantIds(allPens(), id).reduce((s, pid) => s + (pensById[pid] || 0), 0);
     const hierBoxesHtml = rootsWithKids.length ? `<div class="card"><h3>🏠 حسب الحظيرة (رئيسية وفروعها)</h3>
-        <div class="stats" style="grid-template-columns:repeat(${Math.min(rootsWithKids.length, 3)},1fr)">${rootsWithKids.map(r => `<div class="stat"><div class="n">${penTotal(r.id)}</div><div class="l">${esc(r.name)}</div></div>`).join('')}</div>
+        <div class="stats" style="grid-template-columns:repeat(${Math.min(rootsWithKids.length, 3)},minmax(0,1fr))">${rootsWithKids.map(r => `<div class="stat"><div class="n">${penTotal(r.id)}</div><div class="l">${esc(r.name)}</div></div>`).join('')}</div>
         ${rootsWithKids.map(r => `<div style="margin-top:10px">${row('🏠 ' + esc(r.name), penTotal(r.id) + ' (إجمالي)')}${penDefsT.filter(c => c.parentId === r.id).sort((a, b) => a.name.localeCompare(b.name, 'ar')).map(c => row('↳ ' + esc(c.name), String(pensById[c.id] || 0))).join('')}</div>`).join('')}
       </div>` : '';
     const withBirth = presentT.filter(a => a.birth);
@@ -5744,7 +5747,7 @@ function screenFinance() {
   const chartCard = `<div class="card"><h3>📈 الإيراد/المصروف الشهري</h3><div style="display:flex;gap:6px;overflow-x:auto;align-items:flex-end;padding-top:6px">${mt.map(d => `<div style="display:flex;flex-direction:column;align-items:center;min-width:40px"><div style="display:flex;gap:2px;align-items:flex-end;height:110px"><div style="width:11px;background:var(--green);height:${Math.round(d.inc / cmax * 110)}px;border-radius:3px 3px 0 0"></div><div style="width:11px;background:#e53935;height:${Math.round(d.exp / cmax * 110)}px;border-radius:3px 3px 0 0"></div></div><div class="muted" style="font-size:.64rem;margin-top:4px;white-space:nowrap">${d.short}</div></div>`).join('')}</div><div class="muted" style="font-size:.72rem;margin-top:6px"><span style="color:var(--green)">▮</span> إيراد &nbsp;&nbsp; <span style="color:#e53935">▮</span> مصروف</div></div>`;
   view().innerHTML = chips
     + `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin:2px 0 8px;flex-wrap:wrap"><span class="muted" style="font-size:.82rem">الفترة: ${periodAr} • بالريال</span><span style="display:flex;gap:6px"><button class="btn sm outline" id="fin_export">🖨️ تصدير</button>${can('animals', 'edit') ? '<button class="btn sm outline" id="fin_cats">⚙️ أنواع البنود</button>' : ''}</span></div>
-      <div class="stats" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
         <div class="stat green"><div class="n" style="font-size:1.15rem">${money(revenue)}</div><div class="l">💵 إيرادات</div></div>
         <div class="stat red"><div class="n" style="font-size:1.15rem">${money(expTotal)}</div><div class="l">💸 مصروفات</div></div>
         <div class="stat ${net >= 0 ? 'green' : 'red'}"><div class="n" style="font-size:1.15rem">${money(net)}</div><div class="l">${net >= 0 ? '📈 صافي ربح' : '📉 صافي خسارة'}</div></div>
@@ -5833,7 +5836,7 @@ function screenConflicts() {
   view().innerHTML = `
     <div class="card"><h3>🏷️ توحيد الترقيم: وسم أذن عريض أصفر</h3>
       <div style="display:flex;align-items:center;gap:10px;margin:6px 0">${tagHtml({ code: '012', tag_color: OWNER_TAG.tag_color, tag_shape: OWNER_TAG.tag_shape, tag_place: OWNER_TAG.tag_place })}<span class="muted">أي بهيمة عليها رقم في كل السجلات تُجعَل نفس شكل ولون وسمك في الصورة، على الأذن (${bulk.numberedPresent} حاضرة${bulk.numberedOther ? ' و' + bulk.numberedOther + ' في الأرشيف' : ''}). الوسم الصورة والشريحة والاسم لا تُمسّ.</span></div>
-      <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+      <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
         <div class="stat"><div class="n">${bulk.numbered}</div><div class="l">مرقّمة في كل السجلات</div></div>
         <div class="stat ${bulk.toChange.length ? 'amber' : 'green'}"><div class="n">${bulk.toChange.length}</div><div class="l">ستتغيّر</div></div>
         <div class="stat green"><div class="n">${bulk.already}</div><div class="l">أصفر عريض أصلاً</div></div>
@@ -5862,7 +5865,7 @@ function screenConflicts() {
       <div id="cf_result" style="margin-top:8px"></div>
     </div>
     <div class="card"><h3>🔍 فحص تعارضات الحظيرة الحالية</h3>
-      <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+      <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
         <div class="stat"><div class="n">${numbered.length}</div><div class="l">مرقّمة في الحظيرة</div></div>
         <div class="stat ${groups.length ? 'amber' : 'green'}"><div class="n">${groups.length}</div><div class="l">مجموعات تعارض</div></div>
         <div class="stat ${conflictAnimals ? 'amber' : 'green'}"><div class="n">${conflictAnimals}</div><div class="l">بهائم متعارضة</div></div>

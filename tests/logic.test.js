@@ -885,3 +885,20 @@ test('وسم المكان المختصر وعدد الحظيرة: بالحظير
   assert.equal(present.filter(a => L.herdPlaceLabel(a, fn) === 'بالحظيرة').length, present.filter(fn).length);
   assert.equal(present.filter(fn).length, 1);
 });
+
+test('الرقم كتلة واحدة: 63 والأرقام الطويلة والتواريخ والأسعار لا تنكسر بين سطرين', () => {
+  const fs = require('node:fs');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.match(css, /\.row \.k \{[^}]*flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere;/);
+  assert.match(css, /\.row \.v\.v-num \{[^}]*flex: 0 0 auto; white-space: nowrap;[^}]*word-break: keep-all; unicode-bidi: isolate;/);
+  assert.match(css, /\.num-block, \.stat \.n, \.menu-count, \.ear-tag-num, \.id-chip \{ white-space: nowrap;/);
+  assert.doesNotMatch(css, /\.card \{[^}]*overflow-wrap: anywhere;/);
+  assert.match(app, /class="v v-num">\$\{list\.length\}/);
+  assert.doesNotMatch(app, /grid-template-columns:(?:1fr 1fr|repeat\(3,1fr\))/);
+  const plain = (v) => String(v).replace(/<[^>]*>/g, '').trim();
+  const isNum = (v) => /^[+\-]?[0-9٠-٩۰-۹][0-9٠-٩۰-۹\s.,:%\/\-]*$/.test(plain(v))
+    || /^[0-9٠-٩۰-۹]+\s*(شهر|أشهر|سنة|سنوات|يوم|أيام|ر\.س|ريال)?$/.test(plain(v));
+  for (const v of ['63', '123456789', '2026/12/27', '12,500.75', '3 شهر', '٦٣']) assert.equal(isNum(v), true, v);
+  assert.equal(isNum('ملاحظة طويلة فيها 63'), false);
+});

@@ -48,14 +48,19 @@ main { padding: var(--sp-4); max-width: 760px; margin: 0 auto; }
 .loading { text-align:center; color:var(--muted); padding:40px; }
 
 /* Cards */
-.card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: var(--sp-4); margin-bottom: var(--sp-3); overflow-wrap: anywhere; }
+.card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: var(--sp-4); margin-bottom: var(--sp-3); overflow-wrap: break-word; }
 code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; direction: ltr; unicode-bidi: embed; display: inline-block; }
 .card.click { cursor: pointer; } .card.click:active { transform: scale(.99); }
 .card.click:focus-visible { outline: none; box-shadow: var(--shadow), var(--focus-ring); }
 .row.click { cursor: pointer; } .row.click:active { background: rgba(0,0,0,.04); }
 .card h3 { margin: 0 0 var(--sp-2); color: var(--green); font-size: 1.05rem; }
-.row { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; }
-.row .k { color: var(--muted); } .row .v { font-weight: 600; text-align: left; }
+/* قرار مالك 2026-12-27: الرقم كتلة واحدة لا تنكسر بين سطرين في أي مكان؛
+   العنوان/النص الطويل يلتفّ، والقيمة الرقمية تبقى كاملة باتجاهها الصحيح. */
+.num-block, .stat .n, .menu-count, .ear-tag-num, .id-chip { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); padding: var(--sp-1) 0; }
+.row .k { color: var(--muted); flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.row .v { font-weight: 600; text-align: left; flex: 0 1 auto; overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; }
+.row .v.v-num { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; unicode-bidi: isolate; }
 .title-lg { font-size: 1.5rem; font-weight: 800; color: var(--green); margin: 4px 0 2px; }
 
 /* قوائم ⋮/☰ — تصميم مسطّح: كل البنود ظاهرة دائماً بلا طيّ ولا تداخل، والعناوين شريط تلوين ملخّص */
@@ -79,9 +84,9 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .acc-arrow.open { color: var(--green); transform: rotate(90deg); }
 
 /* Stats */
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: var(--sp-2) 0; }
-.stat { border-radius: var(--radius); padding: var(--sp-2) var(--sp-3); box-shadow: var(--shadow); background: var(--card, #fff); }
-.stat .n { font-size: 1.35rem; font-weight: 800; line-height: 1.2; } .stat .l { font-size: .82rem; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin: var(--sp-2) 0; }
+.stat { border-radius: var(--radius); padding: var(--sp-2) var(--sp-3); box-shadow: var(--shadow); background: var(--card, #fff); min-width: 0; }
+.stat .n { font-size: clamp(1rem, 6vw, 1.35rem); font-weight: 800; line-height: 1.2; } .stat .l { font-size: .82rem; }
 /* ألوان خلفيات بطاقات الشكل الأول كما لقطة المالك تمامًا (2026-12-26) */
 .stat.green { background: #AFD6AA; } .stat.amber { background: #FAE1B8; }
 .stat.blue { background: #BEE4FB; } .stat.red { background: #F8CFD3; }
@@ -95,7 +100,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 
 /* Chips — كثيفة ومتقاربة عمداً (صفوف فلاتر متعدّدة قد تتكرّر عدّة مرّات في نفس الشاشة) */
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.chip { border: 1px solid var(--green-l); background: #fff; color: var(--green-d); padding: 5px 11px; border-radius: 999px; font-size: .78rem; cursor: pointer; min-height: 30px; display: inline-flex; align-items: center; }
+.chip { overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; border: 1px solid var(--green-l); background: #fff; color: var(--green-d); padding: 5px 11px; border-radius: 999px; font-size: .78rem; cursor: pointer; min-height: 30px; display: inline-flex; align-items: center; }
 .chip.active { background: var(--green); color: #fff; border-color: var(--green); }
 .chip:focus-visible, .btn:focus-visible, .nav-item:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 /* تبويبات سجل البهيمة: صف قابل للتمرير أفقياً بدل الالتفاف */
@@ -169,14 +174,14 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .alink { color: var(--green); text-decoration: underline; cursor: pointer; font-weight: 700; }
 .badge.alink { text-decoration: none; }
 .ptable { width: 100%; border-collapse: collapse; font-size: .9rem; }
-.ptable th, .ptable td { padding: 8px 6px; border-bottom: 1px solid var(--border-soft); text-align: start; }
+.ptable th, .ptable td { overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; padding: 8px 6px; border-bottom: 1px solid var(--border-soft); text-align: start; }
 .ptable th { color: var(--muted); font-weight: 700; font-size: .82rem; }
 .ptable tbody tr:active { background: var(--sand, #FFF8E1); }
 .lin-chip { display: inline-block; padding: 4px 11px; border-radius: 14px; font-weight: 800; font-size: .92rem; cursor: pointer; line-height: 1.6; }
 .lin-chip.mother { background: #ede7f6; color: #4a148c; border: 1.5px solid #b39ddb; }
 .lin-chip.female { background: #fce4ec; color: #ad1457; }
 .lin-chip.male { background: #e3f2fd; color: #0d47a1; }
-.badge { display:inline-block; font-size:.75rem; padding:2px 8px; border-radius:999px; background:var(--green-l); color:var(--green-d); }
+.badge { overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; display:inline-block; font-size:.75rem; padding:2px 8px; border-radius:999px; background:var(--green-l); color:var(--green-d); }
 .badge.sold { background:#FFE0B2; color:#8a5a00; } .badge.dead { background:#FFCDD2; color:#8a1c1c; }
 .badge.role { background:#E1BEE7; color:#6a1b9a; } .badge.off { background:var(--border-soft); color:#777; }
 
@@ -423,7 +428,7 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 
 /* الرقم المعروض كوسم بشكله ولونه المختارين (وسم المالك: أذن عريض أصفر) */
 .ear-tag { --tag-bg:#fdd835; --tag-fg:#263238; display:inline-flex; flex-direction:column; align-items:center; justify-content:center; vertical-align:middle; background:var(--tag-bg); color:var(--tag-fg); font-weight:800; line-height:1.15; box-shadow:inset 0 -3px 0 rgba(0,0,0,.14), inset 0 2px 0 rgba(255,255,255,.35), 0 1px 2px rgba(0,0,0,.18); }
-.ear-tag-num { font-size:1rem; letter-spacing:.5px; padding:0 2px; }
+.ear-tag-num { direction:ltr; font-size:1rem; letter-spacing:.5px; padding:0 2px; }
 .ear-tag-hole { display:none; }
 .ear-tag.shape-paddle { min-width:46px; padding:1px 10px 4px; border-radius:7px 7px 9px 9px; }
 .ear-tag.shape-paddle .ear-tag-hole { display:block; width:15px; height:13px; margin-bottom:1px; border-radius:50% 50% 45% 45%; background:var(--tag-bg); box-shadow:inset 0 0 0 3px rgba(0,0,0,.18), inset 0 0 0 6px rgba(255,255,255,.25); }
