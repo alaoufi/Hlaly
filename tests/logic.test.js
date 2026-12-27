@@ -1505,3 +1505,34 @@ test('لا HTML خام ظاهر: وسم النسب مرسوم برابط، ول�
   assert.match(css, /\.lineage-row \{[^}]*overflow-wrap: break-word; word-break: normal;/);
   assert.doesNotMatch(css, /\.row \.k \{[^}]*overflow-wrap: anywhere/);
 });
+
+test('محرر نصوص التطبيق: مفاتيح ثابتة وحفظ فوري وإعادة افتراضي ونسخ', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const guide = fs.readFileSync(__dirname + '/../guide.js', 'utf8');
+  const textsSrc = fs.readFileSync(__dirname + '/../texts.js', 'utf8');
+  const registry = JSON.parse(textsSrc.slice(textsSrc.indexOf('['), textsSrc.lastIndexOf(']') + 1));
+  assert.equal(registry.length >= 900, true);
+  assert.equal(new Set(registry.map(x => x.k)).size, registry.length);
+  assert.equal(registry.some(x => x.d === '🐏 فحل'), true);
+  assert.equal(registry.some(x => /فحل للقطيع|فحول القطيع/.test(x.d)), false);
+  const sire = registry.find(x => x.d === '🐏 فحل');
+  const ov = L.normalizeTextOverrides({ [sire.k]: 'فحلي', unknown: 'x', bad: 3 }, registry);
+  assert.deepEqual(ov, { [sire.k]: 'فحلي' });
+  assert.deepEqual(L.normalizeTextOverrides('تالف', registry), {});
+  assert.deepEqual(L.normalizeTextOverrides(null, registry), {});
+  const pairs = L.textOverridePairs(registry, ov);
+  assert.equal(L.applyTextOverrides('🐏 فحل', pairs), 'فحلي');
+  assert.equal(L.applyTextOverrides('الغرض: 🐏 فحل', pairs), 'الغرض: فحلي');
+  assert.match(app, /function screenTexts\(\)/);
+  assert.match(app, /texts: \{ t: 'محرر نصوص التطبيق'/);
+  assert.match(app, /✏️ محرر نصوص التطبيق', '#\/texts'/);
+  assert.match(app, /data-no-texts/);
+  assert.match(app, /mrahi_text_overrides/);
+  assert.match(app, /BACKUP_SETTING_KEYS = \[.*'mrahi_text_overrides'\]/s);
+  assert.match(app, /normalizeTextOverrides\(localStorage\.getItem\('mrahi_text_overrides'\)/);
+  // تعليمات الفحول في الدليل فقط لا قائمة الفحول
+  assert.doesNotMatch(app, /الفحول = الذكور|لتحويل ذكر إلى فحل:/);
+  assert.match(guide, /يصبح الذكر فحلاً بثلاث طرق/);
+  assert.match(guide, /محرر نصوص التطبيق/);
+});

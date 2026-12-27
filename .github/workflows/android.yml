@@ -9,6 +9,7 @@ on:
     paths:
       - "app.js"
       - "logic.js"
+      - "texts.js"
       - "app.css"
       - "guide.js"
       - "local-db.js"

@@ -338,6 +338,119 @@ function countedFixModal(ids, target) {
 const vtWithdrawDays = (t) => Math.max(t.milk_withdrawal_days || 0, t.meat_withdrawal_days || 0, t.withdrawal_days || 0);
 const fmtDate = (d) => d ? String(d).slice(0, 10).replace(/-/g, '/') : '—';
 function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; t.style.animationDuration = (ms || 2800) + 'ms'; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2800); }
+
+/* ===== محرر نصوص التطبيق الظاهرة =====
+   السجل المركزي texts.js (مفتاح ثابت + افتراضي + تصنيف)، وتعديلات المالك
+   في localStorage وتدخل النسخ. التطبيق فوري بطبقة عرض واحدة على النصوص
+   والخصائص الظاهرة، بلا مساس بقيم الحقول أو بيانات البهائم/أسمائها:
+   تُستثنى الأوسمة ومحرر النصوص نفسه وحقول الإدخال. */
+const TEXT_REGISTRY = () => Array.isArray(window.MrahiTexts) ? window.MrahiTexts : [];
+function loadTextOverrides() {
+  try { return MrahiLogic.normalizeTextOverrides(localStorage.getItem('mrahi_text_overrides') || '{}', TEXT_REGISTRY()); }
+  catch (e) { return {}; }
+}
+function saveTextOverrides(ov) {
+  const norm = MrahiLogic.normalizeTextOverrides(ov, TEXT_REGISTRY());
+  try { localStorage.setItem('mrahi_text_overrides', JSON.stringify(norm)); } catch (e) {}
+  _textPairs = null;
+  if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup();
+  return norm;
+}
+let _textPairs = null, _applyingTexts = false;
+function textPairs() {
+  if (!_textPairs) _textPairs = MrahiLogic.textOverridePairs(TEXT_REGISTRY(), loadTextOverrides());
+  return _textPairs;
+}
+function applyTextOverrides(root) {
+  const pairs = textPairs();
+  if (!pairs.length || _applyingTexts || !root) return;
+  _applyingTexts = true;
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(n => {
+      const el = n.parentElement;
+      if (!el || el.closest('[data-no-texts], .ear-tag, script, style, textarea, input')) return;
+      const next = MrahiLogic.applyTextOverrides(n.nodeValue, pairs);
+      if (next !== n.nodeValue) n.nodeValue = next;
+    });
+    root.querySelectorAll('[placeholder], [title], [aria-label]').forEach(el => {
+      if (el.closest('[data-no-texts]')) return;
+      ['placeholder', 'title', 'aria-label'].forEach(attr => {
+        const v = el.getAttribute(attr); if (!v) return;
+        const next = MrahiLogic.applyTextOverrides(v, pairs);
+        if (next !== v) el.setAttribute(attr, next);
+      });
+    });
+  } finally { _applyingTexts = false; }
+}
+let _textObserver = null, _textTimer = null;
+function watchTextOverrides() {
+  if (_textObserver || !document.body) return;
+  _textObserver = new MutationObserver(() => {
+    if (_applyingTexts) return;
+    clearTimeout(_textTimer);
+    _textTimer = setTimeout(() => applyTextOverrides(document.body), 30);
+  });
+  _textObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+}
+function screenTexts() {
+  if (!can('animals', 'edit')) { view().innerHTML = noPerm(); return; }
+  const reg = TEXT_REGISTRY();
+  const cats = [...new Set(reg.map(x => x.c))];
+  let shown = 60;
+  const renderList = () => {
+    const ov = loadTextOverrides();
+    const q = MrahiLogic.normalizeSearch((document.getElementById('tx_q') || {}).value || '');
+    const cat = (document.getElementById('tx_cat') || {}).value || '';
+    const onlyMod = !!(document.getElementById('tx_mod') || {}).checked;
+    const list = reg.filter(x => (!cat || x.c === cat) && (!onlyMod || ov[x.k] != null) &&
+      (!q || MrahiLogic.normalizeSearch(x.k + ' ' + x.c + ' ' + x.d + ' ' + (ov[x.k] || '')).includes(q)));
+    const box = document.getElementById('tx_list'); if (!box) return;
+    box.innerHTML = `<div class="muted" style="margin:8px 0">الظاهر ${Math.min(shown, list.length)} من ${list.length} نصاً • المعدَّل ${Object.keys(ov).length} من ${reg.length}</div>`
+      + list.slice(0, shown).map(x => `<div class="card" style="margin:8px 0">
+          <div class="li-sub">${esc(x.c)} • <span dir="ltr">${esc(x.k)}</span>${ov[x.k] != null ? ' • معدَّل' : ''}</div>
+          <div class="muted" style="margin:4px 0">الافتراضي: ${esc(x.d)}</div>
+          <textarea class="input" data-tx="${esc(x.k)}" rows="${x.d.length > 90 ? 4 : 2}" style="width:100%">${esc(ov[x.k] != null ? ov[x.k] : x.d)}</textarea>
+          <div class="btn-row" style="margin-top:6px">
+            <button class="btn sm" data-txsave="${esc(x.k)}">حفظ وتطبيق فوراً</button>
+            <button class="btn sm outline" data-txreset="${esc(x.k)}">إعادة الافتراضي</button>
+          </div></div>`).join('')
+      + (list.length > shown ? '<button class="btn outline" id="tx_more" style="width:100%">عرض المزيد</button>' : '')
+      + (!list.length ? '<div class="center-empty">لا نصوص مطابقة.</div>' : '');
+    box.querySelectorAll('[data-txsave]').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.txsave;
+      const ta = box.querySelector(`[data-tx="${k}"]`);
+      const next = loadTextOverrides(); next[k] = ta.value;
+      saveTextOverrides(next); buildNav(); applyTextOverrides(document.body); renderList();
+      toast('تم حفظ النص وتطبيقه فوراً');
+    }));
+    box.querySelectorAll('[data-txreset]').forEach(b => b.addEventListener('click', async () => {
+      if (!await confirm2('إعادة هذا النص إلى الافتراضي؟')) return;
+      const next = loadTextOverrides(); delete next[b.dataset.txreset];
+      saveTextOverrides(next); buildNav(); render(); toast('أُعيد النص الافتراضي');
+    }));
+    const more = document.getElementById('tx_more');
+    if (more) more.addEventListener('click', () => { shown += 60; renderList(); });
+  };
+  view().innerHTML = `<div data-no-texts="1">
+    <div class="card"><h3>✏️ محرر نصوص التطبيق</h3>
+      <div class="muted">كل نص ظاهر مسجل بمفتاح ثابت وقيمته الافتراضية. الحفظ يطبق فوراً في كل الشاشات، وتعديلاتك تدخل النسخ الاحتياطية. لا يشمل بياناتك أو أسماء بهائمك.</div>
+      <input class="input" id="tx_q" placeholder="ابحث في النص أو المفتاح أو التصنيف" style="width:100%;margin-top:8px">
+      <div class="btn-row" style="margin-top:8px;align-items:center">
+        <select class="input" id="tx_cat"><option value="">كل التصنيفات</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <label><input type="checkbox" id="tx_mod"> المعدَّلة فقط</label>
+        <button class="btn outline" id="tx_reset_all">إعادة كل النصوص للافتراضي</button>
+      </div>
+    </div><div id="tx_list"></div></div>`;
+  ['tx_q', 'tx_cat', 'tx_mod'].forEach(id => document.getElementById(id).addEventListener('input', () => { shown = 60; renderList(); }));
+  document.getElementById('tx_reset_all').addEventListener('click', async () => {
+    if (!await confirm2('إعادة كل نصوص التطبيق إلى الافتراضي؟ ستُحذف تعديلات النصوص فقط.', { danger: true })) return;
+    saveTextOverrides({}); buildNav(); render(); toast('أُعيدت كل النصوص للافتراضي');
+  });
+  renderList();
+}
 // نسخ متين للنصّ يعمل في WebView (Clipboard API ثم بديل execCommand). يعيد true عند النجاح.
 async function copyText(text) {
   try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* تجاهل */ }
@@ -1641,6 +1754,7 @@ const ROUTES = {
   notes: { t: 'دفتر الملاحظات', back: true, fn: screenNotes },
   tips: { t: 'النصائح والمعلومات', back: true, fn: screenTips },
   guide: { t: 'دليل الاستخدام', back: true, fn: screenGuide },
+  texts: { t: 'محرر نصوص التطبيق', back: true, fn: screenTexts },
   sitemap: { t: 'خريطة التطبيق', back: true, fn: screenSiteMap },
 };
 function parseHash() { const raw = (location.hash || '#/home').replace(/^#\//, ''); const p = raw.split('/'); let arg = p[1]; try { arg = arg == null ? arg : decodeURIComponent(arg); } catch (e) {} return { name: p[0] || 'home', arg }; }
@@ -4715,7 +4829,7 @@ function screenSires() {
         ${s.ownerPhone ? `<a class="btn sm outline" href="tel:${esc(digitsOnly(s.ownerPhone))}">📞 اتصال</a>` : ''}
         <button class="btn sm outline" data-exedit="${s.id}">تعديل</button><button class="btn sm danger" data-exdel="${s.id}">حذف</button></div>` : ''}
     </div></div>`;
-  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire') + `<div class="muted" style="margin:8px 0">الفحول = الذكور المُعيَّنة «🐏 فحل» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
+  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire') + `
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
     ${filterPrintHtml(present.concat(extSires))}
     <div class="btn-row" style="margin:8px 0">
@@ -4725,7 +4839,7 @@ function screenSires() {
     ${sortBarHtml(present)}
     ${present.length ? `<div class="card"><h3>🏠 فحول في الحظيرة (${present.length})</h3>${groupedAnimalsHtml(present, card)}</div>` : ''}
     ${extSires.length ? `<div class="card"><h3>🌍 فحول خارج المراح (${extSires.length})</h3>${extSires.map(extCard).join('')}</div>` : ''}
-    <div class="muted" style="font-size:.82rem;margin-top:8px">لتحويل ذكر إلى فحل: افتح سجله ← «✎ تعديل» ← «الغرض» ← «🐏 فحل». فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف.<br>الأبناء/البنات والإناث الملقَّحة تُحسَب بمطابقة اسم/رقم الفحل مع حقل «الأب» — راجِعها لو تشابهت الأسماء بين فحلين. عند تسجيل تلقيح، يمكن اختيار أي فحل (داخل أو خارج المراح) من القائمة.</div>`;
+`;
   bindCards(view());
   bindSortBar(screenSires);
   bindTypeChips(screenSires, () => { animalPenFilter = ''; try { localStorage.setItem('mrahi_f_pen', ''); } catch (e) {} }); bindPenFilter(screenSires);
@@ -5137,6 +5251,7 @@ function settingsMenuCats() {
     { key: 'app', title: '📱 التطبيق والمساعدة', items: [
       I(true, '🗺️ خريطة التطبيق (كل الخدمات في صفحة واحدة)', '#/sitemap', 'دليل اماكن خدمات'),
       I(true, '📘 دليل الاستخدام', '#/guide', 'شرح مساعدة كيف'),
+      I(can('animals', 'edit'), '✏️ محرر نصوص التطبيق', '#/texts', 'نصوص عناوين ازرار بطاقات فلاتر رسائل تعديل'),
       I(window.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
       I(true, '📧 ملاحظات ومقترحات', '__feedback', 'تواصل اقتراح مشكلة'),
     ].filter(Boolean) },
@@ -5233,7 +5348,7 @@ function screenGuide(arg) {
 }
 
 /* ===== النسخ الاحتياطي (تصدير) ===== */
-const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag'];
+const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag', 'mrahi_text_overrides'];
 function snapshot(kind) {
   const settings = {};
   BACKUP_SETTING_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v != null) settings[k] = v; } catch (e) {} });
@@ -5647,6 +5762,7 @@ async function applyRestorePayload(p) {
       if (p.settings && typeof p.settings === 'object') {
         BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
         _terms = null;
+        try { localStorage.setItem('mrahi_text_overrides', JSON.stringify(MrahiLogic.normalizeTextOverrides(localStorage.getItem('mrahi_text_overrides') || '{}', TEXT_REGISTRY()))); _textPairs = null; } catch (e) {}
         // تنبيهات لبهائم محددة: أعد تعيين أرقامها، وما لا يوجد في النسخة يُحذف من النطاق
         try {
           const rems = JSON.parse(localStorage.getItem('mrahi_reminders') || '[]');
@@ -7124,6 +7240,7 @@ async function startLocalMode() {
 }
 
 async function init() {
+  watchTextOverrides(); applyTextOverrides(document.body);
   document.getElementById('backBtn').addEventListener('click', goBack);
   document.getElementById('guideBtn').addEventListener('click', showAppIcon);   // شعار التطبيق ← عرض الأيقونة بحجمها الطبيعي
   document.getElementById('quickBtn').addEventListener('click', () => setHash('#/quick'));       // ⋮ الخدمات والعمليات

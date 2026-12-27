@@ -441,6 +441,43 @@
   }
   function isForSale(a) { return canonicalPurpose(a) === 'sale'; }
 
+  /* محرر نصوص التطبيق: سجل مركزي في texts.js بمفاتيح ثابتة، وتعديلات
+     المالك في mrahi_text_overrides. التطبيع يقبل المعروف فقط ويرقّي
+     القديم/الناقص بلا فشل، ولا يمس بيانات البهائم أو أسماءها. */
+  function normalizeTextOverrides(raw, registry) {
+    var known = {};
+    (registry || []).forEach(function (x) { if (x && x.k) known[x.k] = x.d; });
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '{}'); } catch (e) { src = {}; } }
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return {};
+    var out = {};
+    Object.keys(src).forEach(function (k) {
+      var v = src[k];
+      if (!(k in known) || typeof v !== 'string') return;
+      v = v.slice(0, 4000);
+      if (v && v !== known[k]) out[k] = v;
+    });
+    return out;
+  }
+  function textOverridePairs(registry, overrides) {
+    var ov = normalizeTextOverrides(overrides, registry);
+    return (registry || []).filter(function (x) { return ov[x.k] != null; })
+      .map(function (x) { return { key: x.k, from: x.d, to: ov[x.k] }; })
+      .sort(function (a, b) { return b.from.length - a.from.length; });
+  }
+  function applyTextOverrides(value, pairs) {
+    var s = String(value == null ? '' : value);
+    if (!s || !(pairs || []).length) return s;
+    var trimmed = s.trim();
+    for (var i = 0; i < pairs.length; i++) {
+      if (trimmed === pairs[i].from) return s.replace(trimmed, pairs[i].to);
+    }
+    pairs.forEach(function (p) {
+      if (p.from.length >= 4 && s.indexOf(p.from) >= 0) s = s.split(p.from).join(p.to);
+    });
+    return s;
+  }
+
   /* فلترة قائمة الحلال — أبعاد مستقلة لا خلط بينها (قرار مالك 2026-12-27
      بعد لقطتي شرائح المصدر/الجنس): داخل البعد الواحد اختيار متعدد بمعنى
      «أو» (مصدر: إنتاج أو مشترى)، وبين الأبعاد بمعنى «و» (مشترى وذكر).
@@ -1468,6 +1505,9 @@
     canonicalPurpose: canonicalPurpose,
     purposeFields: purposeFields,
     purposeLabel: purposeLabel,
+    normalizeTextOverrides: normalizeTextOverrides,
+    textOverridePairs: textOverridePairs,
+    applyTextOverrides: applyTextOverrides,
     animalMatchesFilters: animalMatchesFilters,
     filterAnimals: filterAnimals,
     filterCount: filterCount,
