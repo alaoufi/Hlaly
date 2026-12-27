@@ -674,3 +674,101 @@ test('استعادة: حقول مجهولة تُحذف، وتكرار/غياب �
   assert.equal(payload.pregnancies[0].mating_id, 5);
   assert.ok(report.droppedFields >= 2 && report.duplicateIds === 1 && report.missingIds === 1);
 });
+
+/* ===== الاحتساب المركزي وسببه وترتيب غير المرقّمة (ملاحظة المالك 2026-12-27) ===== */
+const ctxGoat = { rule: { mode: 'age', age: 6, sex: 'both' }, matureAge: 6, ageMonths: () => 3, includeMales: true, includeSires: true };
+test('توأما أم 34: سبب الاختلاف ظاهر — يدوي مقابل تتبع أمها، بلا تغيير بيانات', () => {
+  const twinA = A(3, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 34, birth: '2026-09-27' });
+  const twinB = A(4, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 34, birth: '2026-09-27', counted: true, joined_date: '2026-12-20' });
+  const ia = L.countedInfo(twinA, ctxGoat), ib = L.countedInfo(twinB, ctxGoat);
+  assert.equal(ia.counted, false); assert.equal(ia.reason, 'young');
+  assert.match(ia.label, /تتبع أمّها.*عمرها 3 من 6 شهر/);
+  assert.equal(ib.counted, true); assert.equal(ib.reason, 'manual_in');
+  assert.match(ib.label, /أُضيفت يدوياً للعدّ، انضمامها 2026\/12\/20/);
+  const fn = (a) => L.countedInfo(a, ctxGoat).counted;
+  const groups = L.countedAnomalyGroups([twinA, twinB], fn);
+  assert.equal(groups.length, 1); assert.deepEqual(ids(groups[0]), [3, 4]);
+  assert.equal(twinA.counted, undefined); assert.equal(twinB.counted, true); // كشف فقط، لا توحيد صامت
+});
+test('كشف اختلاف الشقيقات بكل الأنواع، ولا كشف عند اختلاف جنس/حالة/أم/ميلاد أو اتفاق الاحتساب', () => {
+  const base = { sex: 'male', source: 'born', mother_id: 9, birth: '2026-01-01' };
+  const fn = (a) => a.counted === true;
+  for (const type of ['camel', 'sheep', 'goat', 'cow']) {
+    assert.equal(L.countedAnomalyGroups([A(1, { ...base, type }), A(2, { ...base, type, counted: true })], fn).length, 1, type);
+  }
+  assert.equal(L.countedAnomalyGroups([A(1, base), A(2, { ...base, sex: 'female', counted: true })], fn).length, 0);
+  assert.equal(L.countedAnomalyGroups([A(1, base), A(2, { ...base, status: 'sold', counted: true })], fn).length, 0);
+  assert.equal(L.countedAnomalyGroups([A(1, base), A(2, { ...base, mother_id: 10, counted: true })], fn).length, 0);
+  assert.equal(L.countedAnomalyGroups([A(1, base), A(2, { ...base, birth: '2026-02-01', counted: true })], fn).length, 0);
+  assert.equal(L.countedAnomalyGroups([A(1, { ...base, counted: true }), A(2, { ...base, counted: true })], fn).length, 0);
+  assert.equal(L.countedAnomalyGroups([A(1, { ...base, mother_id: null, mother_name: '34' }), A(2, { ...base, mother_id: null, mother_name: '34', counted: true })], fn).length, 1);
+});
+test('أسباب الاحتساب كلها من تعريف واحد: يدوي وإعداد وبلوغ ووضع يدوي وبلا ميلاد', () => {
+  const at = (a, ctx) => L.countedInfo(a, ctx || ctxGoat);
+  assert.equal(at(A(1, { counted: false, birth: '2020-01-01' })).reason, 'manual_out');
+  assert.equal(at(A(1, { status: 'sold', counted: true })).counted, false);
+  assert.equal(at(A(1, { sex: 'male', purpose: 'sire', source: 'purchased' }), { ...ctxGoat, includeSires: false }).reason, 'sire_setting');
+  assert.equal(at(A(1, { sex: 'male', source: 'purchased' }), { ...ctxGoat, includeMales: false }).reason, 'male_setting');
+  assert.equal(at(A(1, { sex: 'male', source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'age', age: 6, sex: 'female' } }).reason, 'sex_exempt');
+  assert.equal(at(A(1, { source: 'born', birth: '2026-01-01' }), { ...ctxGoat, ageMonths: () => 12 }).reason, 'mature');
+  assert.equal(at(A(1, { source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'manual', age: 0, sex: 'both' } }).reason, 'manual_mode_born');
+  assert.equal(at(A(1, { source: 'purchased' }), { ...ctxGoat, rule: { mode: 'manual', age: 0, sex: 'both' } }).counted, true);
+  assert.equal(at(A(1, { source: 'born', birth: null })).reason, 'no_birth_born');
+  assert.equal(at(A(1, { source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'age', age: 0, sex: 'both' } }).reason, 'no_age_rule');
+});
+test('فلتر غير مرقّمة المالك: 15 = 8 أنثى + 7 ذكر، والترتيب محتسبة ثم غير وداخلها العمر', () => {
+  const arr = [];
+  for (let i = 1; i <= 15; i++) arr.push(A(i, { type: 'goat', sex: i <= 8 ? 'female' : 'male', source: 'born', code: '', pen_id: 2,
+    birth: '2026-' + String((i % 9) + 1).padStart(2, '0') + '-01', counted: i % 3 === 0 ? true : undefined }));
+  arr.push(A(16, { type: 'goat', code: '29', pen_id: 2 })); // مرقّمة خارج الفلتر
+  const fn = (a) => L.countedInfo(a, { ...ctxGoat, ageMonths: () => 3 }).counted;
+  const list = L.filterAnimals(arr, { type: 'goat', unnumberedOnly: true, showUncounted: true }, fn);
+  assert.equal(list.length, 15);
+  assert.equal(list.filter(a => a.sex === 'female').length, 8);
+  assert.equal(list.filter(a => a.sex === 'male').length, 7);
+  const sorted = L.sortUnnumbered(list, 'desc', fn); // الأكبر عمراً أولاً داخل كل مجموعة
+  const firstUncounted = sorted.findIndex(a => !fn(a));
+  assert.ok(sorted.slice(0, firstUncounted).every(fn) && sorted.slice(firstUncounted).every(a => !fn(a)));
+  assert.equal(sorted.filter(fn).length + sorted.filter(a => !fn(a)).length, 15);
+  const births = (xs) => xs.map(a => a.birth);
+  assert.deepEqual(births(sorted.slice(0, firstUncounted)), births(sorted.slice(0, firstUncounted)).slice().sort());
+  const asc = L.sortUnnumbered(list, 'asc', fn);
+  const fu = asc.findIndex(a => !fn(a));
+  assert.deepEqual(births(asc.slice(fu)), births(asc.slice(fu)).slice().sort().reverse());
+  // طباعة بنفس الترتيب والتوزيع يجمع للعدد
+  const rows = sorted.map(a => ({ title: 'غير مرقّمة', groups: { 'النوع': 'ماعز', 'الجنس': a.sex === 'female' ? 'أنثى' : 'ذكر', 'الاحتساب': fn(a) ? 'محتسَبة' : 'غير محتسَبة' },
+    fields: [['الاحتساب', L.countedInfo(a, { ...ctxGoat, ageMonths: () => 3 }).label]] }));
+  const text = L.filterPrintText('الحلال', 'ماعز • غير مرقّمة فقط • الترتيب: المحتسَبة أولاً ثم غير المحتسَبة، وداخل كل مجموعة العمر', rows, '2026/12/27');
+  assert.match(text, /العدد: 15/);
+  assert.match(text, /التوزيع حسب الجنس: أنثى: 8 • ذكر: 7/);
+  assert.match(text, new RegExp('التوزيع حسب الاحتساب: غير محتسَبة: ' + sorted.filter(a => !fn(a)).length + ' • محتسَبة: ' + sorted.filter(fn).length));
+});
+test('تدقيق موسع يكشف فئات فاتت فحص الأعداد: علاقات وتواريخ وحالة ومعرّف وحمل', () => {
+  const animals = [
+    A(1, { type: 'goat', sex: 'female', code: '34', pen_id: 2 }),
+    A(2, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 1, birth: '2026-09-27', pen_id: 2 }),
+    A(3, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 1, birth: '2026-09-27', counted: true, pen_id: 2 }),
+    A(4, { type: 'camel', sex: 'female', source: 'born', code: '', mother_id: 1, birth: '2027-01-01', pen_id: 99 }),
+    A(5, { type: 'goat', sex: 'female', source: 'born', code: '', tag_color: 'أصفر', purpose: 'sire', status: 'sold', pen_id: 2 }),
+    A(6, { type: 'goat', sex: 'male', code: '7', idkind: 'name', counted: false, birth: '2020-01-01', pen_id: 2 }),
+  ];
+  const issues = L.dataQualityIssues(animals, { today: '2026-12-27', pens: [{ id: 2, type: 'goat' }],
+    pregnancies: [{ id: 1, animal_id: 6 }, { id: 2, animal_id: 404 }],
+    countedInfoOf: (a) => L.countedInfo(a, { ...ctxGoat, ageMonths: () => (a.id === 6 ? 80 : 3) }),
+    matureAgeOf: () => 6, ageMonths: (b) => (b === '2020-01-01' ? 80 : 3) });
+  const kinds = Object.fromEntries(issues.map(g => [g.kind, g.items.map(a => a.id)]));
+  assert.deepEqual(kinds.counted_sibling, [2, 3]);
+  assert.deepEqual(kinds.manual_young, [3]);
+  assert.deepEqual(kinds.manual_mature_out, [6]);
+  assert.deepEqual(kinds.mother_link, [4]);
+  assert.deepEqual(kinds.born_no_mother, [5]);
+  assert.deepEqual(kinds.pen_link, [4]);
+  assert.deepEqual(kinds.dates, [4]);
+  assert.deepEqual(kinds.status_dates, [5]);
+  assert.deepEqual(kinds.identifier, [5, 6]);
+  assert.deepEqual(kinds.sex_purpose, [5]);
+  assert.equal(kinds.pregnancy_link.length, 2);
+  // بيانات سليمة: لا إنذار كاذب
+  assert.deepEqual(L.dataQualityIssues([animals[0], animals[1]], { today: '2026-12-27', pens: [{ id: 2, type: 'goat' }],
+    countedInfoOf: (a) => L.countedInfo(a, ctxGoat), matureAgeOf: () => 6, ageMonths: () => 3 }), []);
+});
