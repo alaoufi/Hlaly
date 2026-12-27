@@ -100,7 +100,7 @@
         : a.source === 'born' ? (a.sex === 'male' ? 'تابع لأمه' : 'تابعة لأمها')
         : 'خارج عدد الحظيرة';
       if (shortReason && a && a.status === 'present') short += ' (' + shortReason + ')';
-      return { counted: counted, reason: reason, label: label, short: short };
+      return { counted: counted, reason: reason, label: label, short: short, age: age, matureAge: ctx.matureAge || null };
     };
     if (!a || a.status !== 'present') return done(false, 'not_present', 'غير محتسَبة (ليست في الحظيرة)');
     var manualNote = (a.counted_reason ? ' — السبب: ' + a.counted_reason : '') +
@@ -133,9 +133,10 @@
     if (!a.birth) return a.source !== 'born'
       ? done(true, 'no_birth_other', 'محتسَبة (ليست مولودة بالمراح)')
       : done(false, 'no_birth_born', 'تتبع أمّها (غير محتسَبة — بلا تاريخ ميلاد)');
-    return age >= rule.age
-      ? done(true, 'age_rule', 'محتسَبة (بلغت عمر الاحتساب ' + rule.age + ' شهر)')
-      : done(false, 'young', 'تتبع أمّها (غير محتسَبة — عمرها ' + age + ' من ' + rule.age + ' شهر)');
+    if (age >= rule.age) return done(true, 'age_rule', 'محتسَبة (بلغت عمر الاحتساب ' + rule.age + ' شهر)');
+    return a.source === 'born'
+      ? done(false, 'young', 'تتبع أمّها (غير محتسَبة — عمرها ' + age + ' من ' + rule.age + ' شهر)')
+      : done(false, 'young_other', 'صغيرة غير محتسَبة بعد (عمرها ' + age + ' من ' + rule.age + ' شهر — ليست تابعة لأم بالمراح)');
   }
 
   /* تصنيف المصدر المركزي: إنتاج الحظيرة/مولودة عند المالك، مشترى، إهداء،
@@ -280,8 +281,15 @@
 
   // عضوية الحظيرة من تعريف واحد: المحتسَبة عضو كامل، وغير المحتسَبة المولودة تتبع أمها
   function isHerdMember(a, countedFn) { return !!a && a.status === 'present' && !!countedFn(a); }
-  function isFollowingMother(a, countedFn) {
-    return !!a && a.status === 'present' && a.source === 'born' && !countedFn(a);
+  function isFollowingMother(a, countedFn, infoFn) {
+    if (!a || a.status !== 'present' || a.source !== 'born' || countedFn(a)) return false;
+    if (!infoFn) return true;
+    var info = infoFn(a) || {};
+    if (['young', 'manual_mode_born', 'no_birth_born'].indexOf(info.reason) >= 0) return true;
+    // إخراج يدوي لصغيرة قبل البلوغ يبقى تابعاً لأمه؛ بالغ مستبعد يدوياً أو
+    // بإعداد فحول/ذكور ليس مولوداً تابعاً ولا يظهر في المواليد.
+    if (info.reason === 'manual_out') return info.age == null || !info.matureAge || info.age < info.matureAge;
+    return false;
   }
   /* وسم المكان المختصر المعتمد من المالك 2026-12-27 للقوائم والطباعة والمشاركة:
      «بالحظيرة» وحدها للمحتسَبة (تدخل عدد الحظيرة)، و«تابعة لأمها/تابع لأمه»
@@ -291,7 +299,7 @@
   function herdPlaceLabel(a, countedFn) {
     if (!a || a.status !== 'present') return '';
     if (countedFn(a)) return 'بالحظيرة';
-    if (isFollowingMother(a, countedFn)) return a.sex === 'male' ? 'تابع لأمه' : 'تابعة لأمها';
+    if (isFollowingMother(a, countedFn, countedFn.infoFn)) return a.sex === 'male' ? 'تابع لأمه' : 'تابعة لأمها';
     return 'خارج عدد الحظيرة';
   }
   /* تقرير الإنتاج بدون المشترى: الموجودة حالياً مصنفة إنتاج/مشترى/إهداء/مجهول،

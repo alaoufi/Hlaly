@@ -1613,7 +1613,7 @@ test('فصل المباع/النافق عن الحظيرة: قوائم وفلا�
   assert.match(app, /const EXIT = MrahiLogic\.ANIMAL_EXIT_OPTIONS;/);
   assert.match(app, /isExited\(a\) && status === 'present'\) \{ showSaveError/);
   assert.match(app, /المباع\/النافق — الأرشيف/);
-  assert.match(app, /presentAnimals\(C\.animals\)\.filter\(a => a\.sex === 'female'\)/);
+  assert.match(app, /presentAnimals\(C\.animals\)\.filter\(a => a\.sex === 'female' && inHerdCount\(a\)\)/);
   assert.equal((app.match(/fAnimalSelect\('البهيمة', '[vt]_animal', 0, MrahiLogic\.presentAnimals\(C\.animals\)\)/g) || []).length, 2);
   assert.match(app, /الحظيرة السابقة: /);
   assert.match(app, /row\('🏠 الحظيرة السابقة'/);
@@ -1668,4 +1668,22 @@ test('استعادة نسخة حالية: كل حقول العلاج والحم�
   assert.deepEqual(payload.vaccineTypes[0].species, ['ماعز']);
   assert.equal(payload.medstock[0].low, 2);
   assert.equal(payload.notes[0].title, 'عنوان');
+});
+
+test('مراجعة شاملة: بالغ غير محتسب بإعداد ليس تابعاً لأمه، وصغيرة مشترى سببها صريح', () => {
+  const ctx = { rule: { mode: 'age', age: 6, sex: 'both' }, matureAge: 6, includeSires: false, includeMales: true, today: '2026-12-27', ageMonths: b => Math.floor((new Date('2026-12-27') - new Date(b)) / 2629800000) };
+  const sire = { id: 1, status: 'present', source: 'born', sex: 'male', purpose: 'sire', birth: '2024-01-01', type: 'goat' };
+  const info = a => L.countedInfo(a, ctx);
+  assert.equal(info(sire).reason, 'sire_setting');
+  assert.equal(L.isFollowingMother(sire, a => info(a).counted, info), false);
+  const young = { id: 2, status: 'present', source: 'born', sex: 'female', birth: '2026-10-01', type: 'goat' };
+  assert.equal(L.isFollowingMother(young, a => info(a).counted, info), true);
+  const bought = { id: 3, status: 'present', source: 'purchased', sex: 'female', birth: '2026-10-01', type: 'goat' };
+  assert.equal(info(bought).reason, 'young_other');
+  assert.equal(L.isFollowingMother(bought, a => info(a).counted, info), false);
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(app, /females = MrahiLogic\.presentAnimals\(C\.animals\)\.filter\(a => a\.sex === 'female' && inHerdCount\(a\)\)/);
+  assert.match(app, /bulkOp === 'mate'\) cands = cands\.filter\(a => a\.sex === 'female' && inHerdCount\(a\) && !C\.pregnancies\.some/);
+  assert.match(app, /destOpts = allPens\(\)\.filter\(p => p\.id !== fromId && !MrahiLogic\.isSalePenDef\(p\)/);
+  assert.match(app, /mon = C\.pregnancies\.filter\(p => p\.status === 'monitoring' && presentAnimal\(p\.animal_id\)\)/);
 });

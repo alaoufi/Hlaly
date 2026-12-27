@@ -207,7 +207,7 @@ function inHerdCount(a) { return countedInfoOf(a).counted; }
 // وكل ما ينطبق على أفرادها ينطبق عليها بلا ميزة أو انعزال بسبب عمرها أو أمها؛
 // وغير المحتسَبة المولودة عند المالك تتبع أمها ولا تُحسب فرد حظيرة.
 function isHerdMember(a) { return MrahiLogic.isHerdMember(a, inHerdCount); }
-function isFollowingMother(a) { return MrahiLogic.isFollowingMother(a, inHerdCount); }
+function isFollowingMother(a) { return MrahiLogic.isFollowingMother(a, inHerdCount, countedInfoOf); }
 function isNewborn(a) { return isFollowingMother(a); }
 function sourceKindOf(a) { return MrahiLogic.sourceKind(a); }
 function sourceLabelOf(a) { return MrahiLogic.sourceKindLabel(sourceKindOf(a)); }
@@ -2064,7 +2064,7 @@ async function refreshNotifications() {
 
   // قرب الولادة: تنبيه مسبق قبل يومين + تنبيه يوم الولادة المتوقّعة نفسه
   (C.pregnancies || []).filter(p => p.status === 'monitoring' && p.expected).forEach(p => {
-    const a = animalById(p.animal_id); if (!a) return;
+    const a = animalById(p.animal_id); if (!a || a.status !== 'present') return;
     const soon = notifAt(addDays(p.expected, -2));
     if (soon) notifs.push({ id: 1500000 + p.id, title: '🤰 اقتربت الولادة', body: `${displayText(a)} — الولادة المتوقّعة بعد يومين`, schedule: { at: soon } });
     const today = notifAt(p.expected);
@@ -2073,24 +2073,24 @@ async function refreshNotifications() {
   // مواعيد التطعيم
   (C.vaccinations || []).filter(v => v.next_due).forEach(v => {
     const at = notifAt(v.next_due); if (!at) return;
-    const a = animalById(v.animal_id); if (!a) return;
+    const a = animalById(v.animal_id); if (!a || a.status !== 'present') return;
     notifs.push({ id: 2000000 + v.id, title: '💉 موعد تطعيم اليوم', body: `${displayText(a)} — ${vtName(v.type_id)}`, schedule: { at } });
   });
   // جرعات العلاج القادمة
   (C.treatments || []).filter(t => t.next_due).forEach(t => {
     const at = notifAt(t.next_due); if (!at) return;
-    const a = animalById(t.animal_id); if (!a) return;
+    const a = animalById(t.animal_id); if (!a || a.status !== 'present') return;
     notifs.push({ id: 3000000 + t.id, title: '💊 جرعة علاج اليوم', body: `${displayText(a)} — ${t.med_name || ''}`, schedule: { at } });
   });
   // انتهاء فترة التحريم (علاجات وتطعيمات كلاهما يحمل withdrawal_end)
   (C.treatments || []).filter(t => t.withdrawal_end).forEach(t => {
     const at = notifAt(t.withdrawal_end); if (!at) return;
-    const a = animalById(t.animal_id); if (!a) return;
+    const a = animalById(t.animal_id); if (!a || a.status !== 'present') return;
     notifs.push({ id: 4000000 + t.id, title: '⛔ انتهاء فترة التحريم اليوم', body: `${displayText(a)} — ${t.med_name || ''}`, schedule: { at } });
   });
   (C.vaccinations || []).filter(v => v.withdrawal_end).forEach(v => {
     const at = notifAt(v.withdrawal_end); if (!at) return;
-    const a = animalById(v.animal_id); if (!a) return;
+    const a = animalById(v.animal_id); if (!a || a.status !== 'present') return;
     notifs.push({ id: 4500000 + v.id, title: '⛔ انتهاء فترة التحريم اليوم', body: `${displayText(a)} — ${vtName(v.type_id)}`, schedule: { at } });
   });
   // تنبيهات مخصّصة (تذكير مفتوح): شرط تاريخ محدَّد (إشعار واحد)، أو عمر مُحدَّد (إشعار لكل بهيمة ضمن النطاق تبلغه مستقبلاً)
@@ -3859,7 +3859,7 @@ function addOffspringModal(mother) {
 function screenMating(arg) {
   if (!can('breeding', 'edit')) { view().innerHTML = noPerm(); return; }
   const animalId = parseInt(arg, 10) || 0;
-  const females = MrahiLogic.presentAnimals(C.animals).filter(a => a.sex === 'female');
+  const females = MrahiLogic.presentAnimals(C.animals).filter(a => a.sex === 'female' && inHerdCount(a));
   const preset = animalId ? animalById(animalId) : null;
   view().innerHTML = `<div class="card"><h3>سجل التلقيح</h3>
     ${preset ? row('البهيمة', display(preset)) : fAnimalSelect('البهيمة (الأم)', 'm_animal', 0, females, '— اختر —', true)}
@@ -3884,7 +3884,7 @@ function screenMating(arg) {
     }); }
   document.getElementById('m_save').addEventListener('click', saveHandler(async () => {
     const a = preset || animalById(parseInt(val('m_animal'), 10)); const d = val('m_date');
-    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; } if (isExited(a)) { toast('بهيمة خارجة من الحظيرة — سجلها في الأرشيف، لا تلقيح جديد'); clearSaveBusy(); return; } if (!d) { toast('أدخل التاريخ'); clearSaveBusy(); return; }
+    if (!a) { toast('اختر البهيمة'); clearSaveBusy(); return; } if (isExited(a)) { toast('بهيمة خارجة من الحظيرة — سجلها في الأرشيف، لا تلقيح جديد'); clearSaveBusy(); return; } if (a.sex !== 'female' || !inHerdCount(a)) { toast('التلقيح للأنثى البالغة بالحظيرة فقط — هذه غير محتسَبة/تابعة لأمها'); clearSaveBusy(); return; } if (!d) { toast('أدخل التاريخ'); clearSaveBusy(); return; }
     const wantsPreg = document.getElementById('m_preg').checked;
     // إن كان لديها حمل تحت المتابعة من تلقيح سابق ونريد بدء متابعة جديدة: نسأل قبل إنهاء القديم (لا يبقى تلقيحان نشطان معاً)
     const activePreg = wantsPreg ? C.pregnancies.filter(p => p.animal_id === a.id && p.status === 'monitoring').sort((x, y) => y.id - x.id)[0] : null;
@@ -4016,7 +4016,7 @@ function screenPregnancies() {
 // بدء/تعديل متابعة حمل بالسونار — حفظ تلقائي فور كتابة عمر الحمل.
 // مرشّحات: النوع والحظيرة. الأرقام تصاعدياً. كل صف: الرقم + عمر الحمل + الولادة المتوقّعة.
 function startPregBulkModal() {
-  const all = C.animals.filter(a => a.status === 'present' && a.sex === 'female');
+  const all = C.animals.filter(a => a.status === 'present' && a.sex === 'female' && (inHerdCount(a) || C.pregnancies.some(p => p.animal_id === a.id && p.status === 'monitoring')));
   if (!all.length) { toast('لا توجد إناث في الحظيرة'); return; }
   const pens = [...new Set(all.map(a => a.pen_id).filter(id => id != null))].map(id => penById(id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   const typesUsed = TYPES.filter(t => all.some(a => a.type === t.k));
@@ -4137,7 +4137,7 @@ function sonarModal(preg) {
 }
 // فحص سونار جماعي: علّم «الفارغة» فقط، والبقية حامل مؤكّد — بتاريخ واحد
 function bulkSonarModal() {
-  const mon = C.pregnancies.filter(p => p.status === 'monitoring');
+  const mon = C.pregnancies.filter(p => p.status === 'monitoring' && presentAnimal(p.animal_id));
   if (!mon.length) { toast('لا توجد حالات تحت المتابعة'); return; }
   const rows = mon.map(p => { const a = animalById(p.animal_id); return `<label class="bulk-row"><input type="checkbox" data-empty="${p.id}"><span>${a ? display(a) : '—'} <span class="muted">${p.expected ? 'متوقّع ' + fmtDate(p.expected) : ''}</span></span></label>`; }).join('');
   openModal('🔊 فحص جماعي بالسونار', `
@@ -4818,8 +4818,8 @@ function screenSires() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
   // فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف ولا يظهر هنا إطلاقاً
   const present = sortAnimals(C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!animalFilter || a.type === animalFilter) && penMatches(a)));
-  // فحول خارجية أُضيفت قبل وجود حقل النوع (type غائب) تبقى ظاهرة مع كل تصفية احتياطاً حتى تُعدَّل يدوياً
-  const extSires = animalPenFilter ? [] : loadExternalSires().filter(s => !animalFilter || s.type === animalFilter || !s.type);
+  // فحل خارجي مجهول النوع يظهر في «الكل» فقط موسوماً، لا داخل كل نوع حتى يطابق عدد الشريحة قائمتها
+  const extSires = animalPenFilter ? [] : loadExternalSires().filter(s => !animalFilter || s.type === animalFilter);
   const canEdit = can('animals', 'edit');
   const chainRow = (fatherText) => { const chain = fatherText ? sireLineageChain(fatherText) : []; return chain.length ? `<div class="li-sub lineage-row">🔗 النسب: ${chain.map(lineageItemHtml).join(' ← ')}</div>` : ''; };
   const card = (s) => {
@@ -5127,7 +5127,7 @@ function renderBulkBody() {
     form = `${fInput('تاريخ البيع', 'bk_date', todayStr(), 'date')}${fInput('سعر البيع للرأس (اختياري)', 'bk_price', '', 'number', 'min="0" step="any" inputmode="decimal"')}`;
   }
   let cands = C.animals.filter(a => a.status === 'present');
-  if (bulkOp === 'mate') cands = cands.filter(a => a.sex === 'female');
+  if (bulkOp === 'mate') cands = cands.filter(a => a.sex === 'female' && inHerdCount(a) && !C.pregnancies.some(p => p.animal_id === a.id && p.status === 'monitoring'));
   cands.sort((a, b) => b.id - a.id);
   const listHtml = cands.length ? cands.map(a => `<label class="bulk-row"><input type="checkbox" data-sel="${a.id}" ${bulkSel.has(a.id) ? 'checked' : ''}><span>${display(a)} <span class="muted">${arOf(TYPES, a.type)}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</span></span></label>`).join('') : '<div class="muted">لا توجد بهائم مطابقة.</div>';
   body.innerHTML = `<div class="card"><h3>بيانات العملية</h3>${form}</div>
@@ -5145,7 +5145,7 @@ async function bulkApply() {
   const ids = [...bulkSel];
   if (!ids.length) { toast('اختر بهيمة واحدة على الأقل'); clearSaveBusy(); return; }
   // تلقيح جماعي بفحل واحد: المحدد من نوع حلال واحد فقط، حتى لا يلقّح فحل نوعاً آخر
-  if (bulkOp === 'mate') { const types = [...new Set(ids.map(id => (animalById(id) || {}).type).filter(Boolean))]; if (types.length > 1) { toast('اختر إناثاً من نوع حلال واحد للتلقيح الجماعي بفحل واحد'); return; } }
+  if (bulkOp === 'mate') { const bad = ids.map(id => animalById(id)).filter(a => !a || a.sex !== 'female' || !inHerdCount(a) || C.pregnancies.some(p => p.animal_id === a.id && p.status === 'monitoring')); if (bad.length) { toast('في المحدد ' + bad.length + ' غير مؤهلة للتلقيح (صغيرة/غير محتسَبة أو لديها حمل تحت المتابعة) — أعد الاختيار'); clearSaveBusy(); return; } const types = [...new Set(ids.map(id => (animalById(id) || {}).type).filter(Boolean))]; if (types.length > 1) { toast('اختر إناثاً من نوع حلال واحد للتلقيح الجماعي بفحل واحد'); return; } }
   const d = val('bk_date');
   if (!d) { toast('أدخل التاريخ'); clearSaveBusy(); return; }
   let vt = null;
@@ -6129,7 +6129,8 @@ function renderInspect() {
         const rows = [['👶 تابع لأمه', reasonLists.young.filter(a => a.type === sec.type && isFollowingMother(a))],
           ['♂ ذكور مستبعدة بالإعداد', reasonLists.male.filter(a => a.type === sec.type)],
           ['🐏 فحول مستبعدة بالإعداد', reasonLists.sire.filter(a => a.type === sec.type)],
-          ['✋ استُبعدت يدوياً', reasonLists.manual.filter(a => a.type === sec.type)]]
+          ['✋ استُبعدت يدوياً', reasonLists.manual.filter(a => a.type === sec.type)],
+          ['🐣 صغيرة مشترى/إهداء لم تبلغ عمر الاحتساب', notCounted.filter(a => a.type === sec.type && countedInfoOf(a).reason === 'young_other')]]
           .filter(([, list]) => list.length)
           .map(([label, list]) => clickRow(esc(sec.label) + ' — ' + label, list)).join('');
         return rows;
@@ -6838,7 +6839,7 @@ function penMoveModal(fromId) {
   const fromPen = penById(fromId); if (!fromPen) return;
   const animals = MrahiLogic.penMembers(C.animals, fromId, allPens(), inHerdCount).items.filter(a => Number(a.pen_id) === Number(fromId));
   if (!animals.length) { toast('لا توجد بهائم في هذه الحظيرة'); return; }
-  const destOpts = allPens().filter(p => p.id !== fromId && (!p.type || animals.every(a => a.type === p.type))).map(p => `<option value="${p.id}">${p.parentId != null ? esc((penById(p.parentId) || {}).name || '؟') + ' ↳ ' + esc(p.name) : '🏠 ' + esc(p.name)}</option>`).join('');
+  const destOpts = allPens().filter(p => p.id !== fromId && !MrahiLogic.isSalePenDef(p) && (!p.type || animals.every(a => a.type === p.type))).map(p => `<option value="${p.id}">${p.parentId != null ? esc((penById(p.parentId) || {}).name || '؟') + ' ↳ ' + esc(p.name) : '🏠 ' + esc(p.name)}</option>`).join('');
   const rows = animals.map(a => `<label class="bulk-row"><input type="checkbox" data-mv="${a.id}" checked><span>${display(a)} <span class="muted">${arOf(TYPES, a.type)}</span></span></label>`).join('');
   openModal('نقل من 🏠 ' + fromPen.name, `
     <div class="muted" style="margin-bottom:8px">${animals.length} بهيمة — اختر من تريد نقله والحظيرة الجديدة.</div>
@@ -6886,18 +6887,20 @@ function penRenameModal(id) {
 }
 async function penDelete(id) {
   const pen = penById(id); if (!pen) return;
+  const kids0 = penChildren(id);
+  if (kids0.length) { await confirm2(`لا يمكن حذف «${pen.name}» — لديها ${kids0.length} فرع (${kids0.map(k => k.name).join('، ')}). احذف الفروع أولاً أو انقلها لحظيرة رئيسية أخرى.`, { title: 'تعذّر الحذف', okText: 'حسناً' }); return; }
   const used = (C.animals || []).filter(a => a.pen_id === id && a.status === 'present').length;
   if (used) { await confirm2(`لا يمكن حذف «${pen.name}» — عليها ${used} بهيمة. انقل البهائم لحظيرة أخرى أو أخرِجها أولاً.`, { title: 'تعذّر الحذف', okText: 'حسناً' }); return; }
   const archived = (C.animals || []).filter(a => a.pen_id === id && a.status !== 'present').length;
   const rules = loadCountAge(); const isDest = Object.values(rules).some(r => r && typeof r === 'object' && (Number(r.malePenId) === id || Number(r.femalePenId) === id));
-  if (archived || isDest || String(animalPenFilter) === String(id)) {
+  if (archived || isDest || (String(animalPenFilter) === String(id) || String(animalPenFilter).endsWith('|' + id))) {
     if (!await confirm2(`حذف «${pen.name}»؟ ${archived ? 'عليها ' + archived + ' سجل أرشيف سيصبح بلا حظيرة. ' : ''}${isDest ? 'وهي حظيرة وجهة في إعداد الاحتساب وستُلغى وجهتها. ' : ''}`, { danger: true })) return;
     for (const a of (C.animals || []).filter(x => x.pen_id === id && x.status !== 'present')) {
       try { await dbUpdate('animals', a.id, { pen_id: null }, true); } catch (e) {}
     }
     Object.values(rules).forEach(r => { if (r && typeof r === 'object') { if (Number(r.malePenId) === id) r.malePenId = null; if (Number(r.femalePenId) === id) r.femalePenId = null; } });
     saveCountAge(rules);
-    if (String(animalPenFilter) === String(id)) { animalPenFilter = ''; try { localStorage.setItem('mrahi_f_pen', ''); } catch (e) {} }
+    if ((String(animalPenFilter) === String(id) || String(animalPenFilter).endsWith('|' + id))) { animalPenFilter = ''; try { localStorage.setItem('mrahi_f_pen', ''); } catch (e) {} }
     savePens(loadPens().filter(p => p.id !== id));
     toast('حُذفت'); await loadAll(); screenPens(); return;
   }

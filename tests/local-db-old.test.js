@@ -2,6 +2,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { indexedDB: _idb, IDBKeyRange: _kr } = require('fake-indexeddb');
+global.window = global.window || {};
+global.indexedDB = _idb;
+global.IDBKeyRange = _kr;
 
 test('قاعدة قديمة: إضافة مولود تثبت بسجل وعدد، وإعادة المحاولة لا تكرر', async () => {
   const { indexedDB, IDBKeyRange } = require('fake-indexeddb');
@@ -54,6 +58,7 @@ test('قاعدة قديمة: إضافة مولود تثبت بسجل وعدد، 
 test('إعادة إقلاع بعد إصلاح قاعدة برقم أعلى، وتحديث مفقود يفشل، وتصحيح رمز لا يُبتلع', async () => {
   const fs2 = require('node:fs');
   // وحدة جديدة = إقلاع جديد على القاعدة نفسها (قد تكون برقم 7 بعد الإصلاح)
+  global.window = global.window || {};
   eval(fs2.readFileSync(__dirname + '/../local-db.js', 'utf8'));
   const sb2 = global.window.createMrahLocalClient();
   const rows = await sb2.from('mrahi_animals').select('*');
