@@ -371,7 +371,7 @@ test('ترتيب الإدخال: الرقم وكل ما يخصه بمربع وا
   const box = app.slice(app.indexOf('id="numCard"'), app.indexOf('id="bornRows"'));
   for (const id of ['f_kind','f_code','f_tagcolor','f_tagshape','f_tagplace','f_codedate','f_joineddate']) assert.ok(box.includes(id), id);
   assert.ok(box.includes("a ? a.code_date : todayStr()"));
-  assert.ok(box.includes("a ? a.joined_date : todayStr()"));
+  assert.ok(box.includes("a.joined_date && String(a.joined_date).slice(0,10) <= todayStr()")); // انضمام مستقبلي لا يُعرض فعلياً
   // بطاقات المواليد ومداخل الترقيم المفردة/الجماعية بالمربع نفسه وتاريخ ترقيم اليوم
   for (const frag of ["prefix + '_codedate_' + i, todayStr()", "'of_codedate', todayStr()", "'b_codedate', todayStr()", "'bk_codedate', todayStr()", "'bk_joineddate', todayStr()"]) assert.ok(app.includes(frag), frag);
   assert.ok((app.match(/num-box/g) || []).length >= 5);
@@ -688,7 +688,7 @@ test('استعادة: حقول مجهولة تُحذف، وتكرار/غياب �
 const ctxGoat = { rule: { mode: 'age', age: 6, sex: 'both' }, matureAge: 6, ageMonths: () => 3, includeMales: true, includeSires: true };
 test('توأما أم 34: سبب الاختلاف ظاهر — يدوي مقابل تتبع أمها، بلا تغيير بيانات', () => {
   const twinA = A(3, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 34, birth: '2026-09-27' });
-  const twinB = A(4, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 34, birth: '2026-09-27', counted: true, joined_date: '2026-12-20' });
+  const twinB = A(4, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 34, birth: '2026-09-27', counted: true, counted_reason: 'فطام مبكر بقرار المالك', joined_date: '2026-12-20' });
   const ia = L.countedInfo(twinA, ctxGoat), ib = L.countedInfo(twinB, ctxGoat);
   assert.equal(ia.counted, false); assert.equal(ia.reason, 'young');
   assert.match(ia.label, /تتبع أمّها.*عمرها 3 من 6 شهر/);
@@ -714,16 +714,17 @@ test('كشف اختلاف الشقيقات بكل الأنواع، ولا كشف
 });
 test('أسباب الاحتساب كلها من تعريف واحد: يدوي وإعداد وبلوغ ووضع يدوي وبلا ميلاد', () => {
   const at = (a, ctx) => L.countedInfo(a, ctx || ctxGoat);
-  assert.equal(at(A(1, { counted: false, birth: '2020-01-01' })).reason, 'manual_out');
+  assert.equal(at(A(1, { counted: false, counted_reason: 'إخراج يدوي', birth: '2020-01-01' })).reason, 'manual_out');
   assert.equal(at(A(1, { status: 'sold', counted: true })).counted, false);
   assert.equal(at(A(1, { sex: 'male', purpose: 'sire', source: 'purchased' }), { ...ctxGoat, includeSires: false }).reason, 'sire_setting');
   assert.equal(at(A(1, { sex: 'male', source: 'purchased' }), { ...ctxGoat, includeMales: false }).reason, 'male_setting');
-  assert.equal(at(A(1, { sex: 'male', source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'age', age: 6, sex: 'female' } }).reason, 'sex_exempt');
+  assert.equal(at(A(1, { sex: 'male', source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'age', age: 6, sex: 'female' } }).reason, 'young'); // مولود صغير تابع لأمه مهما كان جنسه
   assert.equal(at(A(1, { source: 'born', birth: '2026-01-01' }), { ...ctxGoat, ageMonths: () => 12 }).reason, 'mature');
-  assert.equal(at(A(1, { source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'manual', age: 0, sex: 'both' } }).reason, 'manual_mode_born');
+  assert.equal(at(A(1, { source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'manual', age: 0, sex: 'both' } }).reason, 'young');
   assert.equal(at(A(1, { source: 'purchased' }), { ...ctxGoat, rule: { mode: 'manual', age: 0, sex: 'both' } }).counted, true);
   assert.equal(at(A(1, { source: 'born', birth: null })).reason, 'no_birth_born');
-  assert.equal(at(A(1, { source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'age', age: 0, sex: 'both' } }).reason, 'no_age_rule');
+  assert.equal(at(A(1, { source: 'born', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'age', age: 0, sex: 'both' } }).reason, 'young'); // بلا عمر قاعدة يبقى حد البلوغ
+  assert.equal(at(A(1, { source: 'purchased', birth: '2026-09-27' }), { ...ctxGoat, rule: { mode: 'age', age: 0, sex: 'both' }, matureAge: 0 }).reason, 'no_age_rule');
 });
 test('فلتر غير مرقّمة المالك: 15 = 8 أنثى + 7 ذكر، والترتيب محتسبة ثم غير وداخلها العمر', () => {
   const arr = [];
@@ -758,10 +759,10 @@ test('تدقيق موسع يكشف فئات فاتت فحص الأعداد: عل
   const animals = [
     A(1, { type: 'goat', sex: 'female', code: '34', pen_id: 2 }),
     A(2, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 1, birth: '2026-09-27', pen_id: 2 }),
-    A(3, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 1, birth: '2026-09-27', counted: true, pen_id: 2 }),
+    A(3, { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 1, birth: '2026-09-27', counted: true, counted_reason: 'فطام', pen_id: 2 }),
     A(4, { type: 'camel', sex: 'female', source: 'born', code: '', mother_id: 1, birth: '2027-01-01', pen_id: 99 }),
     A(5, { type: 'goat', sex: 'female', source: 'born', code: '', tag_color: 'أصفر', purpose: 'sire', status: 'sold', pen_id: 2 }),
-    A(6, { type: 'goat', sex: 'male', code: '7', idkind: 'name', counted: false, birth: '2020-01-01', pen_id: 2 }),
+    A(6, { type: 'goat', sex: 'male', code: '7', idkind: 'name', counted: false, counted_reason: 'إخراج', birth: '2020-01-01', pen_id: 2 }),
   ];
   const issues = L.dataQualityIssues(animals, { today: '2026-12-27', pens: [{ id: 2, type: 'goat' }],
     pregnancies: [{ id: 1, animal_id: 6 }, { id: 2, animal_id: 404 }],
@@ -786,7 +787,7 @@ test('تدقيق موسع يكشف فئات فاتت فحص الأعداد: عل
 
 test('تنبيه تطابق أم 34 وإصلاحه بخيارَي المالك: معاينة وسبب وتاريخ واختفاء التنبيه وتطابق الأعداد', () => {
   const base = { type: 'goat', sex: 'female', source: 'born', code: '', mother_id: 34, pen_id: 2, birth: '2026-09-27' };
-  const twins = [A(3, base), A(4, { ...base, counted: true, joined_date: '2026-12-20' })];
+  const twins = [A(3, base), A(4, { ...base, counted: true, counted_reason: 'فطام مبكر بقرار المالك', joined_date: '2026-12-20' })];
   const fn = (a) => L.countedInfo(a, ctxGoat).counted;
   assert.equal(L.countedAnomalyGroups(twins, fn).length, 1);
   // اختلاف الحظيرة يكسر التطابق فلا تنبيه
@@ -842,15 +843,14 @@ test('المحتسَبة عضو حظيرة كامل بلا انعزال، وغي
   const unknown = A(5, { type: 'goat', sex: 'female', source: '', pen_id: 2 });
   const soldProd = A(6, { type: 'goat', sex: 'female', source: 'born', status: 'sold', pen_id: 2 });
   const fn = (a) => L.countedInfo(a, ctx).counted;
-  assert.equal(fn(countedYoungMale), true); // قاعدة جنس: محتسَب رغم عمره 3
-  assert.equal(L.isHerdMember(countedYoungMale, fn), true);
-  assert.equal(L.isFollowingMother(countedYoungMale, fn), false);
-  assert.match(L.countedInfo(countedYoungMale, ctx).label, /أصبحت من الحظيرة: كل ما ينطبق على أفراد الحظيرة ينطبق عليها، بلا ميزة أو انعزال/);
+  assert.equal(fn(countedYoungMale), false); // مولود عمره 3 تابع لأمه مهما كان جنسه
+  assert.equal(L.isHerdMember(countedYoungMale, fn), false);
+  assert.equal(L.isFollowingMother(countedYoungMale, fn), true);
   assert.equal(L.isFollowingMother(following, fn), true);
   assert.match(L.countedInfo(following, ctx).label, /تتبع أمّها ولا تُحسب فرد حظيرة/);
   const report = L.productionReport([countedYoungMale, following, bought, gift, unknown, soldProd], fn);
   assert.deepEqual(report.map(g => [g.kind, g.total, g.counted, g.following, g.male, g.female]), [
-    ['production', 2, 1, 1, 1, 1], ['purchased', 1, 1, 0, 0, 1],
+    ['production', 2, 0, 2, 1, 1], ['purchased', 1, 1, 0, 0, 1],
     ['gift', 1, 1, 0, 1, 0], ['unknown', 1, 1, 0, 0, 1],
   ]);
   assert.equal(report.reduce((n, g) => n + g.total, 0), 5);
@@ -873,8 +873,8 @@ test('وسم المكان المختصر وعدد الحظيرة: بالحظير
   const arr = [
     A(1, { type:'goat', sex:'female', source:'born', code:'', mother_id:36, birth:'2026-09-27' }),
     A(2, { type:'goat', sex:'male', source:'born', code:'', mother_id:36, birth:'2026-09-27' }),
-    A(3, { type:'goat', sex:'female', source:'born', code:'', mother_id:36, birth:'2026-09-27', counted:true }),
-    A(4, { type:'goat', sex:'female', source:'purchased', code:'9', counted:false }),
+    A(3, { type:'goat', sex:'female', source:'born', code:'', mother_id:36, birth:'2026-09-27', counted:true, counted_reason:'فطام مبكر' }),
+    A(4, { type:'goat', sex:'female', source:'purchased', code:'9', counted:false, counted_reason:'إخراج يدوي' }),
     A(5, { type:'goat', sex:'female', source:'purchased', code:'10', status:'sold' }),
   ];
   assert.equal(L.herdPlaceLabel(arr[0], fn), 'تابعة لأمها');
@@ -1256,4 +1256,45 @@ test('فتح بطاقة البهيمة: راجعة للحظيرة وبلا رق�
   assert.match(app, /لم تُفتح الشاشة/);
   assert.match(app, /mrahi_last_open_error/);
   assert.match(app, /لم تُفتح البطاقة/);
+});
+
+test('رجوع مولود اليوم مباعاً خطأ: يندمج بالحظيرة وباسم فحل2 وغرض فحل وتابع لأمه', () => {
+  const pens = [{ id: 2, name: 'الماعز الأولى', type: 'goat' }];
+  const mother27 = A(270, { type:'goat', sex:'female', code:'27', pen_id:2 });
+  const mother42 = A(420, { type:'goat', sex:'female', code:'42', pen_id:2 });
+  // قاعدة قديمة: معرّفات نصية، counted بلا سبب، انضمام مستقبلي، غرض بيع
+  const sold = A('99', { type:'goat', sex:'male', source:'born', code:'', name:'', mother_id:'270',
+    father_name:'1', birth:'2026-12-27', pen_id:'2', status:'sold', sale_date:'2026-12-27',
+    purpose:'sale', designation:'sale', counted:true, joined_date:'2027-04-26' });
+  const ctx = { rule:{mode:'age',age:4,sex:'both'}, matureAge:4, ageMonths:()=>0, today:'2026-12-27' };
+  const fn = a => L.countedInfo(a, ctx).counted;
+  // قبل الرجوع/بعده بلا سبب يدوي: تابع لأمه لا عضو كامل، رغم counted القديم
+  assert.equal(fn({ ...sold, status:'present' }), false);
+  assert.equal(L.herdPlaceLabel({ ...sold, status:'present' }, fn), 'تابع لأمه');
+  // الرجوع + تسمية + غرض فحل + أم مختارة (قرار المالك، هنا 42 كمثال اختبار لا افتراض بياناته)
+  const back = { ...sold, ...L.animalStatusPatch('present', sold), name:'فحل2', idkind:'name',
+    ...L.purposeFields('male','sire'), mother_id:420, joined_date:null, counted:null };
+  assert.equal(back.status,'present'); assert.equal(back.sale_date,null);
+  assert.equal(L.canonicalPurpose(back),'sire'); assert.equal(L.isForSale(back),false);
+  assert.equal(L.parentAnimalOf(back,[mother27,mother42,back],'mother').code,'42');
+  const members = L.penMembers([mother27,mother42,back], 2, pens, fn);
+  assert.equal(members.total,3); assert.deepEqual(ids(members.following),['99']);
+  assert.equal(members.counted.length,2);
+  // بحث الاسم بأرقام عربية/لاتينية، وقائمة الحلال والفحول
+  assert.deepEqual(ids(L.filterAnimals([back],{type:'goat',codeSearch:'فحل٢',showUncounted:true},fn)),['99']);
+  assert.deepEqual(ids(L.filterAnimals([back],{type:'goat',sourceSel:['born'],showUncounted:true},fn)),['99']);
+  // تنبيهات جودة للتناقضات الظاهرة قبل الإصلاح، ولا تنبيه بعدها
+  const before = L.dataQualityIssues([{...sold,status:'present'}],{today:'2026-12-27',pens,countedInfoOf:a=>L.countedInfo(a,ctx),matureAgeOf:()=>4,ageMonths:()=>0}).map(g=>g.kind);
+  assert.ok(before.includes('joined_future') && before.includes('counted_no_reason'));
+  const after = L.dataQualityIssues([mother42,back],{today:'2026-12-27',pens,countedInfoOf:a=>L.countedInfo(a,ctx),matureAgeOf:()=>4,ageMonths:()=>0}).map(g=>g.kind);
+  assert.ok(!after.includes('joined_future') && !after.includes('counted_no_reason'));
+  // طبقات الواجهة: أفراد الحظيرة، اسم ظاهر، أم بمعرّف مرن، سجل تعديلات مرن، فحول مركزية
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname,'..','app.js'),'utf8');
+  assert.match(app,/penMembers\(C\.animals, id, allPens\(\), inHerdCount\)/);
+  assert.match(app,/أفراد الحظيرة/);
+  assert.match(app,/الاسم\/المسمى \(معرّف ظاهر قابل للبحث\)/);
+  assert.match(app,/sameAnimalId\(a\.id, selectedId\)/);
+  assert.match(app,/sameAnimalId\(l\.rec_id, recId\)/);
+  assert.match(app,/normalizeAnimalWrite/);
+  assert.doesNotMatch(app,/a\.sex === 'male' && a\.purpose === 'sire'/);
 });

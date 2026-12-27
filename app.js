@@ -199,7 +199,7 @@ function bindSortBar(rerender) {
 // الحقل اليدوي counted تجاوز صريح لقاعدة العمر ويظهر سببه، فلا يبدو اختلاف توأمين تناقضاً بلا تفسير.
 function countedInfoOf(a) {
   return MrahiLogic.countedInfo(a, { rule: a ? countRuleFor(a.type) : null, matureAge: a ? matureAgeFor(a.type) : null,
-    ageMonths, includeMales: countIncludeMales(), includeSires: countIncludeSires() });
+    ageMonths, includeMales: countIncludeMales(), includeSires: countIncludeSires(), today: todayStr() });
 }
 function inHerdCount(a) { return countedInfoOf(a).counted; }
 // عضوية الحظيرة بتعريف واحد (قرار مالك 2026-12-27): المحتسَبة أصبحت من الحظيرة
@@ -359,7 +359,7 @@ function fSelect(label, id, options, selected, blank, extra = '', cls = '') {
   return `<div class="field ${cls}"><label>${label}</label><select id="${id}" ${extra}>${opts}</select></div>`;
 }
 function fAnimalSelect(label, id, selectedId, list, blank = '— اختر —', showType = false) {
-  const opts = `<option value="">${blank}</option>` + list.map(a => `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.code || '—')}${a.name ? ' • ' + esc(a.name) : ''}${showType && a.type ? ' • ' + esc(arOf(TYPES, a.type)) : ''}</option>`).join('');
+  const opts = `<option value="">${blank}</option>` + list.map(a => `<option value="${a.id}" ${MrahiLogic.sameAnimalId(a.id, selectedId) ? 'selected' : ''}>${esc(a.code || '—')}${a.name ? ' • ' + esc(a.name) : ''}${showType && a.type ? ' • ' + esc(arOf(TYPES, a.type)) : ''}</option>`).join('');
   return `<div class="field"><label>${label}</label><select id="${id}">${opts}</select></div>`;
 }
 // أمهات نفس نوع الحلال فقط (قرار المالك 2026-12-27): اختيار إبل لا تظهر فيه أرقام الماعز أبداً.
@@ -370,10 +370,10 @@ function rebuildMotherSelect(type, excludeId) {
   const prev = parseInt(el.value, 10) || 0;
   const list = mothersOfType(type, excludeId);
   el.innerHTML = `<option value="">— بدون —</option>` + list.map(a => `<option value="${a.id}">${esc(a.code || '—')}${a.name ? ' • ' + esc(a.name) : ''}</option>`).join('');
-  el.value = list.some(a => a.id === prev) ? String(prev) : '';
+  el.value = list.some(a => MrahiLogic.sameAnimalId(a.id, prev)) ? String(prev) : '';
 }
 // فحول الحظيرة الموجودة حالياً (ملك صاحب الحظيرة) — تُستخدم لملء حقل الفحل تلقائياً في التلقيح/الولادة
-const siresList = () => C.animals.filter(a => a.sex === 'male' && a.purpose === 'sire' && a.status === 'present');
+const siresList = () => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present');
 // ===== فحول خارج المراح — سجل خفيف محلي (اسم/رقم فقط، ليست بهائم كاملة) لفحول تخصّ مربّين آخرين تُلقَّح منها إناثك،
 // مع بيانات صاحبها اختيارياً (للتواصل)، وحقل «الأب» نصّ حرّ (بنفس نمط father_name في كل التطبيق) يُطابَق بالاسم/الرقم
 // مع فحول الحظيرة أو فحول خارجية أخرى — فيتكوّن تسلسل أب/جدّ عبر أجيال دون حاجة لأي ربط بمعرّفات ثابتة.
@@ -607,7 +607,7 @@ function conflictCard(a) {
   const rows = [
     d.codeDate ? row('🏷️ تاريخ الترقيم', fmtDate(d.codeDate) + (d.codeDateIsEntry ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : '',
     a.birth ? row('🎂 تاريخ الولادة', fmtDate(a.birth)) : '',
-    d.joinedDate && (!isExited(a) || a.joined_date) ? row('🏠 تاريخ انضمامها للحظيرة', fmtDate(d.joinedDate) + (joinedNote ? ' <span class="muted">' + joinedNote.trim() + '</span>' : '')) : '',
+    d.joinedDate && (!isExited(a) || a.joined_date) ? row(d.joinedKind === 'maturity' && daysUntil(d.joinedDate) > 0 ? '🌱 تاريخ بلوغ عمر الاحتساب المتوقع' : '🏠 تاريخ انضمامها للحظيرة', fmtDate(d.joinedDate) + (joinedNote ? ' <span class="muted">' + joinedNote.trim() + '</span>' : '')) : '',
     a.birth && ageTextOf(a) ? row('🎂 ' + ageLabelOf(a), ageTextOf(a)) : '',
     mother || a.mother_name ? row('🤱 الأم', mother ? animalLink(mother) : esc(a.mother_name)) : '',
     father || a.father_name ? row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)) : '',
@@ -1117,7 +1117,7 @@ function trashLabel(key, rec) {
   return base + (extra ? ' • ' + extra : '');
 }
 async function trashSnap(key, id, action) {
-  const rec = (C[key] || []).find(x => x.id === id);
+  const rec = (C[key] || []).find(x => MrahiLogic.sameAnimalId(x.id, id));
   if (!rec) return;
   try { await sb.from('mrahi_trash').insert({ tbl: key, rec_id: id, action, label: trashLabel(key, rec), data: rec, actor_name: (me && me.full_name) || '' }); } catch (e) { /* أفضل جهد */ }
 }
@@ -1126,7 +1126,7 @@ async function trashSnap(key, id, action) {
 function editLogEmpty(v) { return (v === undefined || v === null || v === '') ? null : v; }
 // سجل التعديلات: بدل نسخ السجل كاملاً عند كل تعديل، نسجّل فقط الحقول التي تغيّرت فعلياً (قيمة قديمة/جديدة)، مع إمكان التراجع عن حقل واحد بعينه
 function prepareFieldChanges(key, id, obj) {
-  const rec = (C[key] || []).find(x => x.id === id);
+  const rec = (C[key] || []).find(x => MrahiLogic.sameAnimalId(x.id, id));
   if (!rec) return [];
   const actor_name = (me && me.full_name) || '';
   const rows = [];
@@ -1151,13 +1151,24 @@ function rememberLastTag(a) {
 }
 function mergeCacheRow(key, row) {
   if (!row || row.id == null || !Array.isArray(C[key])) return row;
-  const i = C[key].findIndex(x => x.id === row.id);
+  const i = C[key].findIndex(x => MrahiLogic.sameAnimalId(x.id, row.id));
   if (i >= 0) C[key][i] = Object.assign({}, C[key][i], row); else C[key].push(row);
-  if (Array.isArray(C['_' + key])) { const j = C['_' + key].findIndex(x => x.id === row.id);
+  if (Array.isArray(C['_' + key])) { const j = C['_' + key].findIndex(x => MrahiLogic.sameAnimalId(x.id, row.id));
     if (j >= 0) C['_' + key][j] = Object.assign({}, C['_' + key][j], row); else C['_' + key].push(row); }
   _relCache = null; return row;
 }
+// تطبيع كتابة بهيمة مركزي: الاسم معرّف ظاهر إن لا رقم، وتاريخ انضمام مستقبلي
+// لمولودة لا يُحفظ انضماماً فعلياً (تابع حتى البلوغ، والبلوغ متوقع موسوم في العرض).
+function normalizeAnimalWrite(obj, rec) {
+  if (!obj) return obj;
+  const merged = Object.assign({}, rec || {}, obj);
+  if (String(merged.name || '').trim() && !String(merged.code || '').trim() && ['number','none',''].includes(String(merged.idkind || ''))) obj.idkind = 'name';
+  if ((merged.counted === true || merged.counted === false) && !String(merged.counted_reason || '').trim()) { obj.counted = null; obj.counted_changed_at = null; }
+  if (merged.status === 'present' && merged.source === 'born' && merged.joined_date && String(merged.joined_date).slice(0,10) > todayStr() && !String(merged.counted_reason || '').trim()) obj.joined_date = null;
+  return obj;
+}
 async function dbInsert(key, obj) {
+  if (key === 'animals') normalizeAnimalWrite(obj, null);
   // ختم تاريخ الترقيم/الانضمام للحظيرة من الآن فصاعداً لتمييز المتعارضات لاحقاً.
   // الاستعادة تمرّر الحقلين صراحة (ولو فارغين) فلا تُختم بتاريخ الاستعادة.
   if (key === 'animals' && obj && !('code_date' in obj) && String(obj.code || '').trim()) obj.code_date = todayStr();
@@ -1176,7 +1187,8 @@ function lockedError(msg) { const e = new Error(msg); e.locked = true; return e;
 async function dbUpdate(key, id, obj, bypassLock) {
   if (!bypassLock && isEditLocked()) throw lockedError('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
   if (key === 'animals' && obj) {
-    const rec = C.animals.find(x => x.id === id);
+    const rec = C.animals.find(x => MrahiLogic.sameAnimalId(x.id, id));
+    normalizeAnimalWrite(obj, rec);
     // تغيير الرقم/شكله/لونه/مكانه = ترقيم جديد بتاريخ اليوم ما لم يُعدَّل تاريخ الترقيم صراحةً؛
     // وإضافة يدوية لعدد الحظيرة = تاريخ انضمامها إن لم يُسجَّل
     const tagChanged = ['code', 'tag_shape', 'tag_color', 'tag_place'].some(f => f in obj && String(obj[f] || '').trim() !== String((rec && rec[f]) || '').trim());
@@ -1194,7 +1206,7 @@ async function dbUpdate(key, id, obj, bypassLock) {
     // تاريخ الخروج وسببه، والخروج يمسح حقول الحالات الأخرى، بلا مساس بالإنتاج.
     if ('status' in obj) obj = Object.assign({}, obj, MrahiLogic.animalStatusPatch(obj.status, Object.assign({}, rec || {}, obj)));
   }
-  const statusBefore = key === 'animals' ? ((C.animals.find(x => x.id === id) || {}).status || '') : '';
+  const statusBefore = key === 'animals' ? ((C.animals.find(x => MrahiLogic.sameAnimalId(x.id, id)) || {}).status || '') : '';
   const logRows = prepareFieldChanges(key, id, obj);
   const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error;
   mergeCacheRow(key, Object.assign({ id }, obj)); markDataChanged();
@@ -1205,7 +1217,7 @@ async function dbUpdate(key, id, obj, bypassLock) {
   }
   // تعديل ترقيم محفوظ يصير افتراضي الإضافة التالية (آخر حفظ تم) — لا تحديثات الحالة وحدها
   if (key === 'animals' && obj && ['code', 'tag_color', 'tag_shape', 'tag_place'].some(f => f in obj)) {
-    const rec = C.animals.find(x => x.id === id) || {};
+    const rec = C.animals.find(x => MrahiLogic.sameAnimalId(x.id, id)) || {};
     rememberLastTag(Object.assign({}, rec, obj));
   }
 }
@@ -1237,7 +1249,8 @@ function editLogValueDisplay(tbl, field, v) {
   return String(v);
 }
 async function fetchEditLog(tbl, recId) {
-  try { const { data } = await sb.from('mrahi_edit_log').select('*').eq('tbl', tbl).eq('rec_id', recId).order('created_at', { ascending: false }); return data || []; } catch (e) { return []; }
+  try { const { data } = await sb.from('mrahi_edit_log').select('*').eq('tbl', tbl).order('created_at', { ascending: false });
+    return (data || []).filter(l => MrahiLogic.sameAnimalId(l.rec_id, recId)); } catch (e) { return []; }
 }
 async function fetchAllEditLog() {
   try { const { data } = await sb.from('mrahi_edit_log').select('*').order('created_at', { ascending: false }); return data || []; } catch (e) { return []; }
@@ -2397,7 +2410,7 @@ function screenAnimals() {
   }).join('')}</div>`;
   const penChip = boolChip('nopen', F.noPenOnly, '🏠 بدون حظيرة فقط', { noPenOnly: true, penId: '', penIds: null }, { noPenOnly: false });
   const unnumberedChip = boolChip('unnumbered', F.unnumberedOnly, '🔢 غير مرقّمة فقط', { unnumberedOnly: true }, { unnumberedOnly: false });
-  const codeSearchBox = `<div class="search" style="margin:8px 0"><input id="codeSearch" inputmode="search" placeholder="🔍 ابحث في الرقم" value="${esc(F.codeSearch || '')}"></div>`;
+  const codeSearchBox = `<div class="search" style="margin:8px 0"><input id="codeSearch" inputmode="search" placeholder="🔍 ابحث في الرقم أو الاسم" value="${esc(F.codeSearch || '')}"></div>`;
   const filtered = MrahiLogic.filterAnimals(C.animals, baseOpts, inHerdCount);
   const list = F.unnumberedOnly ? MrahiLogic.sortUnnumbered(filtered, animalSortDir(), inHerdCount) : sortAnimals(filtered);
   const canEdit = can('animals', 'edit');
@@ -2857,6 +2870,7 @@ function screenAnimalEdit(arg) {
       ${!a ? `<div id="bcountBox">${fInput('عدد المواليد', 'f_bcount', '1', 'number', 'min="1" inputmode="numeric"')}</div>` : ''}
       <div id="buypriceBox">${fInput('سعر الشراء (اختياري)', 'f_buyprice', a && a.buy_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
       ${fInput('تاريخ الميلاد (اختياري للمشترى)', 'f_birth', a && a.birth, 'date')}
+      ${fInput('الاسم/المسمى (معرّف ظاهر قابل للبحث)', 'f_name', a && a.name)}
       </div>
       ${!a ? `<div id="withOffBox" style="display:none">
         <div class="check"><input type="checkbox" id="f_hasoff"><label for="f_hasoff" style="margin:0">هل معها مواليد؟ (جاءت مصحوبة بمواليد عند الشراء)</label></div>
@@ -2875,15 +2889,14 @@ function screenAnimalEdit(arg) {
       ${tagShapeField('شكل الرقم/الوسم (صورة)', 'f_tagshape', a ? (a.tag_shape || '') : lastTagDefaults().tag_shape, a ? a.tag_color : lastTagDefaults().tag_color)}
       ${fSelect('مكان الرقم', 'f_tagplace', TAG_PLACES, a ? (a.tag_place || '') : lastTagDefaults().tag_place, '— غير محدّد —')}
       ${fInput('تاريخ الترقيم', 'f_codedate', a ? a.code_date : todayStr(), 'date')}
-      ${fInput('تاريخ الانضمام للحظيرة', 'f_joineddate', a ? a.joined_date : todayStr(), 'date', '', 'num-span')}
+      ${fInput('تاريخ الانضمام للحظيرة', 'f_joineddate', a ? (a.joined_date && String(a.joined_date).slice(0,10) <= todayStr() ? a.joined_date : '') : todayStr(), 'date', '', 'num-span')}
     </div></div></div>
     <div id="bornRows"></div>
     <div class="acc-head card click" id="extraToggle" style="display:flex;align-items:center;justify-content:space-between">
-      <span class="li-title" style="margin:0">🏷️ تفاصيل إضافية (الاسم، لون البهيمة) — <span id="extraState">${extraOpen ? 'مفتوحة' : 'مغلقة'}</span></span>
+      <span class="li-title" style="margin:0">🏷️ تفاصيل إضافية (لون البهيمة) — <span id="extraState">${extraOpen ? 'مفتوحة' : 'مغلقة'}</span></span>
       <span id="extraArrow" class="acc-arrow ${extraOpen ? 'open' : ''}">▸</span></div>
     <div id="extraBox" style="display:${extraOpen ? '' : 'none'}">
       <div class="card"><div class="form-grid">
-        ${fInput('الاسم/المسمى (اختياري)', 'f_name', a && a.name)}
         ${fInput('اللون', 'f_color', a && a.color, 'text', '', 'form-span')}
       </div></div>
     </div>
@@ -3258,7 +3271,7 @@ function screenAnimalDetail(arg) {
   const a = animalById(arg);
   if (!a) { view().innerHTML = `<div class="card" style="background:#ffebee"><div class="li-title">⚠️ لم تُفتح البطاقة</div><div class="li-sub">سجل البهيمة غير موجود في البيانات المحمّلة الآن — قد حُذفت أو نُقلت لسلة المحذوفات. حدّث الشاشة ثم حاول من القائمة.</div><button class="btn sm" id="detailAnimals" style="margin-top:8px">قائمة الحلال</button></div>`; const db = document.getElementById('detailAnimals'); if (db) db.addEventListener('click', () => setHash('#/animals')); return; }
   const id = a.id;
-  document.getElementById('screenTitle').textContent = a.code || 'سجل البهيمة';
+  document.getElementById('screenTitle').textContent = a.code || a.name || 'سجل البهيمة';
   const offspring = offspringOfAnimal(a).slice().sort((x, y) => (y.birth || '').localeCompare(x.birth || ''));
   const matings = C.matings.filter(m => MrahiLogic.sameAnimalId(m.animal_id, id)).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
   const pregs = C.pregnancies.filter(p => MrahiLogic.sameAnimalId(p.animal_id, id));
@@ -3405,7 +3418,7 @@ function screenAnimalDetail(arg) {
       ${row('المعرّف الخارجي (الوسم)', a.code ? tagHtml(a) + ' ' + arOf(IDKIND, a.idkind) : '— غير مرقّمة —')}
       ${(a.tag_color || a.tag_shape || a.tag_place) ? row('🏷️ الرقم/الوسم: اللون/الشكل/المكان', [a.tag_color ? esc(a.tag_color) + colorDot(a.tag_color) : '', a.tag_shape ? esc(a.tag_shape) : '', a.tag_place ? esc(tagPlaceLabel(a.tag_place)) : ''].filter(Boolean).join(' • ')) : ''}
       ${a.code_date ? row('🏷️ تاريخ الترقيم', fmtDate(a.code_date)) : ''}
-      ${(() => { const d = MrahiLogic.conflictDates(a, matureAgeFor(a.type)); return d.joinedDate && (!exited || a.joined_date) ? row('🏠 تاريخ الانضمام للحظيرة', fmtDate(d.joinedDate) + (d.joinedKind === 'maturity' ? ' <span class="muted">(بلوغ عمر الاحتساب)</span>' : d.joinedKind === 'buy' ? ' <span class="muted">(تاريخ الشراء)</span>' : d.joinedKind === 'entry' ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : ''; })()}
+      ${(() => { const d = MrahiLogic.conflictDates(a, matureAgeFor(a.type)); return d.joinedDate && (!exited || a.joined_date) ? row(d.joinedKind === 'maturity' && daysUntil(d.joinedDate) > 0 ? '🌱 تاريخ بلوغ عمر الاحتساب المتوقع' : '🏠 تاريخ الانضمام للحظيرة', fmtDate(d.joinedDate) + (d.joinedKind === 'maturity' ? ' <span class="muted">(بلوغ عمر الاحتساب — ليست عضو حظيرة بعد)</span>' : d.joinedKind === 'buy' ? ' <span class="muted">(تاريخ الشراء)</span>' : d.joinedKind === 'entry' ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : ''; })()}
       ${a.name ? row('الاسم', esc(a.name)) : ''}
       ${row('الجنس', (function () { var s = sexTerm(a), g = arOf(SEX, a.sex); return esc(s) + (s !== g ? ' <span class="muted">(' + g + ')</span>' : ''); })())}
       ${!exited && purposeLabelOf(a) ? row('الغرض', purposeLabelOf(a)) : ''}
@@ -4471,7 +4484,7 @@ async function shareAnimalCard(a) {
   L.push('الجنس: ' + sexTerm(a));
   if (a.tag_color || a.tag_shape || a.tag_place) L.push('الرقم: ' + [a.tag_color, a.tag_shape, tagPlaceLabel(a.tag_place)].filter(Boolean).join(' / '));
   if (a.code_date) L.push('تاريخ الترقيم: ' + fmtDate(a.code_date));
-  if (a.joined_date) L.push('تاريخ الانضمام للحظيرة: ' + fmtDate(a.joined_date));
+  if (a.joined_date) L.push((String(a.joined_date).slice(0,10) > todayStr() ? 'تاريخ بلوغ عمر الاحتساب المتوقع: ' : 'تاريخ الانضمام للحظيرة: ') + fmtDate(a.joined_date));
   if (a.color) L.push('اللون: ' + a.color);
   if (a.birth) L.push('الميلاد: ' + fmtDate(a.birth) + (ageTextOf(a) ? ' (' + ageLineOf(a) + ')' : ''));
   L.push('المصدر: ' + sourceLabelOf(a));
@@ -4617,7 +4630,7 @@ function festivalModal(f) {
 function screenSires() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
   // فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف ولا يظهر هنا إطلاقاً
-  const present = sortAnimals(C.animals.filter(a => a.sex === 'male' && a.purpose === 'sire' && a.status === 'present' && (!animalFilter || a.type === animalFilter) && penMatches(a)));
+  const present = sortAnimals(C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!animalFilter || a.type === animalFilter) && penMatches(a)));
   // فحول خارجية أُضيفت قبل وجود حقل النوع (type غائب) تبقى ظاهرة مع كل تصفية احتياطاً حتى تُعدَّل يدوياً
   const extSires = animalPenFilter ? [] : loadExternalSires().filter(s => !animalFilter || s.type === animalFilter || !s.type);
   const canEdit = can('animals', 'edit');
@@ -4642,7 +4655,7 @@ function screenSires() {
         ${s.ownerPhone ? `<a class="btn sm outline" href="tel:${esc(digitsOnly(s.ownerPhone))}">📞 اتصال</a>` : ''}
         <button class="btn sm outline" data-exedit="${s.id}">تعديل</button><button class="btn sm danger" data-exdel="${s.id}">حذف</button></div>` : ''}
     </div></div>`;
-  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && a.purpose === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
+  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
     ${filterPrintHtml(present.concat(extSires))}
     <div class="btn-row" style="margin:8px 0">
@@ -5971,7 +5984,7 @@ function renderInspect() {
     const unknownAll = presentT.filter(a => sourceKindOf(a) === 'unknown');
     const bM = bornAll.filter(a => a.sex === 'male').length, bF = bornAll.filter(a => a.sex === 'female').length;
     const pM = boughtAll.filter(a => a.sex === 'male').length, pF = boughtAll.filter(a => a.sex === 'female').length;
-    const sire = presentT.filter(a => a.sex === 'male' && a.purpose === 'sire').length;
+    const sire = presentT.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire').length;
     const forSale = presentT.filter(a => MrahiLogic.isForSale(a)).length;
     const pens = {}; presentT.forEach(a => { const key = a.pen_id != null && animalPenName(a) ? animalPenName(a) + ' (#' + a.pen_id + ')' : '— بلا حظيرة'; pens[key] = (pens[key] || 0) + 1; });
     const penList = Object.entries(pens).sort((x, y) => y[1] - x[1]);
@@ -6009,7 +6022,7 @@ function renderInspect() {
         <div class="stat blue"><div class="n">${f}</div><div class="l">إناث (من كل الموجود ${presentT.length})</div></div>
         <div class="stat amber"><div class="n">${m}</div><div class="l">ذكور (من كل الموجود ${presentT.length})</div></div>
       </div>
-      ${(sire || forSale) ? `<div class="card"><h3>♂ الذكور حسب الغرض — ${esc(arOf(TYPES, TK))}</h3>${crow('🐏 فحول للقطيع', presentT.filter(a => a.sex === 'male' && a.purpose === 'sire'))}${crow('💰 معدّ للبيع', presentT.filter(a => MrahiLogic.isForSale(a)))}</div>` : ''}
+      ${(sire || forSale) ? `<div class="card"><h3>♂ الذكور حسب الغرض — ${esc(arOf(TYPES, TK))}</h3>${crow('🐏 فحول للقطيع', presentT.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire'))}${crow('💰 معدّ للبيع', presentT.filter(a => MrahiLogic.isForSale(a)))}</div>` : ''}
       ${bornAll.length ? `<div class="card"><h3>👶 الإنتاج عندي بدون المشترى — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('ذكور', bornAll.filter(a => a.sex === 'male'))}${crow('إناث', bornAll.filter(a => a.sex === 'female'))}${crow('غير محدّد الجنس', bornAll.filter(a => a.sex !== 'male' && a.sex !== 'female'))}${crow('المجموع', bornAll)}</div>` : ''}
       ${boughtAll.length ? `<div class="card"><h3>🛒 المشترى — ${esc(arOf(TYPES, TK))} منفصلة عن الإنتاج</h3>${crow('ذكور', boughtAll.filter(a => a.sex === 'male'))}${crow('إناث', boughtAll.filter(a => a.sex === 'female'))}${crow('غير محدّد الجنس', boughtAll.filter(a => a.sex !== 'male' && a.sex !== 'female'))}${crow('المجموع', boughtAll)}</div>` : ''}${presentT.filter(a => a.source === 'gift').length ? `<div class="card"><h3>🎁 اهداء — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('المجموع', presentT.filter(a => a.source === 'gift'))}</div>` : ''}${unknownAll.length ? `<div class="card"><h3>❓ مجهول المصدر — ${esc(arOf(TYPES, TK))} يحتاج تصنيفاً</h3>${crow('المجموع', unknownAll)}</div>` : ''}
       <div class="card"><h3>🎂 توزيع الأعمار — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('صغار (أقل من ٦ أشهر)', withBirth.filter(a => ageMonths(a.birth) < 6))}${crow('من ٦ لـ ١٢ شهر', withBirth.filter(a => { const mo = ageMonths(a.birth); return mo >= 6 && mo < 12; }))}${crow('بالغة (سنة فأكثر)', withBirth.filter(a => ageMonths(a.birth) >= 12))}${crow('بلا تاريخ ميلاد', presentT.filter(a => !a.birth))}</div>
@@ -6524,7 +6537,7 @@ function screenCareReminders() {
 function screenPens() {
   if (!can('animals', 'edit')) { view().innerHTML = noPerm(); return; }
   // بهائم موجودة حالياً فقط (لا مباعة/نافقة/إلخ بقي pen_id قديم عليها) — عدّاد الحظيرة يعكس ما هو فيها فعلياً الآن
-  const countFor = (id) => (C.animals || []).filter(a => a.pen_id === id && a.status === 'present').length;
+  const countFor = (id) => MrahiLogic.penMembers(C.animals, id, allPens(), inHerdCount).items.filter(a => Number(a.pen_id) === Number(id)).length;
   const totalFor = (id) => MrahiLogic.penDescendantIds(allPens(), id).reduce((s, pid) => s + countFor(pid), 0);
   // حظائر النظام (مثل «💰 معدّ للبيع») تظهر في هذه القائمة فقط أثناء وجود بهائم عليها فعلياً — لا داعي لعرضها فارغة دائماً
   const pens = allPens().filter(p => !p.system || countFor(p.id) > 0);
@@ -6585,7 +6598,7 @@ function screenPens() {
 // إضافة بهائم موجودة (من أي حظيرة أخرى أو بلا حظيرة) إلى هذه الحظيرة — يعمل حتى لو كانت الحظيرة فارغة (بعكس «نقل» الذي يحتاج مصدراً فيه بهائم أصلاً)
 function penAssignModal(penId) {
   const pen = penById(penId); if (!pen) return;
-  const candidates = (C.animals || []).filter(a => a.status === 'present' && a.pen_id !== penId && (!pen.type || a.type === pen.type)).sort((a, b) => animalPenName(a).localeCompare(animalPenName(b), 'ar'));
+  const candidates = (C.animals || []).filter(a => a.status === 'present' && Number(a.pen_id) !== Number(penId) && (!pen.type || a.type === pen.type)).sort((a, b) => animalPenName(a).localeCompare(animalPenName(b), 'ar'));
   if (!candidates.length) { toast('لا توجد بهائم أخرى (من نفس النوع) يمكن إضافتها'); return; }
   const rows = candidates.map(a => `<label class="bulk-row"><input type="checkbox" data-pa="${a.id}"><span>${display(a)} <span class="muted">${arOf(TYPES, a.type)} • ${animalPenName(a) ? esc(animalPenName(a)) : 'بلا حظيرة'}</span></span></label>`).join('');
   openModal('➕ إضافة بهائم إلى 🏠 ' + pen.name, `
@@ -6611,11 +6624,14 @@ function penAssignModal(penId) {
 function penRootModal(id) {
   const cur = penById(id); if (!cur) return;
   const kids = penChildren(id);
+  const members = MrahiLogic.penMembers(C.animals, id, allPens(), inHerdCount);
+  const memberGroup = (label, items) => items.length ? `<div class="li-title" style="margin:10px 2px 4px">${label} (${items.length})</div>` + items.map(x => animalCard(x)).join('') : '';
   openModal('🏠 ' + cur.name, `
-    <div class="muted" style="margin-bottom:8px">${kids.length ? kids.length + ' فرع حالياً' : 'لا توجد فروع بعد'}</div>
+    <div class="muted" style="margin-bottom:8px">${kids.length ? kids.length + ' فرع حالياً' : 'لا توجد فروع بعد'} • أفراد الحظيرة ${members.total} (بالحظيرة ${members.counted.length} • تابع لأمه ${members.following.length}${members.other.length ? ' • خارج العدد ' + members.other.length : ''})</div>
+    ${members.total ? memberGroup('🏠 بالحظيرة', members.counted) + memberGroup('👶 تابع لأمه', members.following) + memberGroup('خارج عدد الحظيرة', members.other) : '<div class="muted">لا أفراد في هذه الحظيرة بعد.</div>'}
     ${kids.length ? kids.map(k => `<div class="card" style="margin:6px 0"><div class="li-title">↳ ${esc(k.name)}</div></div>`).join('') : ''}
     <div class="field" style="margin-top:10px"><label>اسم الفرع الجديد</label><input id="pb_name" placeholder="مثلاً: ذكور / إناث صغار / حمل"></div>
-    <button class="btn" id="pb_add">➕ إضافة حظيرة فرعية</button>`, () => {
+    <button class="btn" id="pb_add">➕ إضافة حظيرة فرعية</button>`, () => { bindCards(document.getElementById('modalRoot'));
     document.getElementById('pb_add').addEventListener('click', async () => {
       const n = val('pb_name').trim(); if (!n) { toast('اكتب اسم الفرع'); return; }
       if (allPens().some(p => p.name === n)) { await confirm2(`الاسم «${n}» مستخدَم مسبقاً لحظيرة أخرى (رئيسية أو فرعية) — اختر اسماً مختلفاً.`, { title: 'الاسم موجود مسبقاً', okText: 'حسناً' }); return; }
@@ -6627,7 +6643,7 @@ function penRootModal(id) {
 // نقل كل بهائم حظيرة (أو المحدَّد منها) إلى حظيرة أخرى — نقل كامل: pen_id يُستبدَل بالكامل، لا تبقى أي علاقة بالحظيرة السابقة
 function penMoveModal(fromId) {
   const fromPen = penById(fromId); if (!fromPen) return;
-  const animals = (C.animals || []).filter(a => a.pen_id === fromId && a.status === 'present');
+  const animals = MrahiLogic.penMembers(C.animals, fromId, allPens(), inHerdCount).items.filter(a => Number(a.pen_id) === Number(fromId));
   if (!animals.length) { toast('لا توجد بهائم في هذه الحظيرة'); return; }
   const destOpts = allPens().filter(p => p.id !== fromId && (!p.type || animals.every(a => a.type === p.type))).map(p => `<option value="${p.id}">${p.parentId != null ? esc((penById(p.parentId) || {}).name || '؟') + ' ↳ ' + esc(p.name) : '🏠 ' + esc(p.name)}</option>`).join('');
   const rows = animals.map(a => `<label class="bulk-row"><input type="checkbox" data-mv="${a.id}" checked><span>${display(a)} <span class="muted">${arOf(TYPES, a.type)}</span></span></label>`).join('');

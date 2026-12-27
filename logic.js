@@ -92,8 +92,14 @@
     if (!a || a.status !== 'present') return done(false, 'not_present', 'غير محتسَبة (ليست في الحظيرة)');
     var manualNote = (a.counted_reason ? ' — السبب: ' + a.counted_reason : '') +
       (a.counted_changed_at ? ' — تاريخ التعديل اليدوي: ' + String(a.counted_changed_at).slice(0, 10).replace(/-/g, '/') : '');
-    if (a.counted === true) return done(true, 'manual_in', 'محتسَبة (أُضيفت يدوياً للعدّ' + (a.joined_date ? '، انضمامها ' + String(a.joined_date).slice(0, 10).replace(/-/g, '/') : '') + manualNote + ')');
-    if (a.counted === false) return done(false, 'manual_out', 'غير محتسَبة (أُخرجت يدوياً من العدّ' + manualNote + ')');
+    // تجاوز يدوي صريح فقط إن له سبب مسجل؛ counted قديم بلا سبب لا يحوّل مولود اليوم
+    // إلى عضو حظيرة كامل ولا يخفيه عن تابع لأمه (تناقض لقطة المالك 2026-12-27).
+    var manualExplicit = !!String(a.counted_reason || '').trim();
+    if (manualExplicit && a.counted === true) return done(true, 'manual_in', 'محتسَبة (أُضيفت يدوياً للعدّ' + (a.joined_date && String(a.joined_date).slice(0,10) <= (ctx.today || '9999-12-31') ? '، انضمامها ' + String(a.joined_date).slice(0, 10).replace(/-/g, '/') : '') + manualNote + ')');
+    if (manualExplicit && a.counted === false) return done(false, 'manual_out', 'غير محتسَبة (أُخرجت يدوياً من العدّ' + manualNote + ')');
+    var youngThreshold = (rule.mode === 'age' && rule.age) ? rule.age : ctx.matureAge;
+    if (a.source === 'born' && a.birth && youngThreshold && age != null && age < youngThreshold)
+      return done(false, 'young', 'تتبع أمّها (غير محتسَبة — عمرها ' + age + ' من ' + youngThreshold + ' شهر)');
     if (a.sex === 'male') {
       var stillYoung = a.source === 'born' && a.birth && ctx.matureAge && age != null && age < ctx.matureAge;
       if (a.purpose === 'sire' && !stillYoung) return ctx.includeSires === false
@@ -354,6 +360,11 @@
       ['identifier', 'معرّف متناقض (غير مرقّمة وعليها لون/شكل رقم، أو اسم وعليه رقم)'],
       ['sex_purpose', 'غرض ذكر مسجل على أنثى'],
       ['pregnancy_link', 'حمل مرتبط ببهيمة مفقودة أو ذكر، أو حمل تحت المتابعة لبهيمة خرجت من الحظيرة'],
+      ['joined_future', 'تاريخ انضمام مستقبلي معروض كانضمام فعلي (المولود تابع حتى البلوغ، وتاريخ البلوغ متوقع لا انضمام)'],
+      ['counted_no_reason', 'احتساب يدوي مخزن بلا سبب — لا يُعتمد تجاوزاً صريحاً لقاعدة العمر حتى يُسجل سببه'],
+      ['purpose_conflict', 'غرض متناقض في الحقلين القديمين (فحل وبيع معاً) — يُحسم باختيار المالك في التعديل'],
+      ['name_duplicate', 'اسم مكرر لبهائم موجودة — الاسم معرّف، والتكرار يلخبط البحث والتمييز'],
+      ['mother_name_conflict', 'اسم أم نصي يطابق بهيمة غير الأم المرتبطة — قرار الأم للمالك، لا تغيير صامت'],
     ];
     var found = {}; cats.forEach(function (c) { found[c[0]] = []; });
     identicalSiblingAlerts(arr, opts.countedInfoOf ? function (a) { return opts.countedInfoOf(a).counted; } : null)
@@ -382,7 +393,21 @@
       var hasCode = !!String(a.code || '').trim();
       if ((!hasCode && (a.tag_color || a.tag_shape)) || (hasCode && a.idkind === 'name')) found.identifier.push(a);
       if (a.sex === 'female' && a.purpose) found.sex_purpose.push(a);
+      if (a.status === 'present' && a.joined_date && today && String(a.joined_date).slice(0,10) > today) found.joined_future.push(a);
+      if ((a.counted === true || a.counted === false) && !String(a.counted_reason || '').trim()) found.counted_no_reason.push(a);
+      if (a.sex === 'male' && a.purpose === 'sire' && a.designation === 'sale') found.purpose_conflict.push(a);
+      if (a.mother_id != null && a.mother_id !== '' && String(a.mother_name || '').trim()) {
+        var named = uniqueAnimalByText(arr.filter(function (x) { return Number(x.id) !== Number(a.id); }), a.mother_name, 'female', a.type);
+        if (named && Number(named.id) !== Number(a.mother_id)) found.mother_name_conflict.push(a);
+      }
     });
+    var byName = {};
+    arr.forEach(function (a) {
+      if (!a || a.status !== 'present') return;
+      var n = normalizeSearch(a.name); if (!n) return;
+      (byName[n] = byName[n] || []).push(a);
+    });
+    Object.keys(byName).forEach(function (n) { if (byName[n].length > 1) byName[n].forEach(function (a) { found.name_duplicate.push(a); }); });
     (opts.pregnancies || []).forEach(function (pr) {
       var a = pr && byId[pr.animal_id];
       if (pr && (!a || a.sex !== 'female' || (pr.status === 'monitoring' && isExited(a)))) found.pregnancy_link.push(a || { id: pr.animal_id, _pregnancy: pr.id });
@@ -443,7 +468,7 @@
     var validPen = a.pen_id != null && (!opts.validPenIds || opts.validPenIds.indexOf(Number(a.pen_id)) >= 0);
     if (opts.noPenOnly && validPen) return false;
     if (opts.unnumberedOnly && String(a.code || '').trim()) return false;
-    if (opts.codeSearch && normalizeAnimalCode(a.code).indexOf(normalizeAnimalCode(opts.codeSearch)) < 0) return false;
+    if (opts.codeSearch && normalizeAnimalCode(a.code).indexOf(normalizeAnimalCode(opts.codeSearch)) < 0 && normalizeSearch(a.name).indexOf(normalizeSearch(opts.codeSearch)) < 0) return false;
     if (opts.penId !== undefined && opts.penId !== null && opts.penId !== '') {
       // فلتر حظيرة مفصول بالنوع: «نوع|حظيرة» أو «نوع|none» فلا تجمع حظيرة إبل مع ماعز
       var penSel = String(opts.penId), penType = '';
@@ -1008,6 +1033,15 @@
     if (!valid) return false;
     return penDescendantIds(pens, penId).indexOf(Number(a.pen_id)) >= 0;
   }
+  // أفراد الحظيرة من تعريف واحد: كل موجودة فيها (وفروعها) بلا فلتر مصدر/غرض لاصق،
+  // مصنفة بالحظيرة/تابع لأمه/خارج العدد — الراجع من بيع يندمج فوراً ولا يختفي.
+  function penMembers(arr, penId, pens, countedFn) {
+    var items = (arr || []).filter(function (a) { return a && a.status === 'present' && animalInPen(a, penId, pens); });
+    var counted = countedFn ? items.filter(function (a) { return countedFn(a); }) : [];
+    var following = countedFn ? items.filter(function (a) { return isFollowingMother(a, countedFn); }) : [];
+    var other = items.filter(function (a) { return counted.indexOf(a) < 0 && following.indexOf(a) < 0; });
+    return { items: items, counted: counted, following: following, other: other, total: items.length };
+  }
 
   // تطبيع الرقم للمقارنة: أرقام عربية/لاتينية واحدة، وبلا أصفار بادئة (٠١٠٠ = 100)
   function normalizeAnimalCode(code) {
@@ -1320,6 +1354,7 @@
     toggleSelection: toggleSelection,
     penDescendantIds: penDescendantIds,
     animalInPen: animalInPen,
+    penMembers: penMembers,
     normalizeIdCandidate: normalizeIdCandidate,
     parentCandidates: parentCandidates,
     sireMatchesType: sireMatchesType,
