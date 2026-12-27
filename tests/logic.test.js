@@ -1047,3 +1047,15 @@ test('حفظ المولود: مهلة وفشل وإعادة محاولة وفا�
   assert.doesNotMatch(app, /confirm2\(`إضافة \$\{codes\.length\} مولوداً/);
   assert.doesNotMatch(local, /await promisify\(os\.getAll\(\)\)/); // لا انتظار داخل معاملة الكتابة
 });
+
+test('بطاقة القائمة صف قصير متوازن ببيانات واضحة وزر إضافة لا يغطي آخر بطاقة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  assert.match(app, /class="card click animal-row"/);
+  assert.match(app, /arOf\(TYPES, a\.type\).*sexTerm\(a\).*place/s);
+  assert.match(app, /الأم:.*ageLineOf\(a\).*الإنجاب.*penLink\(a\)/s);
+  assert.match(css, /\.animal-row \{ display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:8px; \}/);
+  assert.match(css, /body\.has-fab #app \{ padding-bottom: calc\(154px/);
+  assert.match(app, /document\.body\.classList\.add\('has-fab'\)/);
+});

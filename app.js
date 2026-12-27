@@ -615,7 +615,7 @@ function conflictCard(a) {
     off ? row('👶 عدد إنجابها', String(off)) : '',
     a.notes ? row('ملاحظات', esc(a.notes)) : '',
   ].filter(Boolean).join('');
-  return `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${!isExited(a) && animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div>${rows}</div>`;
+  return `<div class="card click animal-row" data-aid="${a.id}"><div class="animal-id li-title">${display(a)}</div><div class="animal-main"><div class="li-sub animal-line">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))} • ${isExited(a) ? esc(arOf(STATUS, a.status)) : esc(placeLabel(a))}${!isExited(a) && animalPenName(a) ? ' • ' + penLink(a) : ''}</div>${rows}</div></div>`;
 }
 // مصطلحات الذكر/الأنثى حسب النوع والعمر (قابلة للتخصيص من الإعدادات؛ العمر غير المعروف = بالغ «أكثر من الحدّ»)
 let _terms = null;
@@ -1348,12 +1348,12 @@ function render() {
   document.getElementById('screenTitle').textContent = r.t;
   document.getElementById('backBtn').classList.toggle('hidden', !r.back);
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.route === '#/' + name));
-  document.querySelectorAll('.fab').forEach(f => f.remove());
+  document.querySelectorAll('.fab').forEach(f => f.remove()); document.body.classList.remove('has-fab');
   releaseMedia();            // حرّر الكاميرا/الميكروفون عند أي تنقّل (منع تسريب الموارد)
   window.scrollTo(0, 0);
   r.fn(arg);
 }
-function addFab(label, onClick) { document.querySelectorAll('.fab').forEach(f => f.remove()); const f = document.createElement('button'); f.className = 'fab'; f.textContent = label; f.addEventListener('click', onClick); document.body.appendChild(f); }
+function addFab(label, onClick) { document.querySelectorAll('.fab').forEach(f => f.remove()); const f = document.createElement('button'); f.className = 'fab'; f.textContent = label; f.addEventListener('click', onClick); document.body.appendChild(f); document.body.classList.add('has-fab'); }
 
 /* ===== التنبيهات (حسابات) ===== */
 const presentAnimal = (id) => { const a = animalById(id); return a && a.status === 'present' ? a : null; };
@@ -1728,22 +1728,38 @@ let animalReq = null;
 let lastPen = (() => { try { return localStorage.getItem('mrahi_last_pen') || ''; } catch (e) { return ''; } })();
 // آخر بهيمة مُدخَلة (لِزر «نسخ من آخر إدخال» — تسريع الإدخال المتكرّر)
 let lastAnimal = (() => { try { return JSON.parse(localStorage.getItem('mrahi_last_animal') || 'null'); } catch (e) { return null; } })();
-function animalCard(a) {
+function animalCard(a, extraHtml) {
   const mother = motherAnimalOf(a);
   const nextVacc = a.status === 'present' ? C.vaccinations.filter(v => v.animal_id === a.id && v.next_due).sort((x, y) => (x.next_due || '').localeCompare(y.next_due || ''))[0] : null;
   const wd = a.status === 'present' ? withdrawalActiveOn(a.id, todayStr()) : null;
   const place = a.status === 'present' ? placeLabel(a) : arOf(STATUS, a.status);
-  // عرض مختصر بقرار المالك: معرّف، جنس، أم، بالحظيرة/تابعة لأمها، عمر فقط.
-  // لا مصدر ولا شرح احتساب ولا زر احتساب في القائمة؛ التفاصيل في بطاقة البهيمة.
-  return `<div class="card click" data-aid="${a.id}">
-    <div class="li-title">${display(a)}</div>
-    <div class="li-sub">${esc(sexTerm(a))}${!isExited(a) && a.sex === 'male' && a.purpose ? ' • ' + arOf(MALE_PURPOSE, a.purpose) : ''}</div>
-    ${mother ? `<div class="li-sub">🤱 الأم: ${animalLink(mother)}</div>` : (a.mother_name ? `<div class="li-sub">🤱 الأم: ${esc(a.mother_name)}</div>` : '')}
-    <div class="li-sub">${a.status === 'present' && isFollowingMother(a) ? '👶 ' : ''}${esc(place)}</div>
-    ${ageTextOf(a) ? `<div class="li-sub">${esc(ageLineOf(a))}</div>` : ''}
-    ${nextVacc || wd ? `<div class="li-sub" style="display:flex;gap:6px;flex-wrap:wrap">${nextVacc ? `<span class="badge">💉 ${daysUntil(nextVacc.next_due) < 0 ? 'تطعيم متأخّر منذ' : 'تطعيم قادم'} ${fmtDate(nextVacc.next_due)}</span>` : ''}${wd ? `<span class="badge dead">⛔ تحت التحريم حتى ${fmtDate(wd)}</span>` : ''}</div>` : ''}
-    ${countedAnomalyShort(a) ? `<div class="li-sub" style="color:#b3261e;font-weight:700">${countedAnomalyShort(a)}</div>` : ''}
-    ${identicalSourceShort(a) ? `<div class="li-sub" style="color:#b3261e;font-weight:700">${identicalSourceShort(a)}</div>` : ''}
+  const off = offspringOfAnimal(a).length;
+  // بطاقة قائمة واضحة مختصرة (قرار مالك 2026-12-27): صف قصير متوازن، الوسم
+  // كتلة واحدة، وبياناتها بجانبه في سطرين متقاربين بلا فراغ ولا شرح طويل:
+  // النوع والجنس وبالحظيرة/تابع، ثم الأم والعمر والإنجاب والحظيرة إن وجدت.
+  const line1 = [arOf(TYPES, a.type), esc(sexTerm(a)) + (!isExited(a) && a.sex === 'male' && a.purpose ? ' • ' + arOf(MALE_PURPOSE, a.purpose) : ''),
+    (a.status === 'present' && isFollowingMother(a) ? '👶 ' : '') + esc(place),
+    isExited(a) && exitDateOf(a) ? fmtDate(exitDateOf(a)) : ''].filter(Boolean).join(' • ');
+  const line2 = [
+    mother ? '🤱 الأم: ' + animalLink(mother) : (a.mother_name ? '🤱 الأم: ' + esc(a.mother_name) : ''),
+    ageTextOf(a) ? esc(ageLineOf(a)) : '',
+    off ? '<span class="alink" data-off="' + a.id + '" role="link" tabindex="0">👶 الإنجاب ' + off + '</span>' : '',
+    !isExited(a) && animalPenName(a) ? penLink(a) : '',
+  ].filter(Boolean).join(' • ');
+  const alerts = [
+    nextVacc ? `<span class="badge">💉 ${daysUntil(nextVacc.next_due) < 0 ? 'تطعيم متأخّر منذ' : 'تطعيم قادم'} ${fmtDate(nextVacc.next_due)}</span>` : '',
+    wd ? `<span class="badge dead">⛔ تحت التحريم حتى ${fmtDate(wd)}</span>` : '',
+    countedAnomalyShort(a) ? `<span style="color:#b3261e;font-weight:700">${countedAnomalyShort(a)}</span>` : '',
+    identicalSourceShort(a) ? `<span style="color:#b3261e;font-weight:700">${identicalSourceShort(a)}</span>` : '',
+  ].filter(Boolean).join(' ');
+  return `<div class="card click animal-row" data-aid="${a.id}">
+    <div class="animal-id li-title">${display(a)}</div>
+    <div class="animal-main">
+      <div class="li-sub animal-line">${line1}</div>
+      ${line2 ? `<div class="li-sub animal-line">${line2}</div>` : ''}
+      ${alerts ? `<div class="li-sub animal-line animal-alerts">${alerts}</div>` : ''}
+      ${extraHtml || ''}
+    </div>
   </div>`;
 }
 
@@ -1771,7 +1787,7 @@ function offspringListModal(motherId) {
 function animalListModal(title, list) {
   openModal(title,
     `<div class="muted" style="margin-bottom:6px">${list.length} بهيمة</div>`
-    + (list.length ? list.map(o => `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${esc(sexTerm(o))} • ${esc(o.status === 'present' ? placeLabel(o) : arOf(STATUS, o.status))}${ageTextOf(o) ? ' • ' + esc(ageLineOf(o)) : ''}</div></div>`).join('') : noItem()),
+    + (list.length ? list.map(o => animalCard(o)).join('') : noItem()),
     () => { document.querySelectorAll('#modalRoot [data-aid]').forEach(c => c.addEventListener('click', () => { closeModal(); setHash('#/animal/' + c.dataset.aid); })); });
 }
 // ربط الفحل بأبنائه/بناته والإناث اللي لقّحها — بمطابقة نصّية (اسم/رقم) مع حقل «الأب» في المواليد وحقلَي الفحل في التلقيح،
@@ -2205,17 +2221,10 @@ function screenArchive() {
   const all = C.animals.filter(a => ARCHIVE_STATUSES.includes(a.status) && (!animalFilter || a.type === animalFilter));
   const list = sortAnimals(archiveStatusFilter ? all.filter(a => a.status === archiveStatusFilter) : all);
   const statChip = (k, label) => { const n = all.filter(a => !k || a.status === k).length; return (!n && archiveStatusFilter !== k) ? '' : `<span class="chip ${archiveStatusFilter === k ? 'active' : ''}" data-af="${k}">${label} (${n})</span>`; };
-  const card = (a) => {
-    const ic = STATUS_ICON[a.status] || '';
-    const d = exitDateOf(a);
-    return `<div class="card" style="margin:6px 0">
-      <div class="li-title click" data-aid="${a.id}">${display(a)}</div>
-      <div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))} • <span class="badge">${ic} ${arOf(STATUS, a.status)}</span>${d ? ' • ' + fmtDate(d) : ''}${ageTextOf(a) ? ' • ' + esc(ageLineOf(a)) : ''}</div>
-      ${canEdit ? `<div class="btn-row" style="margin-top:6px">
+  const card = (a) => animalCard(a, canEdit ? `<div class="btn-row" style="margin-top:6px">
         <button class="btn sm outline" data-arback="${a.id}">↩ إعادة للحظيرة</button>
         <button class="btn sm danger" data-ardel="${a.id}">🗑️ حذف نهائي</button>
-      </div>` : ''}</div>`;
-  };
+      </div>` : '');
   view().innerHTML = typeChipsHtml(k => C.animals.filter(a => ARCHIVE_STATUSES.includes(a.status) && (!k || a.type === k)).length) + `<div class="muted" style="margin:8px 0">الحلال الذي خرج من الحظيرة — لا يظهر في 🐑 الحلال ولا 🐏 الفحول ولا 👶 المواليد ولا الرئيسية. أعِده للحظيرة إن كان الخروج بالخطأ، أو احذفه نهائياً (يُنقل إلى 🗑️ سلة المحذوفات، يمكن استعادته خلال ٣٠ يوماً).</div>
     <div class="chips">${statChip('', 'الكل')}${statChip('sold', '💰 مباعة')}${statChip('dead', '📉 نافقة')}${statChip('given', '🎁 اهداء')}${statChip('missing', '🔎 مفقودة')}${statChip('slaughtered', '🔪 مذبوحة')}</div>
     <div class="muted" style="margin:8px 0">العدد: ${list.length}</div>${sortBarHtml(list)}${filterPrintHtml(list)}
@@ -4348,15 +4357,12 @@ function screenSires() {
     const kids = sireOffspring(s);
     const sons = kids.filter(k => k.sex === 'male').length, daughters = kids.filter(k => k.sex === 'female').length;
     const dams = sireMatedFemales(s);
-    return `<div class="card click" data-aid="${s.id}" style="margin:6px 0">
-      <div class="li-title">🏠 🐏 ${display(s)}</div>
-      <div class="li-sub">${esc(sexTerm(s))} • ${esc(placeLabel(s))}${s.birth && ageText(s.birth) ? '</div><div class="li-sub">العمر ' + esc(ageText(s.birth)) : ''}</div>
-      ${chainRow(s.father_name)}
-      ${kids.length ? `<div class="li-sub link" data-kids="${s.id}">👶 نتاجه: ${kids.length} (${sons} ذكور، ${daughters} إناث) — عرض</div>` : ''}
-      ${dams.length ? `<div class="li-sub link" data-dams="${s.id}">🐑 لقّح: ${dams.length} أنثى — عرض</div>` : ''}
-</div>`;
+    const extra = chainRow(s.father_name)
+      + (kids.length ? `<div class="li-sub animal-line link" data-kids="${s.id}">👶 نتاجه: ${kids.length} (${sons} ذكور، ${daughters} إناث) — عرض</div>` : '')
+      + (dams.length ? `<div class="li-sub animal-line link" data-dams="${s.id}">🐑 لقّح: ${dams.length} أنثى — عرض</div>` : '');
+    return animalCard(s, extra);
   };
-  const extCard = (s) => `<div class="card" style="margin:6px 0">
+  const extCard = (s) => `<div class="card animal-row" style="margin:6px 0"><div class="animal-main">
       <div class="li-title">🌍 🐏 ${externalSireLabel(s)}</div>
       <div class="li-sub">${s.type ? arOf(TYPES, s.type) : 'نوع غير محدَّد — عدِّله لحصره بقائمة اختيار الأب الصحيحة'}</div>
       ${s.ownerName || s.ownerPhone ? `<div class="li-sub">👤 صاحبه: ${esc(s.ownerName) || '—'}${s.ownerPhone ? ' • 📞 ' + esc(s.ownerPhone) : ''}</div>` : ''}
@@ -4366,7 +4372,7 @@ function screenSires() {
       ${canEdit ? `<div class="btn-row" style="margin-top:6px">
         ${s.ownerPhone ? `<a class="btn sm outline" href="tel:${esc(digitsOnly(s.ownerPhone))}">📞 اتصال</a>` : ''}
         <button class="btn sm outline" data-exedit="${s.id}">تعديل</button><button class="btn sm danger" data-exdel="${s.id}">حذف</button></div>` : ''}
-    </div>`;
+    </div></div>`;
   view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && a.purpose === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
     ${filterPrintHtml(present.concat(extSires))}
@@ -4437,11 +4443,9 @@ function screenFemales() {
     const lastMating = C.matings.filter(m => m.animal_id === a.id).sort((x, y) => (y.date || '').localeCompare(x.date || ''))[0];
     const lastBirthOff = offs.slice().sort((x, y) => (y.birth || '').localeCompare(x.birth || ''))[0];
     const sireInfo = lastMating ? (lastMating.sire_name || lastMating.sire_code) : (lastBirthOff ? lastBirthOff.father_name : '');
-    return `<div class="card click" data-aid="${a.id}" style="margin:6px 0">
-      <div class="li-title">${display(a)}</div>
-      <div class="li-sub">${esc(sexTerm(a))} • ${esc(placeLabel(a))}</div>
-      ${a.birth && ageText(a.birth) ? `<div class="li-sub">العمر ${esc(ageText(a.birth))}</div>` : ''}
-      ${offs.length ? `<div class="li-sub link" data-off="${a.id}">👶 إنتاجها: ${offs.length}${sireInfo ? ' • آخر فحل: ' + (MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type) ? animalLink(MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type), esc(sireInfo)) : esc(sireInfo)) : ''} — عرض</div>` : (sireInfo ? `<div class="li-sub">🐏 آخر تلقيح: ${MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type) ? animalLink(MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type), esc(sireInfo)) : esc(sireInfo)}</div>` : '')}</div>`;
+    const sireAnimal = sireInfo ? MrahiLogic.uniqueAnimalByText(C.animals, sireInfo, 'male', a.type) : null;
+    const extra = sireInfo ? `<div class="li-sub animal-line">🐏 ${offs.length ? 'آخر فحل' : 'آخر تلقيح'}: ${sireAnimal ? animalLink(sireAnimal, esc(sireInfo)) : esc(sireInfo)}</div>` : '';
+    return animalCard(a, extra);
   };
   const chip = (k, label, n) => (!n && femaleFilter !== k && k !== 'all') ? '' : `<span class="chip ${femaleFilter === k ? 'active' : ''}" data-ff="${k}">${label} (${n})</span>`;
   view().innerHTML = typeChipsHtml(k => C.animals.filter(eligibleBase(k)).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">الإناث بالحظيرة والبالغات سنّ النضج</div>
@@ -4484,15 +4488,7 @@ function screenNewborns() {
   let list = filterBySex(all, newbornSexFilter);
   if (newbornAgeFilter !== 'all') list = list.filter(a => ageBucket(a) === newbornAgeFilter);
   list = sortAnimals(list);
-  const card = (a) => {
-    const mother = motherAnimalOf(a);
-    return `<div class="card click" data-aid="${a.id}" style="margin:6px 0">
-      <div class="li-title">${display(a)}</div>
-      <div class="li-sub">${esc(sexTerm(a))}</div>
-      <div class="li-sub">🤱 الأم: ${mother ? animalLink(mother) : (esc(a.mother_name) || '—')}</div>
-      <div class="li-sub">👶 ${esc(placeLabel(a))}</div>
-      ${a.birth && ageText(a.birth) ? `<div class="li-sub">العمر ${esc(ageText(a.birth))}</div>` : ''}</div>`;
-  };
+  const card = (a) => animalCard(a);
   const sexCount = (k) => all.filter(a => (k === 'all' || a.sex === k) && (newbornAgeFilter === 'all' || ageBucket(a) === newbornAgeFilter)).length;
   const ageCount = (k) => all.filter(a => (newbornSexFilter === 'all' || a.sex === newbornSexFilter) && (k === 'all' || ageBucket(a) === k)).length;
   const sexChip = (k, label) => { const n = sexCount(k); return (!n && newbornSexFilter !== k && k !== 'all') ? '' : `<span class="chip ${newbornSexFilter === k ? 'active' : ''}" data-nsex="${k}">${label} (${n})</span>`; };
@@ -5748,7 +5744,7 @@ function renderInspect() {
   if (inspectTab === 'index') {
     const arr = present.slice().sort((a, b) => { const x = codeNumOf(a), y = codeNumOf(b); if (x == null && y == null) return a.id - b.id; if (x == null) return 1; if (y == null) return -1; return x - y; });
     body.innerHTML = `<div class="muted" style="margin:4px 0 8px">فهرس مفصول حسب النوع والحظيرة — ${speciesCountText(arr) || arr.length + ' رأس موجود'}</div>`
-      + (arr.length ? groupedAnimalsHtml(arr, a => `<div class="card click" data-aid="${a.id}"><div class="li-title">${display(a)}</div><div class="li-sub">${esc(sexTerm(a))}</div></div>`) : noItem());
+      + (arr.length ? groupedAnimalsHtml(arr, a => animalCard(a)) : noItem());
     bindCards(body); return;
   }
   if (inspectTab === 'dups') {
@@ -5762,12 +5758,9 @@ function renderInspect() {
     const report = MrahiLogic.productionReport(A, inHerdCount);
     const prod = report[0], bought = report[1], gift = report[2], unknown = report[3];
     const card = (a) => {
-      const mother = motherAnimalOf(a), father = fatherAnimalOf(a);
-      return `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div>
-        <div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${a.birth ? ' • العمر ' + esc(ageText(a.birth) || '—') : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</div>
-        <div class="li-sub">${esc(sexTerm(a))} • ${esc(placeLabel(a))}${a.birth && ageText(a.birth) ? ' • العمر ' + esc(ageText(a.birth)) : ''}</div>
-        ${mother || a.mother_name ? `<div class="li-sub">🤱 الأم: ${mother ? animalLink(mother) : esc(a.mother_name)}</div>` : ''}
-        ${father || a.father_name ? `<div class="li-sub">🐏 الأب: ${father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)}</div>` : ''}</div>`;
+      const father = fatherAnimalOf(a);
+      const extra = father || a.father_name ? `<div class="li-sub animal-line">🐏 الأب: ${father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)}</div>` : '';
+      return animalCard(a, extra);
     };
     const section = (g, icon) => `<div id="prod_${g.kind}"><div class="card"><h3>${icon} ${esc(g.label)} (${g.total})</h3>
       <div class="muted">${speciesCountText(g.items) ? speciesCountText(g.items) + ' • ' : ''}ذكور ${g.male} • إناث ${g.female}${g.total - g.male - g.female ? ' • غير محدّد الجنس ' + (g.total - g.male - g.female) : ''} • أعضاء حظيرة محتسبات ${g.counted} • تتبع أمها ${g.following}</div>
@@ -5787,7 +5780,7 @@ function renderInspect() {
     const moms = Object.entries(cnt).map(([id, n]) => ({ a: animalById(parseInt(id, 10)), n })).filter(x => x.a).sort((x, y) => y.n - x.n);
     body.innerHTML = `<div class="muted" style="margin:4px 0 8px">المنتِجون (أمهات وفحول) حسب عدد المواليد المسجّلة (${moms.length} منتِج)</div>`
       + (moms.length ? speciesBreakdown(moms.map(x => x.a)).sections.map(sec => `<div class="li-title" style="margin:14px 2px 6px;color:var(--green)">${esc(sec.label)} (${sec.total})</div>` +
-          moms.filter(x => x.a.type === sec.type).map(({ a, n }) => `<div class="card click" data-aid="${a.id}"><div class="li-title">${display(a)}</div><div class="li-sub">👶 ${n} مولود${!isExited(a) && animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}${isExited(a) ? ' • ' + arOf(STATUS, a.status) : ''}</div></div>`).join('')).join('') : noItem());
+          moms.filter(x => x.a.type === sec.type).map(({ a }) => animalCard(a)).join('')).join('') : noItem());
     bindCards(body); return;
   }
   if (inspectTab === 'agefilter') {
@@ -5809,7 +5802,7 @@ function renderInspect() {
       const noB = present.filter(a => !a.birth && (afSex === 'all' || a.sex === afSex) && (afSrc === 'all' || (afSrc === 'born' ? sourceKindOf(a) === 'production' : sourceKindOf(a) === afSrc))).length;
       const res = document.getElementById('af_result');
       res.innerHTML = `<div class="card hl"><div class="li-title">النتيجة: ${arr.length} رأس</div><div class="li-sub">${afSex === 'male' ? 'ذكور' : afSex === 'female' ? 'إناث' : 'الكل'} • ${afSrc === 'born' ? 'إنتاج الحظيرة بدون المشترى' : afSrc === 'purchased' ? 'مشترى' : afSrc === 'unknown' ? 'مجهول المصدر' : 'كل المصادر'} • ${afCmp === 'gt' ? 'أكبر من' : 'أصغر من'} ${afMonths} شهر${noB ? ` • (${noB} بلا ميلاد غير محسوبة)` : ''}</div></div>`
-        + (arr.length ? arr.map(a => `<div class="card click" data-aid="${a.id}"><div class="li-title">${display(a)} <span class="muted" style="font-weight:400">🎂 ${ageText(a.birth)}</span></div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div></div>`).join('') : noItem());
+        + (arr.length ? arr.map(a => animalCard(a)).join('') : noItem());
       bindCards(res);
     };
     body.querySelectorAll('[data-afs]').forEach(c => c.addEventListener('click', () => { afSex = c.dataset.afs; body.querySelectorAll('[data-afs]').forEach(x => x.classList.toggle('active', x.dataset.afs === afSex)); compute(); }));

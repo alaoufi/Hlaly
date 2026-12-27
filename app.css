@@ -488,3 +488,14 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 .tag-shape-preview .ear-tag.shape-long-narrow .shape-svg { height:54px; }
 .id-name { font-weight:800; }
 .id-chip { font-weight:700; background:#eceff1; border:1px solid #b0bec5; border-radius:999px; padding:2px 9px; }
+
+/* بطاقة قائمة البهيمة (قرار مالك 2026-12-27): صف قصير متوازن ببيانات واضحة
+   مختصرة بجانب الوسم، لا بطاقة ضخمة فارغة ولا محتوى محشور بجهة. */
+.animal-row { display:flex; align-items:center; gap:12px; padding:10px 12px; margin-bottom:8px; }
+.animal-id { flex:0 0 auto; min-width:48px; text-align:center; white-space:nowrap; }
+.animal-id .ear-tag { flex:none; }
+.animal-main { flex:1 1 auto; min-width:0; }
+.animal-line { line-height:1.45; overflow-wrap:anywhere; }
+.animal-alerts { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:2px; }
+body.has-fab #app { padding-bottom: calc(154px + env(safe-area-inset-bottom)); }
+@media (max-width:360px) { .animal-row { gap:9px; padding:9px 10px; } .animal-id { min-width:44px; } }
