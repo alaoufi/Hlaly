@@ -269,7 +269,19 @@ IndexedDB) · `rec_id` · `field` · `old_value` · `new_value` · `actor_name` 
 - **تنبيهات بهيمة واحدة (جرس)**: `mrahi_animal_alerts` في localStorage،
   كل تنبيه `{id, animal_id, kind: treatment|repeat_treatment|other, title,
   note, date, time, repeat: once|daily|weekly|monthly|every, every_days,
-  end_date, status: active|paused|done, snoozed_until, last_done_at,
+  end_date, status: active|paused|done, paused_by_exit, snoozed_until, last_done_at,
   client_token}`. `date+time` هو الموعد القادم دائماً؛ الإنجاز يقدّمه
   بحسب التكرار أو ينهيه. يدخل النسخ الاحتياطية، والاستعادة تعيد تعيين
   `animal_id` وترقّي الناقص بقيم آمنة بلا فشل.
+
+
+## حالة البهيمة ورجوعها للحظيرة (قرار مالك 2026-12-27)
+- `status`: `present` موجودة بالحظيرة أول خيار في قائمة تعديل الخارجة، ثم
+  `sold/dead/given/missing/slaughtered`. الرجوع إلى `present` يمسح
+  `sale_date/sale_price/dead_date/gift_date/gift_to/missing_date/
+  slaughter_date` من السجل الحالي، ويبقى أثر التصحيح في سجل التعديلات
+  (الحالة من مباعة إلى موجودة بالحظيرة وتواريخ الخروج الممسوحة).
+- لا حذف إنتاج أو ميلاد أو نسب أو تاريخ طبي عند الرجوع، والاحتساب ووسم
+  بالحظيرة/تابع يشتقان من الحالة والعمر بعد الرجوع مباشرة.
+- تنبيه الجرس الموقوف بسبب الخروج يحمل `paused_by_exit=true` ويعود نشطاً
+  عند الرجوع؛ الموقوف يدوياً بلا علم يبقى موقوفاً.

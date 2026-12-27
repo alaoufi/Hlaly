@@ -7,13 +7,13 @@ let TYPES = [
   { k: 'goat', ar: 'ماعز', gest: 150, puberty: 7, weaning: 3 }, { k: 'cattle', ar: 'بقر', gest: 283, puberty: 15, weaning: 7 },
 ];
 const SEX = [{ k: 'female', ar: 'أنثى' }, { k: 'male', ar: 'ذكر' }];
-const STATUS = [{ k: 'present', ar: 'موجودة' }, { k: 'sold', ar: 'مباعة' }, { k: 'dead', ar: 'نافقة' }, { k: 'given', ar: 'اهداء' }, { k: 'missing', ar: 'مفقودة' }, { k: 'slaughtered', ar: 'ذُبحت (استهلاك)' }];
+const STATUS = MrahiLogic.ANIMAL_STATUS_OPTIONS;   // تعريف مركزي: موجودة بالحظيرة أولاً ثم حالات الخروج
 // أيقونة كل حالة (للعرض في القوائم)
 const STATUS_ICON = { present: '🟢', sold: '💰', dead: '📉', given: '🎁', missing: '🔎', slaughtered: '🔪' };
 // حالات الإضافة (كيف دخلت): ولادة/شراء/اهداء
 const SOURCE = [{ k: 'born', ar: 'إنتاج الحظيرة (مولودة عندي)' }, { k: 'purchased', ar: 'مشترى' }, { k: 'gift', ar: 'اهداء' }, { k: 'unknown', ar: 'مجهول المصدر — يحتاج تصنيفاً' }];
-// حالات الإجراء (كيف خرجت): مباعة/نافقة/اهداء (تُعرض عند التعديل فقط)
-const EXIT = [{ k: 'sold', ar: 'مباعة' }, { k: 'dead', ar: 'نافقة' }, { k: 'given', ar: 'اهداء' }, { k: 'missing', ar: 'مفقودة' }, { k: 'slaughtered', ar: 'ذُبحت (استهلاك)' }];
+// قائمة حالة التعديل تبدأ بـ«موجودة بالحظيرة» لتصحيح خروج بالخطأ، ثم حالات الخروج
+const EXIT = STATUS;
 // الغرض حقل واحد فقط (قرار مالك 2026-12-27): لا «معدّ للبيع» و«للبيع» معاً.
 // التعريف المركزي في logic.js: canonicalPurpose/purposeFields/purposeLabel —
 // يقرأ القديم ذا الحقلين (purpose+designation) ويكتبهما متزامنين للتوافق.
@@ -703,9 +703,9 @@ function animalAlertsModal(a) {
     const bind = (attr, fn) => document.querySelectorAll('[data-' + attr + ']').forEach(b => b.addEventListener('click', () => fn(b.dataset[attr])));
     bind('aldone', id => { upd(x => String(x.id) === String(id) ? window.MrahiLogic.alertAdvance(x) : null); toast('✅ أُنجز التنبيه'); });
     bind('alsnooze', id => { const d = new Date(Date.now() + 86400000); const until = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); upd(x => String(x.id) === String(id) ? Object.assign({}, x, { snoozed_until: until }) : null); toast('⏰ أُجّل يوماً'); });
-    bind('alpause', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'paused' }) : null));
-    bind('alresume', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'active' }) : null));
-    bind('alend', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'done', snoozed_until: '' }) : null));
+    bind('alpause', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'paused', paused_by_exit: false }) : null));
+    bind('alresume', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'active', paused_by_exit: false }) : null));
+    bind('alend', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'done', paused_by_exit: false, snoozed_until: '' }) : null));
     bind('aledit', id => { const x = byId(id); if (x) animalAlertFormModal(a, x); });
     bind('aldel', async id => { if (!await confirm2('حذف هذا التنبيه؟')) return; saveAnimalAlerts(loadAnimalAlerts().filter(x => String(x.id) !== String(id))); toast('حُذف'); animalAlertsModal(a); screenAnimalDetail(String(a.id)); });
     const add = document.getElementById('al_add'); if (add) add.addEventListener('click', () => animalAlertFormModal(a, null));
@@ -737,7 +737,7 @@ function animalAlertFormModal(a, existing) {
         date, time: val('al_time') || '08:00', repeat,
         every_days: repeat === 'every' ? (parseInt(asciiDigits(val('al_every')), 10) || 0) : null,
         end_date: asciiDigits(val('al_end')).slice(0, 10),
-        status: isEdit && x.status === 'paused' ? 'paused' : 'active',
+        status: isEdit && x.status === 'paused' ? 'paused' : 'active', paused_by_exit: isEdit ? !!x.paused_by_exit : false,
         snoozed_until: '', client_token: token,
         created_at: x.created_at || new Date().toISOString(), updated_at: new Date().toISOString(),
       });
@@ -1125,17 +1125,25 @@ async function trashSnap(key, id, action) {
 // بينما النموذج الحالي يرسله دائماً فارغاً ('') أو null؛ من دون هذا التوحيد يُسجَّل ذلك «تغييراً» زائفاً في كل حفظ.
 function editLogEmpty(v) { return (v === undefined || v === null || v === '') ? null : v; }
 // سجل التعديلات: بدل نسخ السجل كاملاً عند كل تعديل، نسجّل فقط الحقول التي تغيّرت فعلياً (قيمة قديمة/جديدة)، مع إمكان التراجع عن حقل واحد بعينه
-async function logFieldChanges(key, id, obj) {
+function prepareFieldChanges(key, id, obj) {
   const rec = (C[key] || []).find(x => x.id === id);
-  if (!rec) return;
+  if (!rec) return [];
   const actor_name = (me && me.full_name) || '';
+  const rows = [];
   for (const field of Object.keys(obj)) {
     const oldV = editLogEmpty(rec[field]);
     const newV = editLogEmpty(obj[field]);
     if (JSON.stringify(oldV) === JSON.stringify(newV)) continue;
-    try { await sb.from('mrahi_edit_log').insert({ tbl: key, rec_id: id, field, old_value: oldV, new_value: newV, actor_name }); } catch (e) { /* أفضل جهد */ }
+    rows.push({ tbl: key, rec_id: id, field, old_value: oldV, new_value: newV, actor_name });
+  }
+  return rows;
+}
+async function writeFieldChanges(rows) {
+  for (const row of rows || []) {
+    try { await sb.from('mrahi_edit_log').insert(row); } catch (e) { /* أفضل جهد */ }
   }
 }
+async function logFieldChanges(key, id, obj) { await writeFieldChanges(prepareFieldChanges(key, id, obj)); }
 // آخر حفظ تم لترقيم (إضافة أو تعديل): افتراضي الإضافة التالية لوناً وشكلاً ومكاناً
 function rememberLastTag(a) {
   if (!a || !String(a.code || '').trim() || !(a.tag_color || a.tag_shape || a.tag_place)) return;
@@ -1182,9 +1190,19 @@ async function dbUpdate(key, id, obj, bypassLock) {
         : obj.counted === false ? 'إخراج يدوي من عدد الحظيرة' : 'إلغاء التجاوز اليدوي والرجوع لقاعدة الاحتساب';
       if (!obj.counted_changed_at) obj.counted_changed_at = todayStr();
     }
+    // انتقال الحالة من تعريف مركزي واحد في كل المواضع: الرجوع للحظيرة يمسح
+    // تاريخ الخروج وسببه، والخروج يمسح حقول الحالات الأخرى، بلا مساس بالإنتاج.
+    if ('status' in obj) obj = Object.assign({}, obj, MrahiLogic.animalStatusPatch(obj.status, Object.assign({}, rec || {}, obj)));
   }
-  await logFieldChanges(key, id, obj); const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error;
+  const statusBefore = key === 'animals' ? ((C.animals.find(x => x.id === id) || {}).status || '') : '';
+  const logRows = prepareFieldChanges(key, id, obj);
+  const { error } = await sb.from(TABLES[key]).update(obj).eq('id', id); if (error) throw error;
   mergeCacheRow(key, Object.assign({ id }, obj)); markDataChanged();
+  await writeFieldChanges(logRows);   // لا أثر في السجل إن فشل الحفظ نفسه
+  if (key === 'animals' && 'status' in obj && statusBefore !== obj.status) {
+    try { saveAnimalAlerts(MrahiLogic.alertsForStatusTransition(loadAnimalAlerts(), id, statusBefore, obj.status)); }
+    catch (e) { toast('حُفظت الحالة، لكن تعذر تحديث تنبيهاتها تلقائياً — راجع زر الجرس', 4500); }
+  }
   // تعديل ترقيم محفوظ يصير افتراضي الإضافة التالية (آخر حفظ تم) — لا تحديثات الحالة وحدها
   if (key === 'animals' && obj && ['code', 'tag_color', 'tag_shape', 'tag_place'].some(f => f in obj)) {
     const rec = C.animals.find(x => x.id === id) || {};
@@ -1258,12 +1276,20 @@ async function revertEditLogEntry(logId) {
     }
   }
   let patch = { [entry.field]: entry.old_value };
+  const statusBeforeRevert = entry.tbl === 'animals' ? ((animalById(entry.rec_id) || {}).status || '') : '';
+  if (entry.tbl === 'animals' && entry.field === 'status') {
+    const cur = animalById(entry.rec_id) || {};
+    patch = MrahiLogic.animalStatusPatch(entry.old_value, cur);
+  }
   if (entry.tbl === 'animals' && (entry.field === 'purpose' || entry.field === 'designation')) {
     const cur = animalById(entry.rec_id);
     if (cur) patch = MrahiLogic.purposeFields(cur.sex, MrahiLogic.canonicalPurpose(Object.assign({}, cur, patch)));
   }
   const { error } = await sb.from(TABLES[entry.tbl]).update(patch).eq('id', entry.rec_id);
   if (error) throw error;
+  if (entry.tbl === 'animals' && entry.field === 'status' && statusBeforeRevert !== patch.status) {
+    try { saveAnimalAlerts(MrahiLogic.alertsForStatusTransition(loadAnimalAlerts(), entry.rec_id, statusBeforeRevert, patch.status)); } catch (e) {}
+  }
   await sb.from('mrahi_edit_log').delete().eq('id', logId);
 }
 function clearSaveBusy() {
@@ -2778,7 +2804,7 @@ function screenAnimalEdit(arg) {
         <div class="check"><input type="checkbox" id="f_hasoff"><label for="f_hasoff" style="margin:0">هل معها مواليد؟ (جاءت مصحوبة بمواليد عند الشراء)</label></div>
         <div id="offCountsBox" class="form-grid" style="display:none">${fInput('عدد المواليد ذكور', 'f_offmale', '0', 'number', 'min="0" inputmode="numeric"')}${fInput('عدد المواليد إناث', 'f_offfemale', '0', 'number', 'min="0" inputmode="numeric"')}</div>
       </div>` : ''}
-      ${a && a.status !== 'present' ? `${fSelect('الإجراء', 'f_status', EXIT, a.status)}
+      ${a && a.status !== 'present' ? `${fSelect('الحالة', 'f_status', EXIT, a.status)}
       <div id="saleBox" class="form-grid">${fInput('تاريخ البيع', 'f_saledate', a.sale_date, 'date')}${fInput('سعر البيع', 'f_saleprice', a.sale_price, 'number', 'min="0" step="any" inputmode="decimal"')}</div>
       <div id="deadBox">${fInput('تاريخ النفوق', 'f_deaddate', a.dead_date, 'date')}</div>
       <div id="giftBox" class="form-grid">${fInput('تاريخ الإهداء', 'f_giftdate', a.gift_date, 'date')}${fInput('أُهديت إلى (اختياري)', 'f_giftto', a.gift_to)}</div>
@@ -2821,6 +2847,8 @@ function screenAnimalEdit(arg) {
   }); }
   const syncExit = () => {
     const s = val('f_status');
+    const back = s === 'present';
+    ['f_pen', 'f_purpose'].forEach(fid => { const el = document.getElementById(fid); const w = el && el.closest('.field'); if (w) w.style.display = back ? '' : 'none'; });
     const sb = document.getElementById('saleBox'); if (sb) sb.style.display = s === 'sold' ? 'grid' : 'none';
     const db = document.getElementById('deadBox'); if (db) db.style.display = s === 'dead' ? '' : 'none';
     const gb = document.getElementById('giftBox'); if (gb) gb.style.display = s === 'given' ? 'grid' : 'none';
@@ -2933,6 +2961,7 @@ function screenAnimalEdit(arg) {
       gift_to: status === 'given' ? (val('f_giftto').trim() || null) : null,
       missing_date: status === 'missing' ? (val('f_missdate') || null) : null,
       slaughter_date: status === 'slaughtered' ? (val('f_slaughterdate') || null) : null };
+    Object.assign(obj, MrahiLogic.animalStatusPatch(status, obj));
     if (a && isExited(a) && status !== 'present') { obj.pen_id = a.pen_id; obj.purpose = a.purpose || ''; obj.designation = a.designation || ''; }
     // نظّف الحقول غير المناسبة لنوع المعرّف («بدون» لا يحفظ رقماً/وسماً)
     if (!['number', 'tag', 'chip', 'name'].includes(obj.idkind)) obj.code = '';
@@ -2956,7 +2985,9 @@ function screenAnimalEdit(arg) {
         if (ov) birthOverride = ov;
       }
     }
-    if (a && !await confirm2('حفظ التعديل؟ تُحدَّث بيانات هذه البهيمة نفسها في مكانها (لا تتكرّر ولا تُنقل إلى أي مكان) — وتُسجَّل كل قيمة قديمة/جديدة في تبويب «📜 سجل التعديلات» داخل صفحتها، يمكنك التراجع عن أي حقل منها بمفرده لاحقاً.')) return;
+    if (a && isExited(a) && status === 'present' && (a.status === 'dead' || a.status === 'slaughtered')) {
+      if (!await confirm2(`هذه البهيمة مسجلة ${arOf(STATUS, a.status)} — إرجاعها إلى «موجودة بالحظيرة» تصحيح خطأ فقط، وسيُمسح تاريخ الخروج وسببه من سجلها الحالي ويبقى التصحيح في سجل التعديلات. متابعة الحفظ؟`, { danger: true })) return;
+    } else if (a && !await confirm2('حفظ التعديل؟ تُحدَّث بيانات هذه البهيمة نفسها في مكانها (لا تتكرّر ولا تُنقل إلى أي مكان) — وتُسجَّل كل قيمة قديمة/جديدة في تبويب «📜 سجل التعديلات» داخل صفحتها، يمكنك التراجع عن أي حقل منها بمفرده لاحقاً.')) return;
     const savedRows = [];
     const ok = await guard(async () => {
       if (a) { await dbUpdate('animals', id, obj); return; }
@@ -4308,7 +4339,7 @@ function quickSell(a) {
       const msg = wd ? `⚠️ هذه البهيمة تحت تحريم دواء حتى ${fmtDate(wd)} (لا يُنصح ببيعها/ذبحها قبله). تسجيل البيع وإخراجها من الحظيرة؟` : 'تسجيل بيع هذه البهيمة وإخراجها من الحظيرة؟';
       if (!await confirm2(msg, wd ? { danger: true } : {})) return;
       const price = val('qs_price') !== '' ? parseFloat(val('qs_price')) : null;
-      const ok = await guard(async () => { await dbUpdate('animals', a.id, { status: 'sold', sale_date: val('qs_date') || null, sale_price: price, dead_date: null, gift_date: null, gift_to: null }); });
+      const ok = await guard(async () => { await dbUpdate('animals', a.id, MrahiLogic.animalStatusPatch('sold', { sale_date: val('qs_date') || null, sale_price: price })); });
       if (ok) { closeModal(); toast('تم تسجيل البيع'); await loadAll(); screenAnimalDetail(String(a.id)); }
     }));
   });
@@ -4319,7 +4350,7 @@ function quickDead(a) {
     <button class="btn danger" id="qd_save">حفظ النفوق</button>`, () => {
     document.getElementById('qd_save').addEventListener('click', saveHandler(async () => {
       if (!await confirm2('تسجيل نفوق هذه البهيمة وإخراجها من الحظيرة؟')) return;
-      const ok = await guard(async () => { await dbUpdate('animals', a.id, { status: 'dead', dead_date: val('qd_date') || null, sale_date: null, sale_price: null, gift_date: null, gift_to: null }); });
+      const ok = await guard(async () => { await dbUpdate('animals', a.id, MrahiLogic.animalStatusPatch('dead', { dead_date: val('qd_date') || null })); });
       if (ok) { closeModal(); toast('تم تسجيل النفوق'); await loadAll(); screenAnimalDetail(String(a.id)); }
     }));
   });
@@ -4331,7 +4362,7 @@ function quickGift(a) {
     <button class="btn" id="qg_save">حفظ الإهداء</button>`, () => {
     document.getElementById('qg_save').addEventListener('click', saveHandler(async () => {
       if (!await confirm2('تسجيل إهداء هذه البهيمة وإخراجها من الحظيرة؟')) return;
-      const ok = await guard(async () => { await dbUpdate('animals', a.id, { status: 'given', gift_date: val('qg_date') || null, gift_to: val('qg_to').trim() || null, sale_date: null, sale_price: null, dead_date: null }); });
+      const ok = await guard(async () => { await dbUpdate('animals', a.id, MrahiLogic.animalStatusPatch('given', { gift_date: val('qg_date') || null, gift_to: val('qg_to').trim() || null })); });
       if (ok) { closeModal(); toast('تم تسجيل الإهداء'); await loadAll(); screenAnimalDetail(String(a.id)); }
     }));
   });
@@ -4343,7 +4374,7 @@ function quickMissing(a) {
     <button class="btn" id="qm_save">حفظ كمفقودة</button>`, () => {
     document.getElementById('qm_save').addEventListener('click', saveHandler(async () => {
       if (!await confirm2('تسجيل هذه البهيمة كمفقودة وإخراجها من عدد الحظيرة؟')) return;
-      const ok = await guard(async () => { await dbUpdate('animals', a.id, { status: 'missing', missing_date: val('qm_date') || null, sale_date: null, sale_price: null, dead_date: null, gift_date: null, gift_to: null, slaughter_date: null }); });
+      const ok = await guard(async () => { await dbUpdate('animals', a.id, MrahiLogic.animalStatusPatch('missing', { missing_date: val('qm_date') || null })); });
       if (ok) { closeModal(); toast('سُجّلت كمفقودة'); await loadAll(); screenAnimalDetail(String(a.id)); }
     }));
   });
@@ -4356,15 +4387,16 @@ function quickSlaughter(a) {
       const wd = withdrawalActiveOn(a.id, val('qsl_date') || todayStr());
       const msg = wd ? `⚠️ هذه البهيمة تحت تحريم دواء حتى ${fmtDate(wd)} — لا يُنصح بذبحها/أكلها قبله. تسجيل الذبح؟` : 'تسجيل ذبح هذه البهيمة للاستهلاك الذاتي وإخراجها من الحظيرة؟';
       if (!await confirm2(msg, wd ? { danger: true } : {})) return;
-      const ok = await guard(async () => { await dbUpdate('animals', a.id, { status: 'slaughtered', slaughter_date: val('qsl_date') || null, sale_date: null, sale_price: null, dead_date: null, gift_date: null, gift_to: null, missing_date: null }); });
+      const ok = await guard(async () => { await dbUpdate('animals', a.id, MrahiLogic.animalStatusPatch('slaughtered', { slaughter_date: val('qsl_date') || null })); });
       if (ok) { closeModal(); toast('سُجّل الذبح'); await loadAll(); screenAnimalDetail(String(a.id)); }
     }));
   });
 }
 async function quickRevert(a, after) {
   if (codeColorBlocked([a], a.id)) return;
-  if (!await confirm2('إعادة هذه البهيمة إلى الحظيرة؟ ستُلغى بيانات البيع/النفوق/الإهداء/الفقد/الذبح.')) return;
-  const ok = await guard(async () => { await dbUpdate('animals', a.id, { status: 'present', sale_date: null, sale_price: null, dead_date: null, gift_date: null, gift_to: null, missing_date: null, slaughter_date: null }); });
+  const hard = a.status === 'dead' || a.status === 'slaughtered';
+  if (!await confirm2(hard ? `هذه البهيمة مسجلة ${arOf(STATUS, a.status)} — إرجاعها إلى «موجودة بالحظيرة» تصحيح خطأ فقط، وسيُمسح تاريخ الخروج وسببه من سجلها الحالي ويبقى التصحيح في سجل التعديلات.` : 'إعادة هذه البهيمة إلى الحظيرة؟ ستُلغى بيانات البيع/النفوق/الإهداء/الفقد/الذبح من سجلها الحالي ويبقى التصحيح في سجل التعديلات.', hard ? { danger: true } : {})) return;
+  const ok = await guard(async () => { await dbUpdate('animals', a.id, MrahiLogic.animalStatusPatch('present')); });
   if (ok) { toast('أُعيدت للحظيرة'); await loadAll(); (after || (() => screenAnimalDetail(String(a.id))))(); }
 }
 // مشاركة بطاقة البهيمة كنص جاهز (واتساب/رسائل…)
@@ -4869,7 +4901,7 @@ async function bulkApply() {
       if (bulkOp === 'vaccinate') await dbInsert('vaccinations', { client_token: formSaveToken('bk_apply', 'vacc' + id), animal_id: id, type_id: vt.id, date: d, withdrawal_end: addDays(d, vtWithdrawDays(vt)), next_due: val('bk_next') || null, notes });
       else if (bulkOp === 'mate') { await dbInsert('matings', { client_token: formSaveToken('bk_apply', 'mate' + id), animal_id: id, date: d, sire_code: val('bk_sirecode').trim(), sire_name: val('bk_sirename').trim(), notes }); if (document.getElementById('bk_preg').checked) { const g = gestOf(a.type); await dbInsert('pregnancies', { client_token: formSaveToken('bk_apply', 'preg' + id), animal_id: id, mating_date: d, gest: g, expected: addDays(d, g), status: 'monitoring', notes }); } }
       else if (bulkOp === 'treat') { const days = num('bk_days'); await dbInsert('treatments', { client_token: formSaveToken('bk_apply', 'treat' + id), animal_id: id, treatment_type: val('bk_ttype').trim(), med_name: val('bk_med').trim(), withdrawal_days: days, date: d, withdrawal_end: addDays(d, days), next_due: val('bk_tnext') || null, action: val('bk_action').trim(), notes }); }
-      else if (bulkOp === 'sell') { const price = val('bk_price') !== '' ? parseFloat(val('bk_price')) : null; await dbUpdate('animals', id, { status: 'sold', sale_date: d, sale_price: price, dead_date: null }); }
+      else if (bulkOp === 'sell') { const price = val('bk_price') !== '' ? parseFloat(val('bk_price')) : null; await dbUpdate('animals', id, MrahiLogic.animalStatusPatch('sold', { sale_date: d, sale_price: price })); }
     }
   });
   if (ok) { bulkSel.clear(); finishSave(`تم الحفظ ✅ طُبّقت العملية على ${ids.length} بهيمة`, () => setHash('#/animals'), () => refreshKeys(['animals', 'matings', 'pregnancies', 'vaccinations', 'treatments'])); }
@@ -5493,9 +5525,13 @@ async function applyRestorePayload(p) {
         } catch (e) {}
         // تنبيهات البهائم: أعد تعيين animal_id، وما لا بهيمة له في النسخة يُحذف، والقديمة الناقصة تُرقّى بلا فشل
         try {
-          const alerts = window.MrahiLogic.normalizeAnimalAlerts(JSON.parse(localStorage.getItem('mrahi_animal_alerts') || '[]'))
+          let alerts = window.MrahiLogic.normalizeAnimalAlerts(JSON.parse(localStorage.getItem('mrahi_animal_alerts') || '[]'))
             .map(x => Object.assign({}, x, { animal_id: idMap[x.animal_id] }))
             .filter(x => x.animal_id);
+          ordered.forEach(a => {
+            const to = a.status || 'present';
+            alerts = window.MrahiLogic.alertsForStatusTransition(alerts, idMap[a.id], to === 'present' ? 'sold' : 'present', to);
+          });
           localStorage.setItem('mrahi_animal_alerts', JSON.stringify(alerts));
         } catch (e) {}
         // تسلسل الحظائر لا يصطدم بحظيرة مستعادة

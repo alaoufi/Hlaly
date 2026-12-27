@@ -1152,6 +1152,53 @@ test('تنبيهات البهيمة: ترقية قديمة ناقصة بلا ف�
   assert.ok(app.includes('alertOccurrences(x, Date.now(), 12, 180)'), 'إشعارات جهاز مجدولة');
 });
 
+test('رجوع مباعة ونافقة للحظيرة: خيار أول وحقول خروج تُمسح واحتساب وتنبيهات تعود', () => {
+  assert.deepEqual(L.ANIMAL_STATUS_OPTIONS.map(x => x.k), ['present', 'sold', 'dead', 'given', 'missing', 'slaughtered']);
+  assert.equal(L.ANIMAL_STATUS_OPTIONS[0].ar, 'موجودة بالحظيرة');
+  const sold = { id: 27, type: 'goat', sex: 'female', source: 'born', birth: '2026-09-27', status: 'sold', sale_date: '2026-12-20', sale_price: 900, dead_date: '2026-01-01', gift_to: 'فلان' };
+  const back = { ...sold, ...L.animalStatusPatch('present', sold) };
+  assert.equal(back.status, 'present');
+  for (const f of ['sale_date', 'sale_price', 'dead_date', 'gift_date', 'gift_to', 'missing_date', 'slaughter_date']) assert.equal(back[f], null, f);
+  assert.equal(back.birth, sold.birth); assert.equal(L.exitDateOf(back), null);
+  const ctx = { rule: { mode: 'age', age: 6, sex: 'both' }, matureAge: 6, ageMonths: () => 3 };
+  assert.equal(L.countedInfo(back, ctx).counted, false);
+  assert.equal(L.herdPlaceLabel(back, a => L.countedInfo(a, ctx).counted), 'تابعة لأمها');
+  const adult = { ...back, birth: '2024-01-01' };
+  const ctxAdult = { ...ctx, ageMonths: () => 35 };
+  assert.equal(L.countedInfo(adult, ctxAdult).counted, true);
+  assert.equal(L.herdPlaceLabel(adult, a => L.countedInfo(a, ctxAdult).counted), 'بالحظيرة');
+  const deadBack = { ...sold, status: 'dead', dead_date: '2026-12-21', ...L.animalStatusPatch('present') };
+  assert.equal(deadBack.status, 'present'); assert.equal(deadBack.dead_date, null);
+  // تنبيه نشط يوقف بسبب الخروج ثم يعود، والموقوف يدوياً والمنتهي لا يعودان
+  const alerts = [
+    { id: 1, animal_id: 27, title: 'علاج', date: '2026-12-28', status: 'active' },
+    { id: 2, animal_id: 27, title: 'يدوي', date: '2026-12-28', status: 'paused' },
+    { id: 3, animal_id: 27, title: 'منتهٍ', date: '2026-12-28', status: 'done' },
+    { id: 4, animal_id: 28, title: 'أخرى', date: '2026-12-28', status: 'active' },
+  ];
+  const exited = L.alertsForStatusTransition(alerts, 27, 'present', 'sold');
+  assert.equal(exited[0].status, 'paused'); assert.equal(exited[0].paused_by_exit, true);
+  assert.equal(exited[1].paused_by_exit, false); assert.equal(exited[3].status, 'active');
+  const returned = L.alertsForStatusTransition(exited, 27, 'sold', 'present');
+  assert.equal(returned[0].status, 'active'); assert.equal(returned[0].paused_by_exit, false);
+  assert.equal(returned[1].status, 'paused'); assert.equal(returned[2].status, 'done');
+  // استعادة موجودة بحقول خروج قديمة تُنظّف، وخارجة تبقي تاريخها وحده
+  const restored = L.normalizeRestorePayload({ animals: [
+    { id: 1, status: 'present', sale_date: '2026-01-01', sale_price: 5 },
+    { id: 2, status: 'sold', sale_date: '2026-01-02', dead_date: '2026-01-03' },
+  ] }).payload.animals;
+  assert.equal(restored[0].sale_date, null); assert.equal(restored[1].sale_date, '2026-01-02'); assert.equal(restored[1].dead_date, null);
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(app, /fSelect\('الحالة', 'f_status', EXIT, a\.status\)/);
+  assert.match(app, /a\.status === 'dead' \|\| a\.status === 'slaughtered'/);
+  assert.match(app, /تصحيح خطأ فقط/);
+  // سجل التعديلات بعد نجاح الحفظ فقط: فشل الحفظ لا يترك أثر تصحيح لم يحدث
+  assert.ok(app.indexOf('const logRows = prepareFieldChanges') < app.indexOf('await writeFieldChanges(logRows)'));
+  assert.match(app, /if \(error\) throw error;\n  mergeCacheRow[\s\S]*await writeFieldChanges\(logRows\)/);
+  assert.match(app, /alertsForStatusTransition\(loadAnimalAlerts\(\), id, statusBefore, obj\.status\)/);
+});
+
+
 test('بوابة انحدار سيناريوهات اليوم كلها قبل أي تسليم', () => {
   // كل سيناريو له اختبار مخصص أعلاه؛ هنا تثبيت وجودها حتى لا يُحذف أحدها بصمت
   const src = require('node:fs').readFileSync(__filename, 'utf8');
@@ -1170,5 +1217,6 @@ test('بوابة انحدار سيناريوهات اليوم كلها قبل أ
     'الغرض حقل واحد',
     'تنبيهات البهيمة (جرس)',
     'حفظ أم 27: لا تعطيل زر في الالتقاط',
+    'رجوع مباعة ونافقة للحظيرة',
   ]) assert.ok(src.includes(name), 'سيناريو مفقود من بوابة الانحدار: ' + name);
 });

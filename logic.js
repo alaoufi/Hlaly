@@ -156,6 +156,45 @@
     return m < 0 ? 0 : m;
   }
   function exitAgeMonths(a) { return isExited(a) ? ageMonthsBetween(a.birth, exitDateOf(a)) : null; }
+  /* حالة البهيمة تعريف مركزي واحد (قرار مالك 2026-12-27): قائمة التعديل
+     تبدأ دائماً بـ«موجودة بالحظيرة» ثم حالات الخروج، فتصحيح خطأ مباعة/
+     نافقة وغيرها يكون باختيارها وحفظه. الانتقال يمسح كل حقول الخروج غير
+     المناسبة للحالة الجديدة ولا يمس الإنتاج أو التاريخ أو النسب. */
+  var ANIMAL_STATUS_OPTIONS = [
+    { k: 'present', ar: 'موجودة بالحظيرة' }, { k: 'sold', ar: 'مباعة' },
+    { k: 'dead', ar: 'نافقة' }, { k: 'given', ar: 'اهداء' },
+    { k: 'missing', ar: 'مفقودة' }, { k: 'slaughtered', ar: 'ذُبحت (استهلاك)' }];
+  function animalStatusLabel(status) {
+    var o = ANIMAL_STATUS_OPTIONS.filter(function (x) { return x.k === status; })[0];
+    return o ? o.ar : String(status || '');
+  }
+  function animalStatusPatch(status, values) {
+    var v = values || {};
+    var st = ANIMAL_STATUS_OPTIONS.some(function (x) { return x.k === status; }) ? status : 'present';
+    var out = { status: st, sale_date: null, sale_price: null, dead_date: null,
+      gift_date: null, gift_to: null, missing_date: null, slaughter_date: null };
+    if (st === 'sold') { out.sale_date = v.sale_date || null; out.sale_price = v.sale_price != null ? v.sale_price : null; }
+    else if (st === 'dead') out.dead_date = v.dead_date || null;
+    else if (st === 'given') { out.gift_date = v.gift_date || null; out.gift_to = v.gift_to || null; }
+    else if (st === 'missing') out.missing_date = v.missing_date || null;
+    else if (st === 'slaughtered') out.slaughter_date = v.slaughter_date || null;
+    return out;
+  }
+  /* تنبيهات الجرس مع انتقال الحالة: الخروج يوقف النشط ويعلّمه paused_by_exit،
+     والرجوع للحظيرة يعيد المعلّم فقط؛ الموقوف يدوياً قبل الخروج يبقى موقوفاً،
+     والمنتهي لا يرجع. التنبيه النشط القديم لخارجة يبقى نشطاً عند رجوعها. */
+  function alertsForStatusTransition(list, animalId, fromStatus, toStatus) {
+    var fromExited = EXIT_STATUSES.indexOf(fromStatus) >= 0;
+    var toExited = EXIT_STATUSES.indexOf(toStatus) >= 0;
+    return normalizeAnimalAlerts(list).map(function (x) {
+      if (Number(x.animal_id) !== Number(animalId) || x.status === 'done') return x;
+      if (!fromExited && toExited && x.status === 'active')
+        return Object.assign({}, x, { status: 'paused', paused_by_exit: true });
+      if (fromExited && toStatus === 'present' && x.status === 'paused' && x.paused_by_exit)
+        return Object.assign({}, x, { status: 'active', paused_by_exit: false });
+      return x;
+    });
+  }
 
   // عضوية الحظيرة من تعريف واحد: المحتسَبة عضو كامل، وغير المحتسَبة المولودة تتبع أمها
   function isHerdMember(a, countedFn) { return !!a && a.status === 'present' && !!countedFn(a); }
@@ -614,6 +653,8 @@
     if (out.sex === 'أنثى' || out.sex === 'انثى' || out.sex === 'f' || out.sex === 'F') out.sex = 'female';
     if (out.status === true || out.status === 'موجود') out.status = 'present';
     if (out.status === false) out.status = 'dead';
+    if (Object.prototype.hasOwnProperty.call(defaults, 'sale_date'))
+      Object.assign(out, animalStatusPatch(out.status, out));
     return out;
   }
   function normalizeRestorePayload(p) {
@@ -1138,6 +1179,7 @@
       date: date, time: time, repeat: repeat, every_days: repeat === 'every' ? every : null,
       end_date: end,
       status: ['active', 'paused', 'done'].indexOf(r.status) >= 0 ? r.status : (r.on === false ? 'paused' : 'active'),
+      paused_by_exit: r.paused_by_exit === true,
       snoozed_until: snooze,
       last_done_at: r.last_done_at || '',
       client_token: r.client_token || '',
@@ -1276,6 +1318,10 @@
     exitAgeLabel: exitAgeLabel,
     ageMonthsBetween: ageMonthsBetween,
     exitAgeMonths: exitAgeMonths,
+    ANIMAL_STATUS_OPTIONS: ANIMAL_STATUS_OPTIONS,
+    animalStatusLabel: animalStatusLabel,
+    animalStatusPatch: animalStatusPatch,
+    alertsForStatusTransition: alertsForStatusTransition,
     productionReport: productionReport,
     countedAnomalyGroups: countedAnomalyGroups,
     identicalSiblingGroups: identicalSiblingGroups,
