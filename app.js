@@ -651,6 +651,112 @@ function reminderMatches(r) {
   return list;
 }
 function activeReminders() { return loadReminders().filter(r => r.on !== false); }
+/* ===== تنبيهات بهيمة واحدة (زر الجرس 🔔 في بطاقتها) =====
+   تعريف مركزي في logic.js (normalizeAnimalAlert/alertAdvance/alertOccurrences)؛
+   التخزين هنا localStorage بمفتاح mrahi_animal_alerts ويدخل النسخ والاستعادة
+   (BACKUP_SETTING_KEYS + إعادة تعيين animal_id عند الاستعادة). */
+const ALERT_KIND_AR = { treatment: '💊 تنبيه علاج', repeat_treatment: '🔁 تكرار علاج', other: '🔔 أخرى' };
+function loadAnimalAlerts() {
+  try { return window.MrahiLogic.normalizeAnimalAlerts(JSON.parse(localStorage.getItem('mrahi_animal_alerts') || '[]')); }
+  catch (e) { return []; }
+}
+function saveAnimalAlerts(list) {
+  const norm = window.MrahiLogic.normalizeAnimalAlerts(list);
+  localStorage.setItem('mrahi_animal_alerts', JSON.stringify(norm));
+  refreshNotifications().catch(() => { /* أفضل جهد */ });
+  return norm;
+}
+function alertsOfAnimal(id) {
+  return loadAnimalAlerts().filter(x => Number(x.animal_id) === Number(id))
+    .sort((x, y) => (window.MrahiLogic.alertEffectiveMs(x) || 0) - (window.MrahiLogic.alertEffectiveMs(y) || 0));
+}
+function alertWhenText(x) {
+  const snoozed = x.snoozed_until && window.MrahiLogic.alertEffectiveMs(x) > window.MrahiLogic.alertDueMs(x);
+  return fmtDate(x.date) + ' • الساعة ' + x.time + ' • ' + window.MrahiLogic.alertRepeatLabel(x)
+    + (x.end_date ? ' • حتى ' + fmtDate(x.end_date) : '')
+    + (snoozed ? ' • مؤجّل إلى ' + fmtDate(x.snoozed_until.slice(0, 10)) + ' ' + x.snoozed_until.slice(11, 16) : '');
+}
+function animalAlertsModal(a) {
+  const exited = isExited(a);
+  const all = alertsOfAnimal(a.id);
+  const upcoming = all.filter(x => x.status !== 'done');
+  const ended = all.filter(x => x.status === 'done');
+  const line = (x) => {
+    const due = window.MrahiLogic.alertIsDue(x);
+    return `<div class="card" style="margin:6px 0;${due ? 'background:#ffebee' : x.status === 'paused' ? 'opacity:.65' : ''}">
+      <div class="li-title">${esc(ALERT_KIND_AR[x.kind] || '🔔 تنبيه')} — ${esc(x.title || 'تنبيه')}${due ? ' <span style="color:#c62828">⏰ حان موعده</span>' : ''}${x.status === 'paused' ? ' <span class="muted">(موقوف)</span>' : ''}${x.status === 'done' ? ' <span class="muted">(منتهٍ)</span>' : ''}</div>
+      <div class="li-sub">${esc(alertWhenText(x))}${x.note ? ' • ' + esc(x.note) : ''}</div>
+      ${can('animals', 'edit') ? `<div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+        ${x.status === 'active' && !exited ? `<button class="btn sm" data-aldone="${x.id}">✅ إنجاز</button><button class="btn sm outline" data-alsnooze="${x.id}">⏰ تأجيل يوم</button><button class="btn sm outline" data-alpause="${x.id}">⏸ إيقاف</button>` : ''}
+        ${x.status === 'paused' && !exited ? `<button class="btn sm" data-alresume="${x.id}">▶ تفعيل</button>` : ''}
+        ${x.status !== 'done' && !exited ? `<button class="btn sm outline" data-aledit="${x.id}">تعديل</button>` : x.status !== 'done' ? `<button class="btn sm outline" data-alend="${x.id}">إنهاء</button>` : ''}${x.status !== 'done' && !exited ? `<button class="btn sm outline" data-alend="${x.id}">إنهاء</button>` : ''}
+        <button class="btn sm danger" data-aldel="${x.id}">حذف</button></div>` : ''}
+    </div>`;
+  };
+  openModal('🔔 تنبيهات ' + displayText(a), `
+    ${exited ? '<div class="muted" style="margin-bottom:8px">سجل تاريخي متوقف — لا تنبيهات نشطة جديدة، والقائمة للاطلاع والحذف فقط.</div>' : ''}
+    ${upcoming.length ? `<div class="li-title" style="margin:4px 2px">القادمة (${upcoming.length})</div>` + upcoming.map(line).join('') : (exited ? '' : '<div class="muted" style="margin-bottom:8px">لا تنبيهات لهذه البهيمة بعد.</div>')}
+    ${ended.length ? `<div class="li-title" style="margin:10px 2px 4px">المنتهية (${ended.length})</div>` + ended.map(line).join('') : ''}
+    ${!exited && can('animals', 'edit') ? `<button class="btn" id="al_add" style="margin-top:10px">➕ إضافة تنبيه</button>` : ''}`, () => {
+    const upd = (fn) => { saveAnimalAlerts(loadAnimalAlerts().map(x => fn(x) || x)); animalAlertsModal(a); screenAnimalDetail(String(a.id)); };
+    const byId = (id) => loadAnimalAlerts().find(x => String(x.id) === String(id));
+    const bind = (attr, fn) => document.querySelectorAll('[data-' + attr + ']').forEach(b => b.addEventListener('click', () => fn(b.dataset[attr])));
+    bind('aldone', id => { upd(x => String(x.id) === String(id) ? window.MrahiLogic.alertAdvance(x) : null); toast('✅ أُنجز التنبيه'); });
+    bind('alsnooze', id => { const d = new Date(Date.now() + 86400000); const until = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); upd(x => String(x.id) === String(id) ? Object.assign({}, x, { snoozed_until: until }) : null); toast('⏰ أُجّل يوماً'); });
+    bind('alpause', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'paused' }) : null));
+    bind('alresume', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'active' }) : null));
+    bind('alend', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'done', snoozed_until: '' }) : null));
+    bind('aledit', id => { const x = byId(id); if (x) animalAlertFormModal(a, x); });
+    bind('aldel', async id => { if (!await confirm2('حذف هذا التنبيه؟')) return; saveAnimalAlerts(loadAnimalAlerts().filter(x => String(x.id) !== String(id))); toast('حُذف'); animalAlertsModal(a); screenAnimalDetail(String(a.id)); });
+    const add = document.getElementById('al_add'); if (add) add.addEventListener('click', () => animalAlertFormModal(a, null));
+  });
+}
+function animalAlertFormModal(a, existing) {
+  const isEdit = !!existing; const x = existing || {};
+  const token = x.client_token || ('al-' + Date.now() + '-' + Math.floor(Math.random() * 1e9));
+  openModal((isEdit ? 'تعديل تنبيه — ' : 'تنبيه جديد — ') + displayText(a), `
+    ${fSelect('نوع التنبيه', 'al_kind', [{ k: 'treatment', ar: '💊 تنبيه علاج' }, { k: 'repeat_treatment', ar: '🔁 تكرار علاج' }, { k: 'other', ar: '🔔 أخرى' }], x.kind || 'treatment')}
+    ${fInput('العنوان (مثال: جرعة المضاد، إعادة التطعيم)', 'al_title', x.title || '')}
+    ${fInput('ملاحظة (اختياري)', 'al_note', x.note || '')}
+    ${fInput('التاريخ', 'al_date', x.date || todayStr(), 'date')}
+    ${fInput('الوقت', 'al_time', x.time || '08:00', 'time')}
+    ${fSelect('التكرار', 'al_repeat', [{ k: 'once', ar: 'مرة واحدة' }, { k: 'daily', ar: 'يومي' }, { k: 'weekly', ar: 'أسبوعي' }, { k: 'monthly', ar: 'شهري' }, { k: 'every', ar: 'كل عدد أيام' }], x.repeat || 'once')}
+    <div id="al_every_box" style="display:${x.repeat === 'every' ? '' : 'none'}">${fInput('كل كم يوم؟', 'al_every', x.every_days || 3, 'number', 'min="1" inputmode="numeric"')}</div>
+    ${fInput('ينتهي التكرار بتاريخ (اختياري)', 'al_end', x.end_date || '', 'date')}
+    <button class="btn" id="al_save" style="margin-top:8px">💾 حفظ التنبيه</button>`, () => {
+    document.getElementById('al_repeat').addEventListener('change', (e) => { document.getElementById('al_every_box').style.display = e.target.value === 'every' ? '' : 'none'; });
+    document.getElementById('al_save').addEventListener('click', saveHandler(async () => {
+      const title = val('al_title').trim();
+      if (!title) { await confirm2('اكتب عنوان التنبيه أولاً — لم يُحفظ شيء.', { title: 'لم يُحفظ', okText: 'فهمت' }); return; }
+      const date = asciiDigits(val('al_date')).slice(0, 10);
+      if (!date) { await confirm2('حدّد تاريخ التنبيه — لم يُحفظ شيء.', { title: 'لم يُحفظ', okText: 'فهمت' }); return; }
+      const repeat = val('al_repeat');
+      const obj = window.MrahiLogic.normalizeAnimalAlert({
+        id: isEdit ? x.id : Date.now() + Math.floor(Math.random() * 1000),
+        animal_id: a.id, kind: val('al_kind'), title, note: val('al_note').trim(),
+        date, time: val('al_time') || '08:00', repeat,
+        every_days: repeat === 'every' ? (parseInt(asciiDigits(val('al_every')), 10) || 0) : null,
+        end_date: asciiDigits(val('al_end')).slice(0, 10),
+        status: isEdit && x.status === 'paused' ? 'paused' : 'active',
+        snoozed_until: '', client_token: token,
+        created_at: x.created_at || new Date().toISOString(), updated_at: new Date().toISOString(),
+      });
+      if (!obj) { await confirm2('بيانات التنبيه غير صالحة — لم يُحفظ شيء.', { title: 'لم يُحفظ', okText: 'فهمت' }); return; }
+      const list = loadAnimalAlerts();
+      const i = list.findIndex(y => y.client_token === token || (isEdit && String(y.id) === String(x.id)));
+      if (i >= 0) list[i] = obj; else list.push(obj);   // إعادة الحفظ لا تكرر
+      saveAnimalAlerts(list);
+      toast('تم الحفظ ✅');
+      animalAlertsModal(a); screenAnimalDetail(String(a.id));
+      // إذن إشعارات الجهاز بصلاحية ظاهرة لا صامتة: شرح ثم حوار النظام الرسمي
+      if (notifAvail() && !(await notifPermissionGranted())) {
+        const ok = await confirm2('حُفظ التنبيه ويظهر داخل التطبيق عند موعده. لوصوله إشعاراً على جهازك حتى والتطبيق مغلق، اسمح بالإشعارات.', { okText: 'السماح بالإشعارات' });
+        if (ok) { const granted = await requestNotifPermission(); refreshNotifications().catch(() => {}); if (!granted) toast('لم يُسمح بالإشعارات — التنبيه يعمل داخل التطبيق فقط', 4500); }
+      }
+    }));
+  });
+}
+
 
 /* ===== طبقة البيانات ===== */
 async function loadAll() {
@@ -1600,7 +1706,12 @@ function screenAlerts() {
       <span class="k click" data-goa="${a.id}">${display(a)} <span class="muted" style="font-weight:400;font-size:.78rem">${reason === 'sale' ? '💰 معدّ للبيع' : '🌱 بلغ عمر حدّ البلوغ'} → ${esc(destName)}</span></span>
       <span style="display:flex;gap:6px"><button class="btn sm" data-pxgo="${a.id}|${destId}">🔀 نقل الآن</button><button class="btn sm outline" data-pxskip="${a.id}|${destId}">تجاهل</button></span></div>`;
   }).join('')}</div>` : '';
-  view().innerHTML = remCards + transferCard + `
+  const bellAlerts = loadAnimalAlerts().filter(x => x.status === 'active' && presentAnimal(x.animal_id))
+    .sort((x, y) => (window.MrahiLogic.alertEffectiveMs(x) || 0) - (window.MrahiLogic.alertEffectiveMs(y) || 0));
+  const bellDue = bellAlerts.filter(x => window.MrahiLogic.alertIsDue(x));
+  const bellSoon = bellAlerts.filter(x => !window.MrahiLogic.alertIsDue(x) && window.MrahiLogic.alertEffectiveMs(x) <= Date.now() + 7 * 86400000);
+  const bellCard = (bellDue.length || bellSoon.length) ? `<div class="card" style="background:#ede7f6"><h3>🔔 تنبيهات بهائم${bellDue.length ? ' — حان موعد ' + bellDue.length : ''}</h3>${bellDue.concat(bellSoon).map(x => { const an = presentAnimal(x.animal_id); const due = window.MrahiLogic.alertIsDue(x); return `<div class="row click" data-goa="${an.id}"><span class="k">${display(an)} — ${esc(x.title || 'تنبيه')}</span><span class="v" ${due ? 'style="color:#c62828;font-weight:700"' : ''}>${due ? '⏰ حان موعده • ' : ''}${esc(alertWhenText(x))}</span></div>`; }).join('')}</div>` : '';
+  view().innerHTML = bellCard + remCards + transferCard + `
     <div class="card" style="background:#fff8e1"><h3>🤰 ولادة متوقعة خلال ٧ أيام</h3>${births.length ? births.map(p => row(animalLink(animalById(p.animal_id)), `${fmtDate(p.expected)} • ${daysUntil(p.expected)} يوم`)).join('') : noItem()}</div>
     <div class="card" style="background:#ffebee"><h3>🚫 انتهاء مدة التحريم (علاجات جارية)</h3>${treats.length ? treats.map(t => row(animalLink(animalById(t.animal_id)), `${esc(t.med_name || '')} • ينتهي ${fmtDate(t.withdrawal_end)} (بعد ${daysUntil(t.withdrawal_end)} يوم)`)).join('') : noItem()}</div>
     <div class="card" style="background:#e8f5e9"><h3>💊 جرعات علاج قادمة (١٤ يوماً)</h3>${doses.length ? doses.map(t => row(animalLink(animalById(t.animal_id)), `${esc(t.med_name || '')} • ${fmtDate(t.next_due)} (بعد ${daysUntil(t.next_due)} يوم)`)).join('') : noItem()}</div>
@@ -1714,6 +1825,14 @@ async function refreshNotifications() {
         if (at) notifs.push({ id: 5000000 + (r.id % 9000) * 100000 + (a.id % 100000), title, body: `${title} — ${displayText(a)}`, schedule: { at } });
       });
     }
+  });
+
+  // تنبيهات بهيمة واحدة (زر الجرس): أول ١٢ موعداً قادماً لكل تنبيه نشط لبهيمة موجودة
+  loadAnimalAlerts().forEach((x, xi) => {
+    const a = presentAnimal(x.animal_id); if (!a) return;
+    window.MrahiLogic.alertOccurrences(x, Date.now(), 12, 180).forEach((t, ti) => {
+      notifs.push({ id: 8000000 + ((Math.abs(Number(x.id) || xi) % 70000) * 12) + ti, title: '🔔 ' + (x.title || 'تنبيه'), body: `${displayText(a)}${x.note ? ' — ' + x.note : ''}`, schedule: { at: new Date(t) }, extra: { animal_id: a.id } });
+    });
   });
 
   // تذكيرات الرعاية (لكل نوع بإعداده الخاص): فطام، تحقّق من حمل، تجفيف قبل الولادة
@@ -3259,7 +3378,11 @@ function screenAnimalDetail(arg) {
   if (!recTabs.find(t => t.k === animalRecTab)) animalRecTab = 'basic';
   const recChips = `<div class="chips animal-tabs" style="margin:8px 0">${recTabs.map(t => `<span class="chip ${animalRecTab === t.k ? 'active' : ''}" data-rec="${t.k}">${t.ar}</span>`).join('')}</div>`;
 
-  view().innerHTML = summary + recChips + `<div id="recBody">${REC[animalRecTab] || ''}</div><div style="height:30px"></div>`;
+  const myAlerts = alertsOfAnimal(a.id);
+  const activeAlerts = myAlerts.filter(x => x.status === 'active');
+  const dueAlerts = activeAlerts.filter(x => window.MrahiLogic.alertIsDue(x));
+  const bellBtn = (!exited || myAlerts.length) ? `<div class="btn-row" style="margin:0 0 8px"><button class="btn ${dueAlerts.length ? '' : 'outline'}" id="animalBell">🔔 تنبيهات هذه البهيمة${activeAlerts.length ? ' (' + activeAlerts.length + ' نشط' + (dueAlerts.length ? ' • ⏰ ' + dueAlerts.length + ' حان موعده' : '') + ')' : ''}</button></div>` : '';
+  view().innerHTML = bellBtn + summary + recChips + `<div id="recBody">${REC[animalRecTab] || ''}</div><div style="height:30px"></div>`;
   bindCards(view());
   view().querySelectorAll('[data-rec]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.rec; screenAnimalDetail(String(id)); }));
   view().querySelectorAll('[data-reclink]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.reclink; screenAnimalDetail(String(id)); }));
@@ -3289,6 +3412,7 @@ function screenAnimalDetail(arg) {
   const qb = document.getElementById('qBack'); if (qb) qb.addEventListener('click', () => quickRevert(a));
   const qm = document.getElementById('qMissing'); if (qm) qm.addEventListener('click', () => quickMissing(a));
   const qsl = document.getElementById('qSlaughter'); if (qsl) qsl.addEventListener('click', () => quickSlaughter(a));
+  const bell = document.getElementById('animalBell'); if (bell) bell.addEventListener('click', () => animalAlertsModal(a));
   const qsh = document.getElementById('qShare'); if (qsh) qsh.addEventListener('click', () => shareAnimalCard(a));
   const ao = document.getElementById('addOffspring'); if (ao) ao.addEventListener('click', () => addOffspringModal(a));
   const abnm = document.getElementById('addBirthNoMating'); if (abnm) abnm.addEventListener('click', () => addOffspringModal(a));
@@ -4945,7 +5069,7 @@ function screenGuide(arg) {
 }
 
 /* ===== النسخ الاحتياطي (تصدير) ===== */
-const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag'];
+const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag'];
 function snapshot(kind) {
   const settings = {};
   BACKUP_SETTING_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v != null) settings[k] = v; } catch (e) {} });
@@ -5366,6 +5490,13 @@ async function applyRestorePayload(p) {
             rems.forEach(r => { if (Array.isArray(r.animals)) r.animals = r.animals.map(id => idMap[id]).filter(Boolean); });
             localStorage.setItem('mrahi_reminders', JSON.stringify(rems));
           }
+        } catch (e) {}
+        // تنبيهات البهائم: أعد تعيين animal_id، وما لا بهيمة له في النسخة يُحذف، والقديمة الناقصة تُرقّى بلا فشل
+        try {
+          const alerts = window.MrahiLogic.normalizeAnimalAlerts(JSON.parse(localStorage.getItem('mrahi_animal_alerts') || '[]'))
+            .map(x => Object.assign({}, x, { animal_id: idMap[x.animal_id] }))
+            .filter(x => x.animal_id);
+          localStorage.setItem('mrahi_animal_alerts', JSON.stringify(alerts));
         } catch (e) {}
         // تسلسل الحظائر لا يصطدم بحظيرة مستعادة
         try {

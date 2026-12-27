@@ -1109,6 +1109,49 @@ test('حفظ أم 27: لا تعطيل زر في الالتقاط، وبدء مر
   assert.notEqual(L.birthIntervalCheck(['2026/09/28'], '2026/12/27', 150), null);
 });
 
+
+test('تنبيهات البهيمة (جرس): علاج وتكرار علاج وأخرى، إنجاز يقدّم أو ينهي بلا تراكم', () => {
+  const now = Date.parse('2026-12-27T09:00:00');
+  const once = L.normalizeAnimalAlert({ id: 1, animal_id: 27, kind: 'treatment', title: 'جرعة', date: '2026-12-27', time: '08:00', repeat: 'once' });
+  assert.equal(L.alertIsDue(once, now), true);
+  assert.equal(L.alertAdvance(once, now).status, 'done');
+  const rep = L.normalizeAnimalAlert({ id: 2, animal_id: 27, kind: 'repeat_treatment', title: 'مضاد', date: '2026-12-20', time: '08:00', repeat: 'every', every_days: 3 });
+  const adv = L.alertAdvance(rep, now);           // فائتة متراكمة تُتخطى لموعد لاحق
+  assert.equal(adv.status, 'active'); assert.equal(adv.date, '2026-12-29');
+  const monthly = L.normalizeAnimalAlert({ id: 3, animal_id: 27, kind: 'other', title: 'قص', date: '2026-01-31', time: '08:00', repeat: 'monthly', end_date: '2026-03-31' });
+  assert.equal(L.alertAdvance(monthly, Date.parse('2026-01-31T09:00:00')).date, '2026-02-28');
+  const dailyEnd = L.normalizeAnimalAlert({ id: 4, animal_id: 27, kind: 'treatment', title: 'يومي', date: '2026-12-27', time: '08:00', repeat: 'daily', end_date: '2026-12-27' });
+  assert.equal(L.alertAdvance(dailyEnd, now).status, 'done');
+  assert.equal(L.alertRepeatLabel(rep), 'كل 3 يوم');
+  // موقوف ومنتهٍ لا يحينان، والتأجيل يقدّم الموعد الفعلي
+  assert.equal(L.alertIsDue({ ...once, status: 'paused' }, now), false);
+  assert.equal(L.alertIsDue({ ...once, snoozed_until: '2026-12-28T08:00' }, now), false);
+  // مواعيد إشعارات الجهاز مستقبلية فقط
+  const occ = L.alertOccurrences({ ...rep, date: '2026-12-28' }, now, 3, 180);
+  assert.equal(occ.length, 3); assert.ok(occ.every(t => t > now));
+});
+
+test('تنبيهات البهيمة: ترقية قديمة ناقصة بلا فشل وعدم تكرار عند إعادة الحفظ والنسخ', () => {
+  const old = [
+    { id: 5, animal_id: 27, title: 'قديم', date: '2026/12/28' },                    // بلا نوع/وقت/تكرار/حالة
+    { id: 6, animal_id: 27, title: 'مكرر', date: '2026-12-28', client_token: 'al-1' },
+    { id: 7, animal_id: 27, title: 'مكرر', date: '2026-12-28', client_token: 'al-1' },
+    { title: 'بلا بهيمة', date: '2026-12-28' },
+    { animal_id: 27, title: 'بلا تاريخ' },
+    null, 'نص',
+  ];
+  const norm = L.normalizeAnimalAlerts(old);
+  assert.equal(norm.length, 2);
+  assert.equal(norm[0].kind, 'other'); assert.equal(norm[0].time, '08:00');
+  assert.equal(norm[0].repeat, 'once'); assert.equal(norm[0].status, 'active');
+  // مفتاح النسخ والاستعادة موجود في app.js وإعادة تعيين animal_id عند الاستعادة
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.ok(app.includes("'mrahi_animal_alerts'"), 'تنبيهات البهائم تدخل النسخ الاحتياطية');
+  assert.ok(app.includes('animal_id: idMap[x.animal_id]'), 'الاستعادة تعيد تعيين بهيمة التنبيه');
+  assert.ok(app.includes('id="animalBell"'), 'زر جرس في بطاقة البهيمة');
+  assert.ok(app.includes('alertOccurrences(x, Date.now(), 12, 180)'), 'إشعارات جهاز مجدولة');
+});
+
 test('بوابة انحدار سيناريوهات اليوم كلها قبل أي تسليم', () => {
   // كل سيناريو له اختبار مخصص أعلاه؛ هنا تثبيت وجودها حتى لا يُحذف أحدها بصمت
   const src = require('node:fs').readFileSync(__filename, 'utf8');
@@ -1125,6 +1168,7 @@ test('بوابة انحدار سيناريوهات اليوم كلها قبل أ
     'الإنتاج عندي بدون المشترى يشمل المحتسَبة',
     'الرقم كتلة واحدة: 63',
     'الغرض حقل واحد',
+    'تنبيهات البهيمة (جرس)',
     'حفظ أم 27: لا تعطيل زر في الالتقاط',
   ]) assert.ok(src.includes(name), 'سيناريو مفقود من بوابة الانحدار: ' + name);
 });

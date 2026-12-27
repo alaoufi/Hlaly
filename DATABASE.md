@@ -265,3 +265,11 @@ IndexedDB) · `rec_id` · `field` · `old_value` · `new_value` · `actor_name` 
 - لا اختصار يحذف البيانات الواضحة ولا شرح طويل أو تكرار؛ التنبيهات وحدها
   سطر إضافي عند وجودها، ولا بطاقة فارغة إن لا بيانات إضافية.
 - زر الإضافة العائم لا يغطي آخر بطاقة: مسافة سفلية كافية عند وجوده.
+
+- **تنبيهات بهيمة واحدة (جرس)**: `mrahi_animal_alerts` في localStorage،
+  كل تنبيه `{id, animal_id, kind: treatment|repeat_treatment|other, title,
+  note, date, time, repeat: once|daily|weekly|monthly|every, every_days,
+  end_date, status: active|paused|done, snoozed_until, last_done_at,
+  client_token}`. `date+time` هو الموعد القادم دائماً؛ الإنجاز يقدّمه
+  بحسب التكرار أو ينهيه. يدخل النسخ الاحتياطية، والاستعادة تعيد تعيين
+  `animal_id` وترقّي الناقص بقيم آمنة بلا فشل.

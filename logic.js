@@ -1106,7 +1106,131 @@
     return 'تعذّر الحفظ: ' + msg + ' — بيانات النموذج باقية، أعد المحاولة';
   }
 
+  /* ===== تنبيهات بهيمة واحدة (زر الجرس في بطاقتها) — تعريف مركزي واحد =====
+     النوع: treatment علاج / repeat_treatment تكرار علاج / other أخرى.
+     التكرار: once مرة / daily يومي / weekly أسبوعي / monthly شهري / every كل عدد أيام.
+     الحالة: active نشط / paused موقوف / done منتهٍ. date+time = الموعد القادم دائماً؛
+     الإنجاز يقدّم الموعد بحسب التكرار أو ينهي التنبيه، فلا حاجة لحساب من تاريخ البدء. */
+  var ALERT_KINDS = ['treatment', 'repeat_treatment', 'other'];
+  var ALERT_REPEATS = ['once', 'daily', 'weekly', 'monthly', 'every'];
+  function alertDateStr(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function normalizeAnimalAlert(r) {
+    if (!r || typeof r !== 'object') return null;
+    var date = asciiDigits(r.date || r.due_date || '').slice(0, 10).replace(/\//g, '-');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || dateTimeOf(date) == null) return null;
+    var time = asciiDigits(r.time || '08:00').slice(0, 5);
+    if (!/^\d{2}:\d{2}$/.test(time)) time = '08:00';
+    var repeat = ALERT_REPEATS.indexOf(r.repeat) >= 0 ? r.repeat : 'once';
+    var every = parseInt(asciiDigits(r.every_days), 10) || 0;
+    if (repeat === 'every' && every < 1) every = 1;
+    var end = asciiDigits(r.end_date || '').slice(0, 10).replace(/\//g, '-');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) end = '';
+    var snooze = asciiDigits(r.snoozed_until || '').slice(0, 16).replace(/\//g, '-').replace(' ', 'T');
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(snooze)) snooze = '';
+    return {
+      id: r.id != null ? r.id : null,
+      animal_id: r.animal_id != null ? Number(r.animal_id) : null,
+      kind: ALERT_KINDS.indexOf(r.kind) >= 0 ? r.kind : 'other',
+      title: String(r.title || '').trim(),
+      note: String(r.note || '').trim(),
+      date: date, time: time, repeat: repeat, every_days: repeat === 'every' ? every : null,
+      end_date: end,
+      status: ['active', 'paused', 'done'].indexOf(r.status) >= 0 ? r.status : (r.on === false ? 'paused' : 'active'),
+      snoozed_until: snooze,
+      last_done_at: r.last_done_at || '',
+      client_token: r.client_token || '',
+      created_at: r.created_at || '', updated_at: r.updated_at || '',
+    };
+  }
+  function normalizeAnimalAlerts(list) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (r) {
+      var a = normalizeAnimalAlert(r); if (!a || a.animal_id == null || isNaN(a.animal_id)) return;
+      var key = a.client_token ? 't:' + a.client_token : (a.id != null ? 'i:' + a.id : '');
+      if (key && seen[key]) return;   // إعادة حفظ/استعادة لا تكرر التنبيه نفسه
+      if (key) seen[key] = 1;
+      out.push(a);
+    });
+    return out;
+  }
+  function alertDueMs(a) {
+    var n = normalizeAnimalAlert(a); if (!n) return null;
+    var t = Date.parse(n.date + 'T' + n.time + ':00');
+    return isNaN(t) ? null : t;
+  }
+  function alertEffectiveMs(a) {
+    var n = normalizeAnimalAlert(a); if (!n) return null;
+    if (n.snoozed_until) { var s = Date.parse(n.snoozed_until + ':00'); if (!isNaN(s)) return s; }
+    return alertDueMs(n);
+  }
+  function alertIsDue(a, nowMs) {
+    var n = normalizeAnimalAlert(a); if (!n || n.status !== 'active') return false;
+    var t = alertEffectiveMs(n); return t != null && t <= (nowMs != null ? nowMs : Date.now());
+  }
+  function alertStepDate(a, fromDateStr) {
+    var n = normalizeAnimalAlert(a); if (!n || n.repeat === 'once') return null;
+    var d = new Date((fromDateStr || n.date) + 'T00:00:00'); if (isNaN(d.getTime())) return null;
+    if (n.repeat === 'daily') d.setDate(d.getDate() + 1);
+    else if (n.repeat === 'weekly') d.setDate(d.getDate() + 7);
+    else if (n.repeat === 'every') d.setDate(d.getDate() + Math.max(1, n.every_days || 1));
+    else if (n.repeat === 'monthly') {
+      var day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1);
+      var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      d.setDate(Math.min(day, last));
+    }
+    var out = alertDateStr(d);
+    if (n.end_date && out > n.end_date) return null;
+    return out;
+  }
+  // إنجاز: مرة واحدة تنتهي؛ المتكرر يتقدم لموعد لاحق لوقت الإنجاز (لا مواعيد فائتة متراكمة)
+  function alertAdvance(a, nowMs) {
+    var n = normalizeAnimalAlert(a); if (!n) return null;
+    var now = nowMs != null ? nowMs : Date.now();
+    n.last_done_at = new Date(now).toISOString(); n.snoozed_until = '';
+    if (n.repeat === 'once') { n.status = 'done'; return n; }
+    var next = alertStepDate(n, n.date), guard = 0;
+    while (next && Date.parse(next + 'T' + n.time + ':00') <= now && guard++ < 10000) next = alertStepDate(n, next);
+    if (!next) { n.status = 'done'; return n; }
+    n.date = next; n.status = 'active'; return n;
+  }
+  // مواعيد مستقبلية لجدولة إشعارات الجهاز: أول count موعداً ضمن أفق horizonDays
+  function alertOccurrences(a, nowMs, count, horizonDays) {
+    var n = normalizeAnimalAlert(a); if (!n || n.status !== 'active') return [];
+    var now = nowMs != null ? nowMs : Date.now();
+    var limit = now + (horizonDays || 180) * 86400000;
+    var out = [], date = n.date, guard = 0;
+    var snoozeMs = n.snoozed_until ? Date.parse(n.snoozed_until + ':00') : null;
+    if (snoozeMs && !isNaN(snoozeMs) && snoozeMs > now && snoozeMs <= limit) out.push(snoozeMs);
+    while (date && out.length < (count || 12) && guard++ < 10000) {
+      var t = Date.parse(date + 'T' + n.time + ':00');
+      if (t > limit) break;
+      if (t > now && !(snoozeMs && t <= snoozeMs)) out.push(t);
+      if (n.repeat === 'once') break;
+      date = alertStepDate(n, date);
+    }
+    return out.slice(0, count || 12);
+  }
+  function alertRepeatLabel(a) {
+    var n = normalizeAnimalAlert(a); if (!n) return '';
+    if (n.repeat === 'daily') return 'يومي';
+    if (n.repeat === 'weekly') return 'أسبوعي';
+    if (n.repeat === 'monthly') return 'شهري';
+    if (n.repeat === 'every') return 'كل ' + n.every_days + ' يوم';
+    return 'مرة واحدة';
+  }
+
+
   return {
+    normalizeAnimalAlert: normalizeAnimalAlert,
+    normalizeAnimalAlerts: normalizeAnimalAlerts,
+    alertDueMs: alertDueMs,
+    alertEffectiveMs: alertEffectiveMs,
+    alertIsDue: alertIsDue,
+    alertAdvance: alertAdvance,
+    alertOccurrences: alertOccurrences,
+    alertRepeatLabel: alertRepeatLabel,
     withTimeout: withTimeout,
     birthIntervalCheck: birthIntervalCheck,
     saveErrorMessage: saveErrorMessage,
