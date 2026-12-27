@@ -309,6 +309,32 @@
      بحقل _counted جاهز، ففاتته تناقضات الحقول المخزنة مقابل المشتقة وعلاقات قديمة.
      هذا يكشف فئات للمراجعة فقط ولا يعدّل أي سجل. opts: {today, pens:[{id,type}],
      pregnancies, countedInfoOf, matureAgeOf, ageMonths} */
+  /* فتح بطاقة البهيمة — تعريف مركزي واحد (قرار مالك 2026-12-27).
+     المعرّف قد يصل رقماً أو نصاً أو بأرقام عربية من نسخة قديمة/استعادة،
+     والبطاقة قد تكون بلا رقم خارجي؛ الفتح بالمعرّف الداخلي وحده.
+     إن كان الهاش نفسه أصلاً (قائمة رُسمت يدوياً فوق هاش بطاقة، أو محاولة
+     سابقة أخفق رسمها) فلا يكفي setHash بنفس القيمة لأنه لا يطلق hashchange
+     فيبدو الضغط بلا أثر — القرار هنا «render» لإعادة الرسم صراحة. */
+  function sameAnimalId(a, b) {
+    if (a == null || b == null || a === '' || b === '') return false;
+    var x = asciiDigits(a).trim(), y = asciiDigits(b).trim();
+    if (!x || !y) return false;
+    if (x === y) return true;
+    var nx = Number(x), ny = Number(y);
+    return isFinite(nx) && isFinite(ny) && nx === ny;
+  }
+  function findAnimalById(animals, id) {
+    return (animals || []).find(function (a) { return a && sameAnimalId(a.id, id); }) || null;
+  }
+  function animalOpenDecision(animals, id, currentHash) {
+    var a = findAnimalById(animals, id);
+    if (!a) return { ok: false, action: 'error', id: id == null ? '' : String(id),
+      reason: 'البهيمة ظاهرة في القائمة لكن سجلها غير موجود في البيانات المحمّلة الآن — قد حُذفت أو نُقلت لسلة المحذوفات أو القائمة قديمة. حدّث الشاشة ثم حاول؛ إن بقيت ظاهرة ولا تفتح فصوّر هذه الرسالة.' };
+    var target = '#/animal/' + encodeURIComponent(String(a.id));
+    return { ok: true, animal: a, target: target,
+      action: String(currentHash || '') === target ? 'render' : 'hash' };
+  }
+
   function dataQualityIssues(animals, opts) {
     opts = opts || {};
     var arr = animals || [], byId = {};
@@ -1348,6 +1374,9 @@
     dedupeBackupFiles: dedupeBackupFiles,
     restoreCounts: restoreCounts,
     normalizeRestorePayload: normalizeRestorePayload,
+    sameAnimalId: sameAnimalId,
+    findAnimalById: findAnimalById,
+    animalOpenDecision: animalOpenDecision,
     normalizeSearch: normalizeSearch,
     searchMenuItems: searchMenuItems,
     compareVersions: compareVersions,

@@ -1218,5 +1218,42 @@ test('بوابة انحدار سيناريوهات اليوم كلها قبل أ
     'تنبيهات البهيمة (جرس)',
     'حفظ أم 27: لا تعطيل زر في الالتقاط',
     'رجوع مباعة ونافقة للحظيرة',
+    'فتح بطاقة البهيمة: راجعة للحظيرة وبلا رقم',
   ]) assert.ok(src.includes(name), 'سيناريو مفقود من بوابة الانحدار: ' + name);
+});
+
+test('فتح بطاقة البهيمة: راجعة للحظيرة وبلا رقم ومعرّف نصي ونفس الهاش', () => {
+  const returned = { ...A(27, { code: '27', status: 'sold', sale_date: '2026-12-20' }), ...L.animalStatusPatch('present') };
+  const unnumbered = A('28', { code: '', name: '', mother_id: 27 });
+  const animals = [returned, unnumbered, A(29, { code: '29' })];
+  // راجعة من مباعة: موجودة وتفتح بهاش جديد
+  let d = L.animalOpenDecision(animals, '27', '#/animals');
+  assert.equal(d.ok, true); assert.equal(d.animal.status, 'present'); assert.equal(d.target, '#/animal/27'); assert.equal(d.action, 'hash');
+  // نفس الهاش (قائمة فوق هاش بطاقة/محاولة سابقة): إعادة رسم صريحة لا صمت
+  d = L.animalOpenDecision(animals, 27, '#/animal/27');
+  assert.equal(d.action, 'render');
+  // بلا رقم ومعرّفها نصي في البيانات، والضغط يرسل نصاً أو رقماً أو عربياً
+  for (const id of ['28', 28, '٢٨']) {
+    d = L.animalOpenDecision(animals, id, '#/newborns');
+    assert.equal(d.ok, true, String(id)); assert.equal(d.animal, unnumbered); assert.equal(d.target, '#/animal/28');
+  }
+  assert.equal(L.findAnimalById(animals, '٢٧'), returned);
+  assert.equal(L.sameAnimalId('027', 27), true);
+  assert.equal(L.sameAnimalId('', 27), false);
+  // مفقودة/محذوفة: سبب صريح لا صمت
+  d = L.animalOpenDecision(animals, 999, '#/animals');
+  assert.equal(d.ok, false); assert.equal(d.action, 'error'); assert.match(d.reason, /غير موجود|حُذفت/);
+  // كل مواضع الفتح تمر بالبروسيجر المركزي والتفويض العام، ولا setHash مباشر لبطاقة
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(app, /async function openAnimalCard\(id/);
+  assert.match(app, /document\.addEventListener\('click'[\s\S]*\[data-alink\],\[data-momopen\],\[data-goa\],\[data-newborn\],\[data-editlogopen\]/);
+  assert.match(app, /const card = t\.closest\('\[data-aid\]'\)/);
+  assert.match(app, /button,input,select,textarea,a,label,\[data-off\],\[data-penlink\]/); // أزرار داخلية لا تُسرق
+  assert.ok(!app.includes("setHash('#/animal/'"), 'فتح بطاقة مباشر خارج البروسيجر المركزي');
+  for (const marker of ['data-aid', 'data-alink', 'data-goa', 'data-newborn', 'data-editlogopen', 'animalListModal', 'screenArchive', 'screenFemales', 'screenSires', 'screenNewborns', 'screenConflicts'])
+    assert.ok(app.includes(marker), 'موضع فتح مفقود: ' + marker);
+  // خطأ رسم الشاشة يظهر بسبب ثابت وإعادة محاولة، لا قائمة صامتة
+  assert.match(app, /لم تُفتح الشاشة/);
+  assert.match(app, /mrahi_last_open_error/);
+  assert.match(app, /لم تُفتح البطاقة/);
 });

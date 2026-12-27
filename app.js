@@ -557,7 +557,7 @@ const isAdmin = () => !!(me && me.role === 'admin' && me.is_active);
 const isSys = () => !!(me && me.is_active && me.is_sysadmin);
 // صف حلال يخصّني؟ (التطبيق يعرض حلالي فقط؛ المدير يرى الكل؛ الحلال المُشارَك يُعرض في شاشة مستقلة)
 function mineHerdRow(r) { return !!(me && (me.role === 'admin' || r.owner_id === me.user_id)); }
-const animalById = (id) => C.animals.find(a => a.id === id);
+const animalById = (id) => MrahiLogic.findAnimalById(C.animals, id); // رقم/نص/عربي — لا مساواة صارمة تخفي سجلاً موجوداً
 // المعرّف الخارجي (الوسم) إن وُجد، وإلا الاسم، وإلا الرقم الداخلي الثابت #id
 function displayText(a) { if (!a) return '—'; if (a.code) return String(a.code) + (a.name ? ' • ' + a.name : ''); if (a.name) return String(a.name); return 'غير مرقّمة'; }
 // الرقم المعروض كوسم بشكله ولونه المختارين بدل رقم عادي (قرار المالك 2026-12-26)
@@ -1422,10 +1422,61 @@ function finishSave(message, exitFn, refreshFn) {
     }).catch(() => {});
   }
 }
-function exitToAnimal(id) {
-  const target = '#/animal/' + id;
-  if (location.hash === target) screenAnimalDetail(String(id)); else setHash(target);
+function showOpenAnimalError(msg) {
+  const root = document.getElementById('confirmRoot'); if (!root) { toast(msg, 8000); return; }
+  root.innerHTML = `<div class="modal-back cf-back"><div class="cf-box">
+    <div class="cf-icon danger">⚠️</div><div class="cf-title">لم تُفتح البطاقة</div>
+    <div class="cf-msg">${esc(msg)}</div>
+    <div class="cf-actions"><button class="btn outline" id="oe_animals">قائمة الحلال</button><button class="btn" id="oe_ok">فهمت</button></div>
+  </div></div>`;
+  const ok = root.querySelector('#oe_ok'); if (ok) ok.addEventListener('click', () => { root.innerHTML = ''; });
+  const go = root.querySelector('#oe_animals'); if (go) go.addEventListener('click', () => { root.innerHTML = ''; closeModal(); setHash('#/animals'); if (location.hash === '#/animals') render(); });
 }
+/* بروسيجر فتح بطاقة البهيمة المركزي الوحيد — كل قائمة ورابط يمر هنا:
+   حلال مرقمة/غير مرقمة، بحث، إناث، فحول، مواليد، أرشيف، إنتاج، تنبيهات
+   جرس، تعارضات، أم/أب/إنتاج، سجل تعديلات، مبيعات، حمل.
+   طبقاته: تفويض نقر عام (لا اعتماد على ربط كل قائمة) ← تحقق وجود السجل
+   بمعرّف مرن ← إغلاق نافذة إن وجدت ← هاش جديد أو إعادة رسم إن الهاش نفسه
+   ← رسم البطاقة (render يحرس الخطأ برسالة ثابتة). لا صمت أبداً. */
+async function openAnimalCard(id, opts = {}) {
+  let d = MrahiLogic.animalOpenDecision(C.animals, id, location.hash);
+  if (!d.ok && !opts.noReload) {
+    try { await loadAll(); } catch (e) { /* يظهر السبب أدناه */ }
+    d = MrahiLogic.animalOpenDecision(C.animals, id, location.hash);
+  }
+  if (!d.ok) { showOpenAnimalError(d.reason); return false; }
+  closeModal();
+  if (d.action === 'render') render(); else setHash(d.target);
+  return true;
+}
+function exitToAnimal(id) { openAnimalCard(id, { noReload: true }); }
+// تفويض عام بمرحلة الالتقاط: بطاقة في أي قائمة — حتى لو نسيت الشاشة ربطها
+// أو أعيد رسمها جزئياً — تفتح، وبلا ازدواج مع معالجات bindCards القديمة.
+// الأزرار والروابط الداخلية الخاصة (إنتاج/حظيرة/تعديل/إعادة/حذف) لا تُسرق.
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const link = t.closest('[data-alink],[data-momopen],[data-goa],[data-newborn],[data-editlogopen]');
+  if (link) {
+    const id = link.dataset.alink || link.dataset.momopen || link.dataset.goa || link.dataset.newborn || link.dataset.editlogopen;
+    e.preventDefault(); e.stopPropagation(); openAnimalCard(id); return;
+  }
+  const card = t.closest('[data-aid]');
+  if (!card || !String(card.dataset.aid || '').trim()) return;
+  const inner = t.closest('button,input,select,textarea,a,label,[data-off],[data-penlink],[data-countedfix],[data-count],[data-aeditlink]');
+  if (inner && card.contains(inner)) return;
+  e.preventDefault(); e.stopPropagation(); openAnimalCard(card.dataset.aid);
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const t = e.target;
+  if (!t || !t.closest || /INPUT|SELECT|TEXTAREA|BUTTON/.test(t.tagName || '')) return;
+  const link = t.closest('[data-alink],[data-momopen],[data-goa],[data-newborn],[data-editlogopen],[data-aid]');
+  if (!link) return;
+  const id = link.dataset.alink || link.dataset.momopen || link.dataset.goa || link.dataset.newborn || link.dataset.editlogopen || link.dataset.aid;
+  if (!String(id || '').trim()) return;
+  e.preventDefault(); openAnimalCard(id);
+});
 // تحديث جداول الحفظ فقط بمهلة، بدل loadAll الثقيل بعد كل مولود؛ الفشل لا ينفي حفظاً ثبت
 async function refreshKeys(keys) {
   try {
@@ -1531,7 +1582,7 @@ const ROUTES = {
   guide: { t: 'دليل الاستخدام', back: true, fn: screenGuide },
   sitemap: { t: 'خريطة التطبيق', back: true, fn: screenSiteMap },
 };
-function parseHash() { const raw = (location.hash || '#/home').replace(/^#\//, ''); const p = raw.split('/'); return { name: p[0] || 'home', arg: p[1] }; }
+function parseHash() { const raw = (location.hash || '#/home').replace(/^#\//, ''); const p = raw.split('/'); let arg = p[1]; try { arg = arg == null ? arg : decodeURIComponent(arg); } catch (e) {} return { name: p[0] || 'home', arg }; }
 
 function render() {
   if (!me) return;
@@ -1544,7 +1595,14 @@ function render() {
   document.querySelectorAll('.fab').forEach(f => f.remove()); document.body.classList.remove('has-fab');
   releaseMedia();            // حرّر الكاميرا/الميكروفون عند أي تنقّل (منع تسريب الموارد)
   window.scrollTo(0, 0);
-  r.fn(arg);
+  try { r.fn(arg); } catch (e) {
+    // خطأ رسم شاشة لا يبقى صامتاً فوق القائمة السابقة فيبدو الضغط بلا أثر
+    const msg = (e && e.message) || String(e);
+    try { localStorage.setItem('mrahi_last_open_error', new Date().toISOString() + ' ' + name + '/' + (arg || '') + ' ' + msg); } catch (x) {}
+    view().innerHTML = `<div class="card" style="background:#ffebee"><div class="li-title">⚠️ لم تُفتح الشاشة</div><div class="li-sub">السبب: ${esc(msg)}</div><div class="btn-row" style="margin-top:8px"><button class="btn sm" id="renderRetry">إعادة المحاولة</button><button class="btn sm outline" id="renderAnimals">قائمة الحلال</button></div></div>`;
+    const rt = document.getElementById('renderRetry'); if (rt) rt.addEventListener('click', render);
+    const ra = document.getElementById('renderAnimals'); if (ra) ra.addEventListener('click', () => { setHash('#/animals'); if (location.hash === '#/animals') render(); });
+  }
 }
 function addFab(label, onClick) { document.querySelectorAll('.fab').forEach(f => f.remove()); const f = document.createElement('button'); f.className = 'fab'; f.textContent = label; f.addEventListener('click', onClick); document.body.appendChild(f); document.body.classList.add('has-fab'); }
 
@@ -1618,7 +1676,7 @@ function screenHome() {
   }));
   view().querySelectorAll('[data-sale]').forEach(c => c.addEventListener('click', () => { pendingSaleOnly = true; setHash('#/animals'); }));
   view().querySelectorAll('[data-born]').forEach(c => c.addEventListener('click', () => { pendingNewbornFilter = c.dataset.born; setHash('#/animals'); }));
-  view().querySelectorAll('[data-newborn]').forEach(c => c.addEventListener('click', () => setHash('#/animal/' + c.dataset.newborn)));
+  view().querySelectorAll('[data-newborn]').forEach(c => c.addEventListener('click', () => openAnimalCard(c.dataset.newborn)));
   { const an = document.getElementById('allNewborns'); if (an) an.addEventListener('click', () => setHash('#/newborns')); }
   { const bt = document.getElementById('birthsToggle'); if (bt) bt.addEventListener('click', () => { const body = document.getElementById('birthsBody'); const open = body.hidden; body.hidden = !open; bt.setAttribute('aria-expanded', String(open)); const ar = document.getElementById('birthsArrow'); if (ar) ar.classList.toggle('open', open); }); }
   const q = document.getElementById('q');
@@ -1747,7 +1805,7 @@ function screenAlerts() {
     ${dryOffs.length ? `<div class="card" style="background:#e0f2f1"><h3>🥛 وقت التجفيف قبل الولادة (٧ أيام)</h3>${dryOffs.map(x => row(animalLink(x.a), `${fmtDate(x.due)} (بعد ${x.d} يوم)`)).join('')}</div>` : ''}
     ${showMeds ? `<div class="card click" style="background:#fff3e0" data-go="#/medstock"><h3>📦 مخزون الأدوية واللقاحات (تنبيه)</h3>${lowMeds.length ? `<div class="li-title" style="color:#c62828">نفد/قارب النفاد (${lowMeds.length})</div>${lowMeds.map(medLine).join('')}` : ''}${expMeds.length ? `<div class="li-title" style="color:#e65100;margin-top:6px">قارب/منتهي الصلاحية (${expMeds.length})</div>${expMeds.map(medLine).join('')}` : ''}</div>` : ''}`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
-  view().querySelectorAll('[data-goa]').forEach(c => c.addEventListener('click', () => setHash('#/animal/' + c.dataset.goa)));
+  view().querySelectorAll('[data-goa]').forEach(c => c.addEventListener('click', () => openAnimalCard(c.dataset.goa)));
   bindCards(view());
   view().querySelectorAll('[data-pxgo]').forEach(b => b.addEventListener('click', async () => {
     const [id, destId] = b.dataset.pxgo.split('|').map(n => parseInt(n, 10));
@@ -1970,11 +2028,11 @@ function animalCard(a, extraHtml) {
 }
 
 function bindCards(root) {
-  root.querySelectorAll('[data-alink]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); closeModal(); setHash('#/animal/' + el.dataset.alink); }));
+  root.querySelectorAll('[data-alink]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); openAnimalCard(el.dataset.alink); }));
   root.querySelectorAll('[data-penlink]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); resetAnimalSecondaryFilters(); animalFilter = el.dataset.pentype || ''; animalPenFilter = (el.dataset.pentype ? el.dataset.pentype + '|' : '') + el.dataset.penlink; try { localStorage.setItem('mrahi_f_pen', animalPenFilter); } catch (err) {} setHash('#/animals'); }));
-  root.querySelectorAll('[data-aid]').forEach(c => c.addEventListener('click', () => setHash('#/animal/' + c.dataset.aid)));
+  root.querySelectorAll('[data-aid]').forEach(c => c.addEventListener('click', () => openAnimalCard(c.dataset.aid)));
   root.querySelectorAll('[data-off]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); offspringListModal(parseInt(el.dataset.off, 10)); }));
-  root.querySelectorAll('[data-momopen]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); setHash('#/animal/' + el.dataset.momopen); }));
+  root.querySelectorAll('[data-momopen]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); openAnimalCard(el.dataset.momopen); }));
   root.querySelectorAll('[data-aeditlink]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); closeModal(); setHash('#/animal-edit/' + el.dataset.aeditlink); }));
   root.querySelectorAll('[data-countedfix]').forEach(el => el.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1994,7 +2052,7 @@ function animalListModal(title, list) {
   openModal(title,
     `<div class="muted" style="margin-bottom:6px">${list.length} بهيمة</div>`
     + (list.length ? list.map(o => animalCard(o)).join('') : noItem()),
-    () => { document.querySelectorAll('#modalRoot [data-aid]').forEach(c => c.addEventListener('click', () => { closeModal(); setHash('#/animal/' + c.dataset.aid); })); });
+    () => { document.querySelectorAll('#modalRoot [data-aid]').forEach(c => c.addEventListener('click', () => openAnimalCard(c.dataset.aid))); });
 }
 // ربط الفحل بأبنائه/بناته والإناث اللي لقّحها — بمطابقة نصّية (اسم/رقم) مع حقل «الأب» في المواليد وحقلَي الفحل في التلقيح،
 // لأن father_id (الربط المباشر) غير مُستخدَم فعلياً في أي شاشة إضافة — يبقى الحقل نصّاً حرّاً دائماً (تلقيح من داخل الحظيرة أو خارجها)
@@ -2441,7 +2499,7 @@ function screenArchive() {
   bindTypeChips(screenArchive, () => { archiveStatusFilter = ''; });
   bindFilterPrint('الأرشيف', (animalFilter ? arOf(TYPES, animalFilter) : 'كل الأنواع') + ' • ' + (archiveStatusFilter ? arOf(STATUS, archiveStatusFilter) : 'كل الحالات') + ' • ' + sortBasisLabel(), list);
   view().querySelectorAll('[data-af]').forEach(c => c.addEventListener('click', () => { archiveStatusFilter = c.dataset.af; screenArchive(); }));
-  view().querySelectorAll('[data-aid]').forEach(el => el.addEventListener('click', () => setHash('#/animal/' + el.dataset.aid)));
+  view().querySelectorAll('[data-aid]').forEach(el => el.addEventListener('click', () => openAnimalCard(el.dataset.aid)));
   view().querySelectorAll('[data-arback]').forEach(b => b.addEventListener('click', async (e) => {
     e.stopPropagation();
     const a = animalById(parseInt(b.dataset.arback, 10)); if (a) await quickRevert(a, screenArchive);
@@ -3158,7 +3216,7 @@ function editLogCardHtml(l, showEntity) {
 }
 // ربط أزرار التراجع لأي حاوية بطاقات سجل تعديلات (يُستخدم من ملف البهيمة والسجل الكامل معاً)
 function bindEditLogRevertButtons(box, afterRevert) {
-  box.querySelectorAll('[data-editlogopen]').forEach(el => el.addEventListener('click', () => setHash('#/animal/' + el.dataset.editlogopen)));
+  box.querySelectorAll('[data-editlogopen]').forEach(el => el.addEventListener('click', () => openAnimalCard(el.dataset.editlogopen)));
   box.querySelectorAll('[data-editrevert]').forEach(b => b.addEventListener('click', async (e) => {
     e.stopPropagation();
     if (isEditLocked()) { toast('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة'); return; }
@@ -3197,14 +3255,15 @@ async function screenEditLog() {
 /* ===== سجل البهيمة ===== */
 function screenAnimalDetail(arg) {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
-  const id = parseInt(arg, 10); const a = animalById(id);
-  if (!a) { view().innerHTML = '<div class="center-empty">غير موجودة</div>'; return; }
+  const a = animalById(arg);
+  if (!a) { view().innerHTML = `<div class="card" style="background:#ffebee"><div class="li-title">⚠️ لم تُفتح البطاقة</div><div class="li-sub">سجل البهيمة غير موجود في البيانات المحمّلة الآن — قد حُذفت أو نُقلت لسلة المحذوفات. حدّث الشاشة ثم حاول من القائمة.</div><button class="btn sm" id="detailAnimals" style="margin-top:8px">قائمة الحلال</button></div>`; const db = document.getElementById('detailAnimals'); if (db) db.addEventListener('click', () => setHash('#/animals')); return; }
+  const id = a.id;
   document.getElementById('screenTitle').textContent = a.code || 'سجل البهيمة';
   const offspring = offspringOfAnimal(a).slice().sort((x, y) => (y.birth || '').localeCompare(x.birth || ''));
-  const matings = C.matings.filter(m => m.animal_id === id).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-  const pregs = C.pregnancies.filter(p => p.animal_id === id);
-  const vaccs = C.vaccinations.filter(v => v.animal_id === id).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
-  const treats = C.treatments.filter(t => t.animal_id === id).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const matings = C.matings.filter(m => MrahiLogic.sameAnimalId(m.animal_id, id)).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const pregs = C.pregnancies.filter(p => MrahiLogic.sameAnimalId(p.animal_id, id));
+  const vaccs = C.vaccinations.filter(v => MrahiLogic.sameAnimalId(v.animal_id, id)).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const treats = C.treatments.filter(t => MrahiLogic.sameAnimalId(t.animal_id, id)).sort((x, y) => (y.date || '').localeCompare(x.date || ''));
   const mother = motherAnimalOf(a);
   const father = fatherAnimalOf(a);
   const vtName = (tid) => { const v = C.vaccineTypes.find(x => x.id === tid); return v ? esc(v.name) : 'تطعيم'; };
@@ -3744,7 +3803,7 @@ function screenPregnancies() {
   view().innerHTML = startBtn + bulkBtn + bodyHtml;
   { const sp = document.getElementById('startPreg'); if (sp) sp.addEventListener('click', startPregBulkModal); }
   { const bs = document.getElementById('bulkSonar'); if (bs) bs.addEventListener('click', bulkSonarModal); }
-  view().querySelectorAll('.ptable tr[data-aid]').forEach(tr => { if (tr.dataset.aid) tr.addEventListener('click', () => setHash('#/animal/' + tr.dataset.aid)); });
+  view().querySelectorAll('.ptable tr[data-aid]').forEach(tr => { if (tr.dataset.aid) tr.addEventListener('click', () => openAnimalCard(tr.dataset.aid)); });
   view().querySelectorAll('[data-nope]').forEach(b => b.addEventListener('click', async () => {
     const ok = await guard(async () => { await dbUpdate('pregnancies', parseInt(b.dataset.nope, 10), { status: 'not_confirmed' }, true); });   // تسجيل نتيجة (إضافة) — لا يُقفل
     if (ok) { await loadAll(); screenPregnancies(); }
