@@ -77,7 +77,6 @@ const gestAgeLabel = (m) => {
 const gestAgeOptionsHtml = () => '<option value="">— اختر تقريباً —</option>'
   + GEST_AGE_MONTHS.map(m => { const d = Math.round(m * 30); return `<option value="${d}">${gestAgeLabel(m)} (${d} يوم)</option>`; }).join('');
 const pubertyOf = (t) => (TYPES.find(x => x.k === t) || {}).puberty;   // سن البلوغ (أشهر) أو undefined
-const weaningOf = (t) => (TYPES.find(x => x.k === t) || {}).weaning;   // سن الفطام (أشهر) أو undefined
 
 /* ===== أدوات ===== */
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -239,12 +238,6 @@ function countedStoredText(a) {
   return a.counted === true ? 'الحقل اليدوي المخزن: محتسبة (true)'
     : a.counted === false ? 'الحقل اليدوي المخزن: غير محتسبة (false)'
     : 'الحقل اليدوي المخزن: فارغ (يُحسب بقاعدة العمر/الإعدادات)';
-}
-function countedAnomalyNote(a) {
-  const g = countedAnomalyOf(a);
-  if (!g) return '';
-  const lines = g.map(x => displayText(x) + ': ' + countedLabel(x) + ' — ' + countedStoredText(x)).join('؛ ');
-  return 'تنبيه: بيانات متطابقة (نفس الأم والميلاد/العمر والجنس والنوع والحظيرة والحالة) لكن تختلف في الاحتساب؛ إحداهما خطأ على الأرجح. أصلح بياناتك واجعلها متطابقة متناغمة. الفرق والسبب المخزن: ' + lines + '. لم تُغيَّر بيانات أيٍّ منهما.';
 }
 function identicalAlerts() { return MrahiLogic.identicalSiblingAlerts(C.animals, inHerdCount); }
 function identicalSourceNote(a) {
@@ -560,7 +553,6 @@ const animalById = (id) => C.animals.find(a => a.id === id);
 function displayText(a) { if (!a) return '—'; if (a.code) return String(a.code) + (a.name ? ' • ' + a.name : ''); if (a.name) return String(a.name); return 'غير مرقّمة'; }
 // الرقم المعروض كوسم بشكله ولونه المختارين بدل رقم عادي (قرار المالك 2026-12-26)
 function display(a) { if (!a) return '—'; if (a.code) return tagHtml(a) + (a.name ? ' <span class="tag-name">• ' + esc(a.name) + '</span>' : ''); if (a.name) return esc(a.name); return 'غير مرقّمة'; }
-const internalNo = () => '';
 // رابط لأي بهيمة قابلة للانتقال: الضغط يفتح بطاقتها، ويوقف انتشار الضغط حتى لا يفتح البطاقة الحاوية بدلها
 const animalLink = (a, label) => a ? `<span class="alink" data-alink="${a.id}" role="link" tabindex="0">${label != null ? label : display(a)}</span>` : '—';
 // الأم: بالربط المباشر أولاً، وإلا مطابقة نصّية فريدة (رقم/اسم) لأنثى من نفس النوع
@@ -681,8 +673,6 @@ async function loadAll() {
   maybeRefreshNotifications();   // أفضل جهد، غير مُنتظَرة — تُحدّث إشعارات الجهاز المجدولة إن كان الإذن ممنوحاً
 }
 // خرائط أنواع البهائم: من المفاتيح الإنجليزية إلى الأسماء العربية في التطبيق
-const SP_AR = { sheep: ['نعيم', 'حري', 'نجد', 'غنم'], goat: ['ماعز'], camel: ['إبل'], cattle: ['بقر'] };
-function spAr(enArr) { const out = []; (enArr || []).forEach(s => (SP_AR[s] || []).forEach(a => { if (!out.includes(a)) out.push(a); })); return out; }
 const SMALL_RUM = ['نعيم', 'حري', 'نجد', 'غنم', 'ماعز'];                 // الأغنام بأنواعها والماعز
 const ALL_LIVE = ['إبل', 'نعيم', 'حري', 'نجد', 'غنم', 'ماعز', 'بقر'];   // كل الأنواع
 const SR_CATTLE = SMALL_RUM.concat(['بقر']);                            // أغنام/ماعز + بقر
@@ -999,11 +989,6 @@ async function autoRotateBackup() {
     files.sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
     for (const f of files.slice(10)) await deleteBackupFileSmart(f.name);
   } catch (e) { /* أفضل جهد */ }
-}
-async function refreshAndRender() {
-  showLoading(true); try { await loadAll(); } catch (e) { toast('خطأ تحميل: ' + e.message); } buildNav(); showLoading(false); render(); setTimeout(() => { autoRotateBackup(); }, 3000);
-  // فحص تحديث مكتبة الأدوية/التطعيمات من الإنترنت مرّة واحدة (صامت، لا يعطّل البدء)
-  if (!window._libOnlineChecked) { window._libOnlineChecked = 1; setTimeout(() => { try { updateLibraryFromInternet(false); } catch (e) { /* تجاهل */ } }, 4000); }
 }
 function showLoading(b) { document.getElementById('loading').classList.toggle('hidden', !b); }
 
@@ -2153,7 +2138,6 @@ function loadList(key) { try { return JSON.parse(localStorage.getItem(key) || '[
 function saveList(key, a) { try { localStorage.setItem(key, JSON.stringify(a)); } catch (e) {} }
 const tagColors = () => TAG_COLORS_DEF.concat(loadList('mrahi_tag_colors'));
 const tagShapes = () => TAG_SHAPES_DEF.concat(WASM_SHAPES_DEF, loadList('mrahi_tag_shapes'));
-const strOpts = (arr, current) => [{ k: '', ar: '— بدون —' }].concat((current && !arr.includes(current) ? arr.concat([current]) : arr).map(s => ({ k: s, ar: s })));
 // وسم المالك الفعلي في صورته: أذن عريض أصفر على الأذن — افتراضي كل ترقيم جديد ما لم يختر غيره
 const OWNER_TAG = { tag_color: 'أصفر', tag_shape: 'وسم أذن عريض', tag_place: 'ear' };
 // افتراضي الإضافة: نفس لون وشكل ومكان آخر إضافة، وإلا وسم المالك الأصفر
@@ -5307,7 +5291,6 @@ async function exportCsv() {
    عمداً مقتصر على معلومات لا تخصّ حلالك الخاص (لا بهائم ولا سجلات صحية) — قابلة للمشاركة بأمان مع مربٍّ آخر.
    الاستيراد يُضيف لبياناتك الحالية ولا يستبدلها، ويتجاهل أي عنصر مطابق (نفس الاسم/الرقم) لعنصر لديك أصلاً. */
 // ملف التبادل في المجلد الخارجي نفسه (يُختار مرة واحدة) فيبقى بعد حذف التطبيق، لا داخل مساحته
-const EXCHANGE_DIR = 'mrahi-exchange';
 async function saveExchangeFileSmart(filename, text) {
   return (await saveBackupExternal(filename, text, true)).ok;
 }
@@ -6619,26 +6602,11 @@ function refreshSettingsBadge() {
   const b = document.getElementById('settingsBtn'); if (!b) return;
   b.innerHTML = '☰' + (window.MRAH_APK && window.mrahiUpdateInfo ? '<span class="nav-badge"></span>' : '');
 }
-// الدخول بالجوال أو اسم المستخدم — نبني بريداً داخلياً خفياً لكل حساب.
-const normPhone = (s) => (s || '').replace(/\D/g, '');           // أرقام فقط
-const phoneToEmail = (p) => `${p}@mrahi.app`;                    // بريد داخلي وهمي
-const pinToPass = (pin) => `${pin}@Mrahi`;                       // لاحقة ثابتة لتجاوز حد الطول
-const PIN_RE = /^\d{4}$/;
-// حقل رقم سري مع زر عين لإظهار/إخفاء القيمة
-function pinField(label, id) {
-  return `<div class="field pw">
-    <label>${label}</label>
-    <input id="${id}" type="password" inputmode="numeric" maxlength="4" pattern="\\d*" autocomplete="off">
-    <button type="button" class="eye" data-eye="${id}" aria-label="إظهار/إخفاء الرقم السري">👁</button>
-  </div>`;
-}
 
 // الوضع المحلي: قاعدة بيانات محلية، مستخدم واحد، بلا تسجيل دخول
 async function startLocalMode() {
   window.MRAH_LOCAL = true;
-  document.getElementById('auth').classList.add('hidden');
   sb = window.createMrahLocalClient();
-  document.getElementById('signoutBtn').classList.add('hidden');
   me = { user_id: 'local', full_name: '', role: 'admin', is_active: true, is_sysadmin: true, perms: {}, account_type: 'owner' };
   document.getElementById('app').classList.remove('hidden');
   showLoading(true);

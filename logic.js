@@ -431,7 +431,6 @@
      الحظيرة تظهر تحت نوع البهائم الموجودة فيها فعلاً فقط وبعدد ذلك النوع وحده،
      ولو اشترك نوعان في حظيرة واحدة ظهرت في قسم كل نوع بعدده وحده. الإجمالي
      العام وحده يجمع بعد التفصيل. القسم/السطر الفارغ لا يظهر. */
-  var EXIT_STATUSES = ['sold', 'dead', 'given', 'missing', 'slaughtered'];
   function speciesBreakdown(arr, types, pens, countedFn, followingFn) {
     var typeDefs = (types || []).slice();
     var seen = {};
