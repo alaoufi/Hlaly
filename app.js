@@ -1188,7 +1188,8 @@ function normalizeAnimalWrite(obj, rec) {
   if (!obj) return obj;
   const merged = Object.assign({}, rec || {}, obj);
   if (String(merged.name || '').trim() && !String(merged.code || '').trim() && ['number','none',''].includes(String(merged.idkind || ''))) obj.idkind = 'name';
-  if ((merged.counted === true || merged.counted === false) && !String(merged.counted_reason || '').trim()) { obj.counted = null; obj.counted_changed_at = null; }
+  // لا مسح لاحتساب يدوي قديم بلا سبب عند أي حفظ: counted لا يُكتب إلا بزر
+  // احتساب يدوي، ومسحه صامتاً غيّر أعداد المالك في 1.0.342.
   if (merged.status === 'present' && merged.source === 'born' && merged.joined_date && String(merged.joined_date).slice(0,10) > todayStr() && !String(merged.counted_reason || '').trim()) obj.joined_date = null;
   return obj;
 }
@@ -1663,13 +1664,13 @@ function withdrawalActiveOn(animalId, dateStr) {
 
 /* ===== الرئيسية ===== */
 function screenHome() {
-  const pres = C.animals.filter(a => a.status === 'present');
-  const present = pres.filter(inHerdCount).length;
-  const sold = C.animals.filter(a => a.status === 'sold').length;
-  const forSale = pres.filter(a => MrahiLogic.isForSale(a)).length;
-  const dead = C.animals.filter(a => a.status === 'dead').length;
-  const born = pres.filter(isNewborn);
-  const bornM = born.filter(a => a.sex === 'male').length, bornF = born.filter(a => a.sex === 'female').length;
+  const hs = MrahiLogic.herdStats(C.animals, TYPES, allPens(), inHerdCount, isFollowingMother);
+  const pres = hs.present;
+  const sold = hs.sold.length;
+  const forSale = hs.forSale.length;
+  const dead = hs.dead.length;
+  const born = hs.newborn;
+  const bornM = hs.newbornMale.length, bornF = hs.newbornFemale.length;
   const births = upcomingBirths(), vaccs = upcomingVacc(), treats = activeTreatments();
   const recent = MrahiLogic.recentBirths(pres, isNewborn, 10);
   const hasHerd = can('animals', 'view');
@@ -1682,7 +1683,7 @@ function screenHome() {
     <div class="muted">أهلاً ${esc(me.full_name || '')} • ${roleLabel}</div>
     ${hasHerd ? `<div class="muted" style="font-size:.8rem;margin:2px 0 4px">اضغط أي بطاقة لعرض محتواها</div>
     ${statRow(2, [
-      stat('data-sfilter="present"', present, 'في الحظيرة' + (speciesCountText(pres.filter(inHerdCount)) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres.filter(inHerdCount)) + '</span>' : ''), 'green'),
+      stat('data-sfilter="present"', pres.length, 'موجود كله' + (speciesCountText(pres) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres) + '</span>' : '') + '<br><span style="font-size:.72rem">بالحظيرة ' + hs.counted.length + ' • تابع لأمه ' + hs.following.length + (hs.other.length ? ' • غير محتسَب أخرى ' + hs.other.length : '') + '</span>', 'green'),
       stat('data-go="#/alerts"', births.length, 'ولادات قادمة', 'amber'),
     ])}
     ${statRow(2, [
@@ -1709,7 +1710,7 @@ function screenHome() {
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
   view().querySelectorAll('[data-sfilter]').forEach(c => c.addEventListener('click', () => {
     const s = c.dataset.sfilter;
-    if (s === 'present') { pendingCountedOnly = true; setHash('#/animals'); return; }
+    if (s === 'present') { pendingPresentAll = true; setHash('#/animals'); return; }
     pendingArchiveStatus = s; setHash('#/archive');
   }));
   view().querySelectorAll('[data-sale]').forEach(c => c.addEventListener('click', () => { pendingSaleOnly = true; setHash('#/animals'); }));
@@ -2023,6 +2024,7 @@ let animalShowUncountedOverride = false;
 let pendingNewbornFilter = null;   // 'male'|'female'|'all'|null
 // طلب لمرة واحدة من بطاقة «في الحظيرة» بالرئيسية: يعرض المحتسَبين فقط (inHerdCount) فيتطابق العدد مع رقم البطاقة تماماً
 let pendingCountedOnly = false;
+let pendingPresentAll = false;
 let pendingSaleOnly = false;
 // العرض المؤقت الحالي من بطاقات الرئيسية (لا يُحفظ) — يزول عند مغادرة الحلال أو لمس أي فلتر
 let animalReq = null;
@@ -2394,12 +2396,12 @@ function currentTypePenDesc() {
 
 function screenAnimals() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
-  if (pendingNewbornFilter !== null || pendingCountedOnly || pendingSaleOnly) {
-    const req = pendingSaleOnly ? { kind: 'sale' } : pendingNewbornFilter !== null ? { kind: 'newborn', sex: pendingNewbornFilter } : { kind: 'counted' };
+  if (pendingNewbornFilter !== null || pendingCountedOnly || pendingSaleOnly || pendingPresentAll) {
+    const req = pendingPresentAll ? { kind: 'present' } : pendingSaleOnly ? { kind: 'sale' } : pendingNewbornFilter !== null ? { kind: 'newborn', sex: pendingNewbornFilter } : { kind: 'counted' };
     const applied = MrahiLogic.applyPendingAnimalRequest(null, req);
     const sexAr = req.sex === 'male' ? ' الذكور' : req.sex === 'female' ? ' الإناث' : '';
-    animalReq = Object.assign({ label: req.kind === 'sale' ? '💰 المعدّ للبيع' : req.kind === 'newborn' ? '👶 المواليد' + sexAr : '🏠 المحتسَب في الحظيرة' }, applied);
-    pendingNewbornFilter = null; pendingCountedOnly = false; pendingSaleOnly = false;
+    animalReq = Object.assign({ label: req.kind === 'present' ? '🏠 موجود كله' : req.kind === 'sale' ? '💰 المعدّ للبيع' : req.kind === 'newborn' ? '👶 المواليد' + sexAr : '🏠 المحتسَب في الحظيرة' }, applied);
+    pendingNewbornFilter = null; pendingCountedOnly = false; pendingSaleOnly = false; pendingPresentAll = false;
   }
   const RQ = animalReq;
   const F = RQ ? RQ.state : { type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel, noPenOnly, productionOnly, penId: animalPenFilter, unnumberedOnly, codeSearch: animalCodeSearch };
@@ -2448,26 +2450,34 @@ function screenAnimals() {
   const countedInList = list.filter(inHerdCount).length;
   const followingInList = list.filter(isFollowingMother).length;
   const otherOutInList = list.length - countedInList - followingInList;
-  const countRow = `<div style="margin-bottom:6px"><span class="muted">العدد: ${list.length} • بالحظيرة ${countedInList}${followingInList ? ' • تابع لأمه ' + followingInList : ''}${otherOutInList ? ' • خارج عدد الحظيرة ' + otherOutInList : ''}</span></div>`;
+  const hiddenByFilters = Math.max(0, presentAll.length - list.length);
+  const countRow = `<div style="margin-bottom:6px"><span class="muted">العدد الظاهر: ${list.length} من موجود كله ${presentAll.length}${hiddenByFilters ? ' • مخفي بالفلاتر ' + hiddenByFilters : ''} • بالحظيرة ${countedInList}${followingInList ? ' • تابع لأمه ' + followingInList : ''}${otherOutInList ? ' • خارج عدد الحظيرة ' + otherOutInList : ''}</span></div>`;
   const listHtml = F.unnumberedOnly
     ? speciesBreakdown(list).sections.map(sec => `<div class="li-title" style="margin:14px 2px 6px;color:var(--green)">${esc(sec.label)} (${sec.present.length})</div>` +
         sec.pens.map(pg => `<div class="li-title" style="margin:10px 2px 6px">🏠 ${esc(pg.penName)} (${pg.items.length})</div>` +
-          [['بالحظيرة', pg.items.filter(inHerdCount)], ['تابع لأمه', pg.items.filter(a => !inHerdCount(a))]]
+          [['بالحظيرة', pg.counted], ['تابع لأمه', pg.following], ['غير محتسَب أخرى', pg.other]]
             .filter(([, items]) => items.length)
             .map(([label, items]) => `<div class="muted" style="margin:6px 2px">${label} (${items.length})</div>` + items.map(animalCard).join('')).join('')).join('')).join('')
     : groupedAnimalsHtml(list, animalCard);
-  const activeSecondary = [
-    F.sourceSel.length && F.sourceSel.length < ALL_SOURCES.length,
-    F.sexSel.length && F.sexSel.length < ALL_SEXES.length,
-    F.noPenOnly, F.productionOnly, F.unnumberedOnly, !!F.penId, !!String(F.codeSearch || '').trim(),
-  ].filter(Boolean).length;
+  // الفلتر النشط يُسمّى صريحاً ولو كانت الفلاتر مغلقة: «نشط منها 1» وحدها
+  // أخفت سبب نزول قائمة المالك من موجود 48 إلى ظاهر 19 بلا تفسير.
+  const activeFilterNames = [];
+  if (F.sourceSel.length && F.sourceSel.length < ALL_SOURCES.length) activeFilterNames.push('المصدر: ' + F.sourceSel.map(k => k === 'sale' ? 'معدّ للبيع' : arOf(SOURCE, k)).join('، '));
+  if (F.sexSel.length && F.sexSel.length < ALL_SEXES.length) activeFilterNames.push('الجنس: ' + F.sexSel.map(k => arOf(SEX, k)).join('، '));
+  if (F.productionOnly) activeFilterNames.push('الإنتاج عندي بدون المشترى');
+  if (F.noPenOnly) activeFilterNames.push('بدون حظيرة فقط');
+  if (F.unnumberedOnly) activeFilterNames.push('غير مرقّمة فقط');
+  if (F.penId) activeFilterNames.push('حظيرة محددة');
+  if (String(F.codeSearch || '').trim()) activeFilterNames.push('بحث: ' + F.codeSearch);
+  if (!baseOpts.showUncounted) activeFilterNames.push('غير المحتسَبة مخفية بالإعدادات');
+  const activeSecondary = activeFilterNames.length;
   const filtersToggle = `<div class="acc-head card click" id="filtToggle" style="display:flex;align-items:center;justify-content:space-between">
-      <span class="li-title" style="margin:0">⚙️ فلاتر إضافية (المصدر/الإنتاج/الجنس/الحظيرة)${activeSecondary ? ' — نشط منها ' + activeSecondary : ''} — ${animalFiltersOpen ? 'مفتوحة' : 'مغلقة'}</span>
+      <span class="li-title" style="margin:0">⚙️ فلاتر إضافية${activeSecondary ? ' — نشط: ' + esc(activeFilterNames.join(' • ')) : ' (المصدر/الإنتاج/الجنس/الحظيرة)'} — ${animalFiltersOpen ? 'مفتوحة' : 'مغلقة'}</span>
       <span class="acc-arrow ${animalFiltersOpen ? 'open' : ''}">▸</span></div>`;
+  const clearFiltersBtn = activeSecondary ? '<div class="btn-row" style="margin:8px 0"><button class="btn sm outline" id="clearFilters">✕ مسح الفلاتر النشطة وإظهار موجود كله</button></div>' : '';
   const filtersBody = animalFiltersOpen
-    ? srcChips + prodChip + sexChips + penChip + unnumberedChip +
-      (activeSecondary ? '<div class="btn-row" style="margin:8px 0"><button class="btn sm outline" id="clearFilters">✕ مسح كل الفلاتر الإضافية</button></div>' : '')
-    : '';
+    ? srcChips + prodChip + sexChips + penChip + unnumberedChip + clearFiltersBtn
+    : clearFiltersBtn;
   const savedTypeForPen = animalFilter, savedPenForHtml = animalPenFilter;
   animalFilter = F.type || ''; animalPenFilter = F.penId || '';
   const penHtml = penFilterHtml(); animalFilter = savedTypeForPen; animalPenFilter = savedPenForHtml;
@@ -3365,7 +3375,7 @@ function screenAnimalDetail(arg) {
   }
   const lastBirth = offSummary.lastBirth;
   const fertilityPct = matings.length ? Math.round((parities / matings.length) * 100) : null;
-  const offStats = offspring.length ? `<div class="muted" style="margin:2px 0 6px;font-size:.85rem">🟢 في الحظيرة ${offspring.filter(o => o.status === 'present').length} • 💰 مباعة ${offspring.filter(o => o.status === 'sold').length} • 📉 نافقة ${offspring.filter(o => o.status === 'dead').length} • 🎁 اهداء ${offspring.filter(o => o.status === 'given').length}</div>` : '';
+  const offStats = offspring.length ? `<div class="muted" style="margin:2px 0 6px;font-size:.85rem">🟢 موجود ${offspring.filter(o => o.status === 'present').length} (بالحظيرة ${offspring.filter(o => isHerdMember(o)).length} • تابع لأمه ${offspring.filter(o => isFollowingMother(o)).length}) • 💰 مباعة ${offspring.filter(o => o.status === 'sold').length} • 📉 نافقة ${offspring.filter(o => o.status === 'dead').length} • 🎁 اهداء ${offspring.filter(o => o.status === 'given').length}</div>` : '';
   const offList = offspring.length ? offspringListHtml(offSummary) : noItem();
   // قائمة الإنجاب تحت كفاءة الإنجاب مباشرة (قرار مالك 2026-12-27): نفس
   // القائمة والعدد، وكل مولود يفتح بطاقته وزر تعديله مباشرة. لا قسم إن لا إنجاب.
@@ -5945,6 +5955,8 @@ function renderInspect() {
     const grandHtml = `<div class="card"><h3>الإجمالي العام — بعد التفصيل حسب النوع</h3>
       ${breakdown.present.length ? clickRow('موجود حالياً — ' + speciesCountText(breakdown.present), breakdown.present, 'كل الموجود') : ''}
       ${breakdown.counted.length ? clickRow('🟢 بالحظيرة — ' + speciesCountText(breakdown.counted), breakdown.counted, 'كل المحتسَب بالحظيرة') : ''}
+      ${breakdown.following && breakdown.following.length ? clickRow('👶 تابع لأمه — ' + speciesCountText(breakdown.following), breakdown.following, 'كل التابع لأمه') : ''}
+      ${breakdown.other && breakdown.other.length ? clickRow('غير محتسَب أخرى — ' + speciesCountText(breakdown.other), breakdown.other, 'غير محتسَب أخرى') : ''}
       ${ARCHIVE_STATUSES.filter(st => breakdown.byStatus[st]).map(st => clickRow((STATUS_ICON[st] || '') + ' ' + esc(arOf(STATUS, st)) + ' — ' + speciesCountText(breakdown.byStatus[st]), breakdown.byStatus[st], arOf(STATUS, st) + ' — كل الأنواع')).join('')}
       ${clickRow('إجمالي كل السجلات (كل الحالات، كل الوقت)', A, 'كل السجلات')}
     </div>`;
@@ -6034,7 +6046,7 @@ function renderInspect() {
     body.innerHTML = typeChips
       + `<div class="muted" style="margin:4px 0 8px">إحصائيات <b>${esc(arOf(TYPES, TK))}</b> — كل نوع مستقلّ</div>
       <div class="stats">
-        <div class="stat green"><div class="n">${inHerdT}</div><div class="l">في الحظيرة</div></div>
+        <div class="stat green"><div class="n">${presentT.length}</div><div class="l">موجود كله<br><span style="font-size:.72rem">بالحظيرة ${inHerdT} • تابع لأمه ${presentT.filter(isFollowingMother).length}${presentT.filter(a => !inHerdCount(a) && !isFollowingMother(a)).length ? ' • أخرى ' + presentT.filter(a => !inHerdCount(a) && !isFollowingMother(a)).length : ''}</span></div></div>
         <div class="stat blue"><div class="n">${f}</div><div class="l">إناث (من كل الموجود ${presentT.length})</div></div>
         <div class="stat amber"><div class="n">${m}</div><div class="l">ذكور (من كل الموجود ${presentT.length})</div></div>
       </div>

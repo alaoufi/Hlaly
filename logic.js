@@ -92,11 +92,13 @@
     if (!a || a.status !== 'present') return done(false, 'not_present', 'غير محتسَبة (ليست في الحظيرة)');
     var manualNote = (a.counted_reason ? ' — السبب: ' + a.counted_reason : '') +
       (a.counted_changed_at ? ' — تاريخ التعديل اليدوي: ' + String(a.counted_changed_at).slice(0, 10).replace(/-/g, '/') : '');
-    // تجاوز يدوي صريح فقط إن له سبب مسجل؛ counted قديم بلا سبب لا يحوّل مولود اليوم
-    // إلى عضو حظيرة كامل ولا يخفيه عن تابع لأمه (تناقض لقطة المالك 2026-12-27).
-    var manualExplicit = !!String(a.counted_reason || '').trim();
-    if (manualExplicit && a.counted === true) return done(true, 'manual_in', 'محتسَبة (أُضيفت يدوياً للعدّ' + (a.joined_date && String(a.joined_date).slice(0,10) <= (ctx.today || '9999-12-31') ? '، انضمامها ' + String(a.joined_date).slice(0, 10).replace(/-/g, '/') : '') + manualNote + ')');
-    if (manualExplicit && a.counted === false) return done(false, 'manual_out', 'غير محتسَبة (أُخرجت يدوياً من العدّ' + manualNote + ')');
+    // counted=true/false لا يُكتب إلا بزر احتساب يدوي، فهو تجاوز صريح ولو كان
+    // قديماً بلا سبب مسجل؛ إلغاؤه في 1.0.342 نقل 10 صغار عند المالك من
+    // «بالحظيرة» إلى «تابع» (ماعز 37 إلى 27) فبدت الإحصائيات مضروبة.
+    // السبب الناقص يُنبَّه عليه في جودة البيانات، ولا يُلغى قرار المالك صامتاً.
+    var manualOldNote = String(a.counted_reason || '').trim() ? manualNote : ' — احتساب يدوي قديم بلا سبب مسجل';
+    if (a.counted === true) return done(true, 'manual_in', 'محتسَبة (أُضيفت يدوياً للعدّ' + (a.joined_date && String(a.joined_date).slice(0,10) <= (ctx.today || '9999-12-31') ? '، انضمامها ' + String(a.joined_date).slice(0, 10).replace(/-/g, '/') : '') + manualOldNote + ')');
+    if (a.counted === false) return done(false, 'manual_out', 'غير محتسَبة (أُخرجت يدوياً من العدّ' + manualOldNote + ')');
     var youngThreshold = (rule.mode === 'age' && rule.age) ? rule.age : ctx.matureAge;
     if (a.source === 'born' && a.birth && youngThreshold && age != null && age < youngThreshold)
       return done(false, 'young', 'تتبع أمّها (غير محتسَبة — عمرها ' + age + ' من ' + youngThreshold + ' شهر)');
@@ -361,7 +363,7 @@
       ['sex_purpose', 'غرض ذكر مسجل على أنثى'],
       ['pregnancy_link', 'حمل مرتبط ببهيمة مفقودة أو ذكر، أو حمل تحت المتابعة لبهيمة خرجت من الحظيرة'],
       ['joined_future', 'تاريخ انضمام مستقبلي معروض كانضمام فعلي (المولود تابع حتى البلوغ، وتاريخ البلوغ متوقع لا انضمام)'],
-      ['counted_no_reason', 'احتساب يدوي مخزن بلا سبب — لا يُعتمد تجاوزاً صريحاً لقاعدة العمر حتى يُسجل سببه'],
+      ['counted_no_reason', 'احتساب يدوي قديم بلا سبب مسجل — يبقى معتمداً كما اختاره المالك، وسجّل سببه عند مراجعته'],
       ['purpose_conflict', 'غرض متناقض في الحقلين القديمين (فحل وبيع معاً) — يُحسم باختيار المالك في التعديل'],
       ['name_duplicate', 'اسم مكرر لبهائم موجودة — الاسم معرّف، والتكرار يلخبط البحث والتمييز'],
       ['mother_name_conflict', 'اسم أم نصي يطابق بهيمة غير الأم المرتبطة — قرار الأم للمالك، لا تغيير صامت'],
@@ -502,6 +504,9 @@
     var s = {
       type: '', sourceSel: [], sexSel: [], noPenOnly: false, productionOnly: false, penId: '', unnumberedOnly: false, codeSearch: '',
     };
+    if (req && req.kind === 'present') {
+      return { state: s, onlyRealNewborn: false, onlyCounted: false };
+    }
     if (req && req.kind === 'sale') {
       s.sourceSel = ['sale'];
       return { state: s, onlyRealNewborn: false, onlyCounted: false };
@@ -578,6 +583,12 @@
         }
         penGroups[key].items.push(a);
       });
+      penOrder.forEach(function (k) {
+        var pg = penGroups[k];
+        pg.counted = countedFn ? pg.items.filter(function (a) { return countedFn(a); }) : [];
+        pg.following = followingFn ? pg.items.filter(function (a) { return followingFn(a); }) : [];
+        pg.other = pg.items.filter(function (a) { return pg.counted.indexOf(a) < 0 && pg.following.indexOf(a) < 0; });
+      });
       var penList = penOrder.map(function (k) { return penGroups[k]; }).sort(function (x, y) {
         if ((x.penId == null) !== (y.penId == null)) return x.penId == null ? 1 : -1;
         return String(x.penName).localeCompare(String(y.penName), 'ar');
@@ -586,21 +597,44 @@
         total: items.length, present: present, counted: counted,
         uncounted: present.filter(function (a) { return counted.indexOf(a) < 0; }),
         following: following,
+        other: present.filter(function (a) { return counted.indexOf(a) < 0 && following.indexOf(a) < 0; }),
         exited: items.filter(function (a) { return EXIT_STATUSES.indexOf(a.status) >= 0; }),
         byStatus: byStatus, pens: penList });
     });
     var all = arr || [];
     var presentAll = all.filter(function (a) { return a && a.status === 'present'; });
     var countedAll = countedFn ? presentAll.filter(function (a) { return countedFn(a); }) : [];
+    var followingAll = followingFn ? presentAll.filter(function (a) { return followingFn(a); }) : [];
     var byStatusAll = {};
     EXIT_STATUSES.forEach(function (s) {
       var list = all.filter(function (a) { return a && a.status === s; });
       if (list.length) byStatusAll[s] = list;
     });
     return { sections: sections, total: all.length, items: all, present: presentAll,
-      counted: countedAll, uncounted: presentAll.filter(function (a) { return countedAll.indexOf(a) < 0; }),
+      counted: countedAll, following: followingAll,
+      other: presentAll.filter(function (a) { return countedAll.indexOf(a) < 0 && followingAll.indexOf(a) < 0; }),
+      uncounted: presentAll.filter(function (a) { return countedAll.indexOf(a) < 0; }),
       exited: all.filter(function (a) { return a && EXIT_STATUSES.indexOf(a.status) >= 0; }),
       byStatus: byStatusAll };
+  }
+  /* إحصائيات الحظيرة من تعريف واحد للرئيسية وتفقد الحلال: موجود كله =
+     بالحظيرة (محتسَب) + تابع لأمه + غير محتسَب أخرى إن وجدت، وكل قائمة
+     هنا هي نفسها التي يفتحها ضغط بطاقتها وتطبعها طباعة الفلتر. */
+  function herdStats(arr, types, pens, countedFn, followingFn) {
+    var breakdown = speciesBreakdown(arr, types, pens, countedFn, followingFn);
+    var present = breakdown.present;
+    var following = breakdown.following || [];
+    return {
+      breakdown: breakdown, total: breakdown.total, present: present,
+      counted: breakdown.counted, following: following, other: breakdown.other || [],
+      exited: breakdown.exited, byStatus: breakdown.byStatus,
+      forSale: present.filter(function (a) { return isForSale(a); }),
+      newborn: following,
+      newbornMale: following.filter(function (a) { return a.sex === 'male'; }),
+      newbornFemale: following.filter(function (a) { return a.sex === 'female'; }),
+      sold: (breakdown.byStatus && breakdown.byStatus.sold) || [],
+      dead: (breakdown.byStatus && breakdown.byStatus.dead) || []
+    };
   }
   // الولادات الجديدة: الأحدث ميلاداً أولاً، بعدّ جنس يطابق القائمة الكاملة
   function recentBirths(arr, isNewbornFn, limit) {
@@ -1422,6 +1456,7 @@
     applyPendingAnimalRequest: applyPendingAnimalRequest,
     groupAnimals: groupAnimals,
     speciesBreakdown: speciesBreakdown,
+    herdStats: herdStats,
     recentBirths: recentBirths,
     normalizeFatherName: normalizeFatherName,
     MIRROR_BACKUP_FILE: MIRROR_BACKUP_FILE,

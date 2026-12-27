@@ -1269,9 +1269,11 @@ test('رجوع مولود اليوم مباعاً خطأ: يندمج بالحظ�
     purpose:'sale', designation:'sale', counted:true, joined_date:'2027-04-26' });
   const ctx = { rule:{mode:'age',age:4,sex:'both'}, matureAge:4, ageMonths:()=>0, today:'2026-12-27' };
   const fn = a => L.countedInfo(a, ctx).counted;
-  // قبل الرجوع/بعده بلا سبب يدوي: تابع لأمه لا عضو كامل، رغم counted القديم
-  assert.equal(fn({ ...sold, status:'present' }), false);
-  assert.equal(L.herdPlaceLabel({ ...sold, status:'present' }, fn), 'تابع لأمه');
+  // counted=true لا يُكتب إلا بزر احتساب يدوي، فيبقى معتمداً ولو بلا سبب قديم؛
+  // إلغاؤه في 1.0.342 هو ما نقل صغار المالك من بالحظيرة إلى تابع وغيّر 37 إلى 27.
+  assert.equal(fn({ ...sold, status:'present' }), true);
+  assert.match(L.countedInfo({ ...sold, status:'present' }, ctx).label, /يدوياً.*بلا سبب مسجل/);
+  assert.equal(L.herdPlaceLabel({ ...sold, status:'present' }, fn), 'بالحظيرة');
   // الرجوع + تسمية + غرض فحل + أم مختارة (قرار المالك، هنا 42 كمثال اختبار لا افتراض بياناته)
   const back = { ...sold, ...L.animalStatusPatch('present', sold), name:'فحل2', idkind:'name',
     ...L.purposeFields('male','sire'), mother_id:420, joined_date:null, counted:null };
@@ -1338,4 +1340,54 @@ test('قائمة الإنجاب تحت كفاءته وترتيب نموذج ال
   assert.doesNotMatch(app, /extraToggle|تفاصيل إضافية \(لون البهيمة\)/);
   assert.match(css, /\.edit-actions \{ position: sticky/);
   assert.match(css, /\.form-grid \{ display: grid; grid-template-columns: 1fr 1fr/);
+});
+
+
+test('إحصائيات لقطة المالك: فرق 27/37 إعادة تصنيف لا فقد، وموجود كله مفصل', () => {
+  const pens = [{ id: 1, name: 'الإبل', type: 'camel' }, { id: 2, name: 'الماعز الأولى', type: 'goat' }];
+  const types = [{ k: 'camel', ar: 'إبل' }, { k: 'goat', ar: 'ماعز' }];
+  const arr = [A(1, { type:'camel', sex:'male', pen_id:1, birth:'2020-01-01' })];
+  // ماعز بالغة محتسبة 27
+  for (let i = 0; i < 27; i++) arr.push(A(100 + i, { type:'goat', sex:'female', pen_id:2, birth:'2020-01-01' }));
+  // صغار 20: عشرة احتسبها المالك يدوياً قديماً بلا سبب، وعشرة تابعون
+  for (let i = 0; i < 20; i++) arr.push(A(200 + i, { type:'goat', sex:i < 8 ? 'male' : 'female', source:'born',
+    pen_id:2, birth:'2026-10-01', counted:i < 10 ? true : null,
+    purpose:i < 7 ? 'sale' : '', designation:i < 7 ? 'sale' : '' }));
+  for (let i = 0; i < 6; i++) arr.push(A(300 + i, { type:'camel', sex:'female', status:'sold', sale_date:'2026-01-01' }));
+  for (let i = 0; i < 4; i++) arr.push(A(310 + i, { type:'goat', sex:'female', status:'sold', sale_date:'2026-01-01' }));
+  for (let i = 0; i < 7; i++) arr.push(A(320 + i, { type:'goat', sex:'female', status:'dead', dead_date:'2026-01-01' }));
+  const ctx = { rule:{mode:'age',age:4,sex:'both'}, matureAge:4, ageMonths:b=>b && b.startsWith('2020') ? 80 : 2, today:'2026-12-27' };
+  const fn = a => L.countedInfo(a, ctx).counted;
+  const following = a => L.isFollowingMother(a, fn);
+  const hs = L.herdStats(arr, types, pens, fn, following);
+  const goat = hs.breakdown.sections.find(x => x.type === 'goat');
+  const camel = hs.breakdown.sections.find(x => x.type === 'camel');
+  // قبل 1.0.342 وبعده الموجود واحد: ماعز 47 = 37 بالحظيرة + 10 تابع
+  assert.equal(goat.present.length, 47);
+  assert.equal(goat.counted.length, 37);
+  assert.equal(goat.following.length, 10);
+  assert.equal(goat.other.length, 0);
+  assert.equal(camel.present.length, 1); assert.equal(camel.counted.length, 1);
+  assert.equal(hs.present.length, 48);
+  assert.equal(hs.counted.length, 38);
+  assert.equal(hs.following.length, 10);
+  assert.equal(hs.present.length, hs.counted.length + hs.following.length + hs.other.length);
+  assert.equal(hs.forSale.length, 7);
+  assert.equal(hs.sold.length, 10); assert.equal(hs.dead.length, 7);
+  assert.equal(goat.byStatus.sold.length, 4); assert.equal(camel.byStatus.sold.length, 6);
+  assert.equal(goat.pens[0].items.length, 47);
+  assert.equal(goat.pens[0].counted.length + goat.pens[0].following.length + goat.pens[0].other.length, 47);
+  // ضغط بطاقة موجود كله يعرض الموجود كله بلا فلتر لاصق، وقائمته تطابق العدد
+  const req = L.applyPendingAnimalRequest(null, { kind:'present' });
+  assert.equal(req.onlyCounted, false); assert.equal(req.onlyRealNewborn, false);
+  assert.equal(L.filterAnimals(arr, { ...req.state, showUncounted:true, isNewborn:following }, fn).length, 48);
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname,'..','app.js'),'utf8');
+  assert.match(app, /herdStats\(C\.animals, TYPES, allPens\(\), inHerdCount, isFollowingMother\)/);
+  assert.match(app, /'موجود كله'[\s\S]*بالحظيرة ' \+ hs\.counted\.length[\s\S]*تابع لأمه ' \+ hs\.following\.length/);
+  assert.match(app, /pendingPresentAll = true/);
+  assert.doesNotMatch(app, /obj\.counted = null; obj\.counted_changed_at = null/);
+  // فلتر نشط مغلق يُسمّى صريحاً، والظاهر يُصالح مع موجود كله والمخفي
+  assert.match(app, /activeFilterNames[\s\S]*غير المحتسَبة مخفية بالإعدادات/);
+  assert.match(app, /العدد الظاهر: \$\{list\.length\} من موجود كله \$\{presentAll\.length\}[\s\S]*مخفي بالفلاتر/);
+  assert.match(app, /مسح الفلاتر النشطة وإظهار موجود كله/);
 });
