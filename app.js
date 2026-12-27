@@ -11,7 +11,7 @@ const STATUS = [{ k: 'present', ar: 'موجودة' }, { k: 'sold', ar: 'مباع
 // أيقونة كل حالة (للعرض في القوائم)
 const STATUS_ICON = { present: '🟢', sold: '💰', dead: '📉', given: '🎁', missing: '🔎', slaughtered: '🔪' };
 // حالات الإضافة (كيف دخلت): ولادة/شراء/اهداء
-const SOURCE = [{ k: 'born', ar: 'إنتاج الحظيرة (مولودة عندي)' }, { k: 'purchased', ar: 'مشتراة' }, { k: 'gift', ar: 'اهداء' }, { k: 'unknown', ar: 'مجهول المصدر — يحتاج تصنيفاً' }];
+const SOURCE = [{ k: 'born', ar: 'إنتاج الحظيرة (مولودة عندي)' }, { k: 'purchased', ar: 'مشترى' }, { k: 'gift', ar: 'اهداء' }, { k: 'unknown', ar: 'مجهول المصدر — يحتاج تصنيفاً' }];
 // حالات الإجراء (كيف خرجت): مباعة/نافقة/اهداء (تُعرض عند التعديل فقط)
 const EXIT = [{ k: 'sold', ar: 'مباعة' }, { k: 'dead', ar: 'نافقة' }, { k: 'given', ar: 'اهداء' }, { k: 'missing', ar: 'مفقودة' }, { k: 'slaughtered', ar: 'ذُبحت (استهلاك)' }];
 // غرض الذكر: فحل يبقى للقطيع، أو معدّ للبيع/التسمين
@@ -1610,7 +1610,7 @@ let animalSourceSel = loadFilterArr('mrahi_f_source', ALL_SOURCES.slice());
 if (['born', 'purchased', 'gift', 'sale'].every(k => animalSourceSel.includes(k)) && !animalSourceSel.includes('unknown')) animalSourceSel.push('unknown');
 let animalSexSel = loadFilterArr('mrahi_f_sex', ALL_SEXES.slice());
 let noPenOnly = (() => { try { return localStorage.getItem('mrahi_f_nopen') === '1'; } catch (e) { return false; } })();
-// فلتر سريع: «الإنتاج عندي بدون المشترى» = كل مولودة عند المالك موجودة، محتسبة عضو حظيرة أو تتبع أمها؛ المشتراة والمجهول خارجها
+// فلتر سريع: «الإنتاج عندي بدون المشترى» = كل مولودة عند المالك موجودة، محتسبة عضو حظيرة أو تتبع أمها؛ المشترى والمجهول خارجها
 let productionOnly = (() => { try { return localStorage.getItem('mrahi_f_prod') === '1'; } catch (e) { return false; } })();
 let unnumberedOnly = (() => { try { return localStorage.getItem('mrahi_f_unnumbered') === '1'; } catch (e) { return false; } })();
 let animalCodeSearch = '';
@@ -2002,7 +2002,7 @@ function screenAnimals() {
     return `<div class="chips"><span class="chip ${on ? 'active' : ''}" data-${attr}="1">${cb(on)}${label} (${n})</span></div>`;
   };
   const prodChip = boolChip('prod', F.productionOnly, '👶 الإنتاج عندي بدون المشترى', { productionOnly: true }, { productionOnly: false });
-  const srcDefs = [['born', '👶 إنتاج الحظيرة'], ['purchased', '🛒 مشتراة'], ['gift', '🎁 اهداء'], ['unknown', '❓ مجهول المصدر'], ['sale', '💰 للبيع (المعدّ للبيع)']];
+  const srcDefs = [['born', '👶 إنتاج الحظيرة'], ['purchased', '🛒 مشترى'], ['gift', '🎁 اهداء'], ['unknown', '❓ مجهول المصدر'], ['sale', '💰 للبيع (المعدّ للبيع)']];
   const srcChips = `<div class="chips"><span class="chip ${!F.sourceSel.length ? 'active' : ''}" data-src="">${cb(!F.sourceSel.length)}الكل (${chipCount({ sourceSel: [] })})</span>${srcDefs.map(([k, label]) => {
     const on = F.sourceSel.includes(k);
     const n = chipCount({ sourceSel: MrahiLogic.toggleSelection(F.sourceSel, k) });
@@ -5535,7 +5535,7 @@ function renderInspect() {
     const typeChips = `<div class="chips"><span class="chip ${!entryLogType ? 'active' : ''}" data-etype="">الكل</span>${TYPES.map(t => `<span class="chip ${entryLogType === t.k ? 'active' : ''}" data-etype="${t.k}">${t.ar}</span>`).join('')}</div>`;
     const scoped = entryLogType ? A.filter(a => a.type === entryLogType) : A.slice();
     const arr = scoped.slice().sort((x, y) => (x.created_at || '').localeCompare(y.created_at || '') || x.id - y.id);
-    const srcIcon = { born: '👶 إنتاج الحظيرة', purchased: '🛒 مشتراة', gift: '🎁 اهداء', unknown: '❓ مجهول المصدر — يحتاج تصنيفاً' };
+    const srcIcon = { born: '👶 إنتاج الحظيرة', purchased: '🛒 مشترى', gift: '🎁 اهداء', unknown: '❓ مجهول المصدر — يحتاج تصنيفاً' };
     body.innerHTML = typeChips
       + `<div class="muted" style="margin:4px 0 8px">تسلسل دخول ${arr.length} بهيمة للحلال — من الأقدم للأحدث دخولاً، مع مصدر كل واحدة، لتعرف أصل حلالك كاملاً.</div>`
       + (arr.length ? speciesBreakdown(arr).sections.map(sec => `<div class="li-title" style="margin:14px 2px 6px;color:var(--green)">${esc(sec.label)} (${sec.total})</div>` +
@@ -5598,7 +5598,7 @@ function renderInspect() {
       </div>
       ${(sire || forSale) ? `<div class="card"><h3>♂ الذكور حسب الغرض — ${esc(arOf(TYPES, TK))}</h3>${crow('🐏 فحول للقطيع', presentT.filter(a => a.sex === 'male' && a.purpose === 'sire'))}${crow('💰 معدّ للبيع', presentT.filter(a => MrahiLogic.isForSale(a)))}</div>` : ''}
       ${bornAll.length ? `<div class="card"><h3>👶 الإنتاج عندي بدون المشترى — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('ذكور', bornAll.filter(a => a.sex === 'male'))}${crow('إناث', bornAll.filter(a => a.sex === 'female'))}${crow('غير محدّد الجنس', bornAll.filter(a => a.sex !== 'male' && a.sex !== 'female'))}${crow('المجموع', bornAll)}</div>` : ''}
-      ${boughtAll.length ? `<div class="card"><h3>🛒 المشتراة — ${esc(arOf(TYPES, TK))} منفصلة عن الإنتاج</h3>${crow('ذكور', boughtAll.filter(a => a.sex === 'male'))}${crow('إناث', boughtAll.filter(a => a.sex === 'female'))}${crow('غير محدّد الجنس', boughtAll.filter(a => a.sex !== 'male' && a.sex !== 'female'))}${crow('المجموع', boughtAll)}</div>` : ''}${presentT.filter(a => a.source === 'gift').length ? `<div class="card"><h3>🎁 اهداء — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('المجموع', presentT.filter(a => a.source === 'gift'))}</div>` : ''}${unknownAll.length ? `<div class="card"><h3>❓ مجهول المصدر — ${esc(arOf(TYPES, TK))} يحتاج تصنيفاً</h3>${crow('المجموع', unknownAll)}</div>` : ''}
+      ${boughtAll.length ? `<div class="card"><h3>🛒 المشترى — ${esc(arOf(TYPES, TK))} منفصلة عن الإنتاج</h3>${crow('ذكور', boughtAll.filter(a => a.sex === 'male'))}${crow('إناث', boughtAll.filter(a => a.sex === 'female'))}${crow('غير محدّد الجنس', boughtAll.filter(a => a.sex !== 'male' && a.sex !== 'female'))}${crow('المجموع', boughtAll)}</div>` : ''}${presentT.filter(a => a.source === 'gift').length ? `<div class="card"><h3>🎁 اهداء — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('المجموع', presentT.filter(a => a.source === 'gift'))}</div>` : ''}${unknownAll.length ? `<div class="card"><h3>❓ مجهول المصدر — ${esc(arOf(TYPES, TK))} يحتاج تصنيفاً</h3>${crow('المجموع', unknownAll)}</div>` : ''}
       <div class="card"><h3>🎂 توزيع الأعمار — ${esc(arOf(TYPES, TK))} الموجودة</h3>${crow('صغار (أقل من ٦ أشهر)', withBirth.filter(a => ageMonths(a.birth) < 6))}${crow('من ٦ لـ ١٢ شهر', withBirth.filter(a => { const mo = ageMonths(a.birth); return mo >= 6 && mo < 12; }))}${crow('بالغة (سنة فأكثر)', withBirth.filter(a => ageMonths(a.birth) >= 12))}${crow('بلا تاريخ ميلاد', presentT.filter(a => !a.birth))}</div>
       <div class="card"><h3>📈 مؤشّرات الإنتاج — ${esc(arOf(TYPES, TK))}</h3>${row('معدّل التوائم', twinRate + '%')}${row('متوسط المواليد لكل أم', avgOff)}${row('عدد الأمهات المنتِجة', damCount)}</div>
       ${underNow ? `<div class="card"><h3>⛔ تحت التحريم الآن — ${esc(arOf(TYPES, TK))}</h3>${crow('عدد البهائم', presentT.filter(a => underSet.has(a.id)))}</div>` : ''}
@@ -5635,12 +5635,12 @@ function renderInspect() {
     const section = (g, icon) => `<div id="prod_${g.kind}"><div class="card"><h3>${icon} ${esc(g.label)} (${g.total})</h3>
       <div class="muted">${speciesCountText(g.items) ? speciesCountText(g.items) + ' • ' : ''}ذكور ${g.male} • إناث ${g.female}${g.total - g.male - g.female ? ' • غير محدّد الجنس ' + (g.total - g.male - g.female) : ''} • أعضاء حظيرة محتسبات ${g.counted} • تتبع أمها ${g.following}</div>
       ${filterPrintHtml(g.items)}</div>${g.items.length ? groupedAnimalsHtml(sortAnimals(g.items), card) : '<div class="muted" style="margin:6px 0">لا شيء في هذا التصنيف.</div>'}</div>`;
-    body.innerHTML = `<div class="muted" style="margin:4px 0 8px">الإنتاج عندي بدون المشترى: <b>${prod.total}</b> (محتسبات أعضاء حظيرة ${prod.counted} + تتبع أمها ${prod.following}) • المشتراة منفصلة: <b>${bought.total}</b> • إهداء: <b>${gift.total}</b> • مجهول المصدر يحتاج تصنيفاً: <b>${unknown.total}</b>. المجموع الموجود ${present.length} = ${prod.total} + ${bought.total} + ${gift.total} + ${unknown.total}.</div>`
+    body.innerHTML = `<div class="muted" style="margin:4px 0 8px">الإنتاج عندي بدون المشترى: <b>${prod.total}</b> (محتسبات أعضاء حظيرة ${prod.counted} + تتبع أمها ${prod.following}) • المشترى منفصلة: <b>${bought.total}</b> • إهداء: <b>${gift.total}</b> • مجهول المصدر يحتاج تصنيفاً: <b>${unknown.total}</b>. المجموع الموجود ${present.length} = ${prod.total} + ${bought.total} + ${gift.total} + ${unknown.total}.</div>`
       + section(prod, '👶') + section(bought, '🛒') + (gift.total ? section(gift, '🎁') : '') + (unknown.total ? section(unknown, '❓') : '');
     report.forEach(g => {
       const root = document.getElementById('prod_' + g.kind);
       if (root) bindFilterPrint('تقرير ' + g.label,
-        'الإنتاج عندي بدون المشترى: ' + prod.total + ' • المشتراة منفصلة: ' + bought.total + ' • إهداء: ' + gift.total + ' • مجهول المصدر: ' + unknown.total + ' • هذا القسم: ' + g.label + ' (' + g.total + ')',
+        'الإنتاج عندي بدون المشترى: ' + prod.total + ' • المشترى منفصلة: ' + bought.total + ' • إهداء: ' + gift.total + ' • مجهول المصدر: ' + unknown.total + ' • هذا القسم: ' + g.label + ' (' + g.total + ')',
         sortAnimals(g.items), false, root);
     });
     bindCards(body); return;
@@ -5655,7 +5655,7 @@ function renderInspect() {
   }
   if (inspectTab === 'agefilter') {
     const sexChips = `<div class="chips"><span class="chip ${afSex === 'all' ? 'active' : ''}" data-afs="all">الكل</span><span class="chip ${afSex === 'male' ? 'active' : ''}" data-afs="male">♂ ذكور</span><span class="chip ${afSex === 'female' ? 'active' : ''}" data-afs="female">♀ إناث</span></div>`;
-    const srcChips = `<div class="chips"><span class="chip ${afSrc === 'all' ? 'active' : ''}" data-afsrc="all">كل المصادر</span><span class="chip ${afSrc === 'born' ? 'active' : ''}" data-afsrc="born">👶 مواليد</span><span class="chip ${afSrc === 'purchased' ? 'active' : ''}" data-afsrc="purchased">🛒 مشتراة</span><span class="chip ${afSrc === 'unknown' ? 'active' : ''}" data-afsrc="unknown">❓ مجهول المصدر</span></div>`;
+    const srcChips = `<div class="chips"><span class="chip ${afSrc === 'all' ? 'active' : ''}" data-afsrc="all">كل المصادر</span><span class="chip ${afSrc === 'born' ? 'active' : ''}" data-afsrc="born">👶 مواليد</span><span class="chip ${afSrc === 'purchased' ? 'active' : ''}" data-afsrc="purchased">🛒 مشترى</span><span class="chip ${afSrc === 'unknown' ? 'active' : ''}" data-afsrc="unknown">❓ مجهول المصدر</span></div>`;
     const cmpChips = `<div class="chips" style="margin:0"><span class="chip ${afCmp === 'gt' ? 'active' : ''}" data-afc="gt">أكبر من</span><span class="chip ${afCmp === 'lt' ? 'active' : ''}" data-afc="lt">أصغر من</span></div>`;
     body.innerHTML = `<div class="card">
         <div class="muted" style="font-size:.82rem">الجنس:</div>${sexChips}
@@ -5671,7 +5671,7 @@ function renderInspect() {
       arr = arr.filter(a => { const mo = ageMonths(a.birth); return afCmp === 'gt' ? mo > afMonths : mo < afMonths; }).sort((a, b) => ageMonths(b.birth) - ageMonths(a.birth));
       const noB = present.filter(a => !a.birth && (afSex === 'all' || a.sex === afSex) && (afSrc === 'all' || (afSrc === 'born' ? sourceKindOf(a) === 'production' : sourceKindOf(a) === afSrc))).length;
       const res = document.getElementById('af_result');
-      res.innerHTML = `<div class="card hl"><div class="li-title">النتيجة: ${arr.length} رأس</div><div class="li-sub">${afSex === 'male' ? 'ذكور' : afSex === 'female' ? 'إناث' : 'الكل'} • ${afSrc === 'born' ? 'إنتاج الحظيرة بدون المشترى' : afSrc === 'purchased' ? 'مشتراة' : afSrc === 'unknown' ? 'مجهول المصدر' : 'كل المصادر'} • ${afCmp === 'gt' ? 'أكبر من' : 'أصغر من'} ${afMonths} شهر${noB ? ` • (${noB} بلا ميلاد غير محسوبة)` : ''}</div></div>`
+      res.innerHTML = `<div class="card hl"><div class="li-title">النتيجة: ${arr.length} رأس</div><div class="li-sub">${afSex === 'male' ? 'ذكور' : afSex === 'female' ? 'إناث' : 'الكل'} • ${afSrc === 'born' ? 'إنتاج الحظيرة بدون المشترى' : afSrc === 'purchased' ? 'مشترى' : afSrc === 'unknown' ? 'مجهول المصدر' : 'كل المصادر'} • ${afCmp === 'gt' ? 'أكبر من' : 'أصغر من'} ${afMonths} شهر${noB ? ` • (${noB} بلا ميلاد غير محسوبة)` : ''}</div></div>`
         + (arr.length ? arr.map(a => `<div class="card click" data-aid="${a.id}"><div class="li-title">${display(a)} <span class="muted" style="font-weight:400">🎂 ${ageText(a.birth)}</span></div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div></div>`).join('') : noItem());
       bindCards(res);
     };

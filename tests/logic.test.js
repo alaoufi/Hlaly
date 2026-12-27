@@ -142,13 +142,14 @@ test('فلتر المواليد يستخدم تعريف المولود من ال
   assert.deepEqual(r.map(a => a.id), [1]);
 });
 
-test('الإنتاج عندي بدون المشترى يشمل المحتسَبة وتابعة أمها ويستبعد المشتراة والمجهول', () => {
+test('الإنتاج عندي بدون المشترى يشمل المحتسَبة وتابعة أمها ويستبعد المشترى والمجهول', () => {
   const young = { id: 1, status: 'present', source: 'born', sex: 'male' };
   const grown = { id: 2, status: 'present', source: 'born', sex: 'female' };
   const bought = { id: 3, status: 'present', source: 'purchased', sex: 'female' };
   const unknown = { id: 4, status: 'present', source: '', sex: 'female' };
   const r = L.filterAnimals([young, grown, bought, unknown], { productionOnly: true }, () => true);
   assert.deepEqual(r.map(a => a.id), [1, 2]);
+  assert.equal(L.sourceKindLabel('purchased'), 'مشترى');
 });
 
 test('فلتر حظيرة معينة لا يتداخل مع نوع آخر أو حظيرة أخرى', () => {
@@ -325,7 +326,7 @@ test('فروقات المتعارضة: تاريخ الترقيم والولاد�
   const born = L.conflictDates({ source:'born', birth:'2026-09-18', created_at:'2026-09-20T10:00:00' }, 7);
   assert.equal(born.codeDate, '2026-09-20'); assert.equal(born.codeDateIsEntry, true);
   assert.equal(born.joinedDate, '2027-04-18'); assert.equal(born.joinedKind, 'maturity');
-  // مشتراة: الانضمام بتاريخ الشراء، والترقيم الصريح يقدَّم على الإدخال
+  // مشترى: الانضمام بتاريخ الشراء، والترقيم الصريح يقدَّم على الإدخال
   const bought = L.conflictDates({ source:'purchased', buy_date:'2025-01-05', code_date:'2025-02-01', created_at:'2025-03-01T00:00:00' }, 7);
   assert.equal(bought.codeDate, '2025-02-01'); assert.equal(bought.codeDateIsEntry, false);
   assert.equal(bought.joinedDate, '2025-01-05'); assert.equal(bought.joinedKind, 'buy');
