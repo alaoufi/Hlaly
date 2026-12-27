@@ -1033,4 +1033,13 @@ test('حفظ المولود: مهلة وفشل وإعادة محاولة وفا�
   assert.doesNotMatch(app, /dataset.busy.*15000/);
   assert.match(local, /client_token/);
   assert.match(local, /onblocked/);
+  // إنهاء الحفظ: خروج فوري ثم «تم الحفظ»، والتحديث بالخلفية لا قبل الخروج
+  assert.match(app, /function finishSave\(message, exitFn, refreshFn\)/);
+  assert.match(app, /exitFn\(\).*toast\(message, 4500\)/s);
+  assert.ok(app.includes('finishSave(obj.source'));
+  assert.match(app, /finishSave\('تم الحفظ ✅', goBack/);
+  assert.doesNotMatch(app, /toast\('تم الحفظ ✅'\); await refreshKeys/);
+  assert.ok(!app.includes('await refreshKeys([\'animals\', \'births\', \'pregnancies\']); screenAnimalDetail'));
+  assert.match(app, /لم يثبت الحفظ في قاعدة البيانات/);
+  assert.match(app, /saveErrorMessage\(e\)\), 6500\)/);
 });
