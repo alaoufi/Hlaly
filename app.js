@@ -17,7 +17,7 @@ const EXIT = STATUS;
 // الغرض حقل واحد فقط (قرار مالك 2026-12-27): لا «معدّ للبيع» و«للبيع» معاً.
 // التعريف المركزي في logic.js: canonicalPurpose/purposeFields/purposeLabel —
 // يقرأ القديم ذا الحقلين (purpose+designation) ويكتبهما متزامنين للتوافق.
-const PURPOSE = [{ k: 'sire', ar: '🐏 فحل للقطيع' }, { k: 'sale', ar: '💰 معدّ للبيع' }, { k: 'raise', ar: '🌱 تربية' }];
+const PURPOSE = [{ k: 'sire', ar: '🐏 فحل' }, { k: 'sale', ar: '💰 معدّ للبيع' }, { k: 'raise', ar: '🌱 تربية' }];
 const purposeOptions = (sex) => sex === 'male' ? PURPOSE : PURPOSE.filter(x => x.k !== 'sire');
 const purposeLabelOf = (a) => MrahiLogic.purposeLabel(a);
 // إعادة بناء خيارات الغرض عند تغيير الجنس مع إبقاء المختار إن صلح (فحل لأنثى يصير تربية)
@@ -2920,7 +2920,7 @@ async function migratePensToIds() {
 function screenAnimalEdit(arg) {
   if (!can('animals', 'edit')) { view().innerHTML = noPerm(); return; }
   // نداء خاص من "➕ إضافة فحل داخل المراح" (#/animal-edit/sire) — الفحل ذكر دائماً، فتُضبط الافتراضات مباشرة
-  // (جنس=ذكر، غرض=فحل للقطيع) بدل نموذج إضافة بهيمة عام تبدأ افتراضاته أنثى وتحتاج تصحيحاً يدوياً في كل مرّة.
+  // (جنس=ذكر، غرض=فحل) بدل نموذج إضافة بهيمة عام تبدأ افتراضاته أنثى وتحتاج تصحيحاً يدوياً في كل مرّة.
   const forceSire = arg === 'sire';
   const id = forceSire ? 0 : (parseInt(arg, 10) || 0);
   const a = id ? animalById(id) : null;
@@ -4686,7 +4686,7 @@ function festivalModal(f) {
   });
 }
 
-/* ===== فحول المراح — كل ذكر غرضه «فحل للقطيع» (شراءً أو مولوداً أو تحويلاً) ===== */
+/* ===== فحول المراح — كل ذكر غرضه «فحل» (شراءً أو مولوداً أو تحويلاً) ===== */
 function screenSires() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
   // فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف ولا يظهر هنا إطلاقاً
@@ -4715,7 +4715,7 @@ function screenSires() {
         ${s.ownerPhone ? `<a class="btn sm outline" href="tel:${esc(digitsOnly(s.ownerPhone))}">📞 اتصال</a>` : ''}
         <button class="btn sm outline" data-exedit="${s.id}">تعديل</button><button class="btn sm danger" data-exdel="${s.id}">حذف</button></div>` : ''}
     </div></div>`;
-  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire') + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
+  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire') + `<div class="muted" style="margin:8px 0">الفحول = الذكور المُعيَّنة «🐏 فحل» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
     ${filterPrintHtml(present.concat(extSires))}
     <div class="btn-row" style="margin:8px 0">
@@ -4725,7 +4725,7 @@ function screenSires() {
     ${sortBarHtml(present)}
     ${present.length ? `<div class="card"><h3>🏠 فحول في الحظيرة (${present.length})</h3>${groupedAnimalsHtml(present, card)}</div>` : ''}
     ${extSires.length ? `<div class="card"><h3>🌍 فحول خارج المراح (${extSires.length})</h3>${extSires.map(extCard).join('')}</div>` : ''}
-    <div class="muted" style="font-size:.82rem;margin-top:8px">لتحويل ذكر إلى فحل: افتح سجله ← «✎ تعديل» ← «الغرض» ← «🐏 فحل للقطيع». فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف.<br>الأبناء/البنات والإناث الملقَّحة تُحسَب بمطابقة اسم/رقم الفحل مع حقل «الأب» — راجِعها لو تشابهت الأسماء بين فحلين. عند تسجيل تلقيح، يمكن اختيار أي فحل (داخل أو خارج المراح) من القائمة.</div>`;
+    <div class="muted" style="font-size:.82rem;margin-top:8px">لتحويل ذكر إلى فحل: افتح سجله ← «✎ تعديل» ← «الغرض» ← «🐏 فحل». فحل خرج من الحظيرة (بيع/نفوق/اهداء/فقد/ذبح) ينتقل إلى 🗄️ الأرشيف.<br>الأبناء/البنات والإناث الملقَّحة تُحسَب بمطابقة اسم/رقم الفحل مع حقل «الأب» — راجِعها لو تشابهت الأسماء بين فحلين. عند تسجيل تلقيح، يمكن اختيار أي فحل (داخل أو خارج المراح) من القائمة.</div>`;
   bindCards(view());
   bindSortBar(screenSires);
   bindTypeChips(screenSires, () => { animalPenFilter = ''; try { localStorage.setItem('mrahi_f_pen', ''); } catch (e) {} }); bindPenFilter(screenSires);
@@ -5200,7 +5200,7 @@ function screenSiteMap() {
       ${navStep('🏠', 'الرئيسية', 'لوحة الحالة — ملخّص، بحث سريع، إحصاءات قابلة للنقر', '#/home')}
       ${navStep('🐑', 'الحلال', 'الحلال الموجود حالياً في الحظيرة فقط، بمرشّحات (نوع/مصدر/جنس) — الخارج (بيع/نفوق/اهداء/فقد/ذبح) في 🗄️ الأرشيف', '#/animals')}
       ${navStep('♀️', 'الإناث', 'البالغات سنّ النضج فقط — إحصائيات وفلتر (ملقّحة/معها مواليد/لم تُلقّح)', '#/females')}
-      ${navStep('🐏', 'الفحول', 'فحول القطيع باسمها — أبناؤهم وبناتهم والإناث الملقَّحة. وفيها أيضاً قسم «🌍 فحول خارج المراح» وسلسلة النسب', '#/sires')}
+      ${navStep('🐏', 'الفحول', 'الفحول باسمها — أبناؤهم وبناتهم والإناث الملقَّحة. وفيها أيضاً قسم «🌍 فحول خارج المراح» وسلسلة النسب', '#/sires')}
       ${navStep('👶', 'المواليد', 'الصغار غير المحتسَبين بعد — إحصائيات وفلتر جنس/عمر', '#/newborns')}
       <div class="muted" style="font-size:.8rem;margin-top:8px">📷 كل بهيمة لها تبويب «الوسائط» في سجلّها (صور/فيديو/صوت). شارتا 💉 التطعيم و⛔ التحريم تظهران على كل بطاقة بهيمة.</div>
     </div>

@@ -437,7 +437,7 @@
     };
   }
   function purposeLabel(a) {
-    return { sire: '🐏 فحل للقطيع', sale: '💰 معدّ للبيع', raise: '🌱 تربية' }[canonicalPurpose(a)] || '';
+    return { sire: '🐏 فحل', sale: '💰 معدّ للبيع', raise: '🌱 تربية' }[canonicalPurpose(a)] || '';
   }
   function isForSale(a) { return canonicalPurpose(a) === 'sale'; }
 

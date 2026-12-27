@@ -1122,6 +1122,8 @@ test('الغرض حقل واحد: قراءة القديم ذي الحقلين ب
   // سيناريو المالك: ذكر purpose=sale وdesignation=sale معاً = غرض واحد «معدّ للبيع»
   assert.equal(L.canonicalPurpose({ sex: 'male', purpose: 'sale', designation: 'sale' }), 'sale');
   assert.equal(L.purposeLabel({ sex: 'male', purpose: 'sale', designation: 'sale' }), '💰 معدّ للبيع');
+  // قرار مالك 2026-12-27: غرض الفحل يظهر «فحل» فقط
+  assert.equal(L.purposeLabel({ sex: 'male', purpose: 'sire', designation: 'raise' }), '🐏 فحل');
   // كل تركيبات القديم
   assert.equal(L.canonicalPurpose({ sex: 'male', purpose: 'sire', designation: 'sale' }), 'sire');
   assert.equal(L.canonicalPurpose({ sex: 'male', purpose: 'sale', designation: 'raise' }), 'sale');
@@ -1149,6 +1151,11 @@ test('الغرض حقل واحد: قراءة القديم ذي الحقلين ب
   assert.equal((app.match(/purposeFields\(/g) || []).length >= 6, true);
   // العرض واحد: بطاقة/تفاصيل/مشاركة/تعارض من purposeLabelOf
   assert.equal((app.match(/purposeLabelOf\(a\)/g) || []).length >= 4, true);
+  // لا عبارة «فحل للقطيع» في الواجهة أو الدليل
+  const guide = require('node:fs').readFileSync(__dirname + '/../guide.js', 'utf8');
+  const logic = require('node:fs').readFileSync(__dirname + '/../logic.js', 'utf8');
+  assert.doesNotMatch(app + guide + logic, /فحل للقطيع|فحول القطيع/);
+  assert.match(app, /k: 'sire', ar: '🐏 فحل'/);
 });
 
 test('حفظ أم 27: لا تعطيل زر في الالتقاط، وبدء مرصود، وفشل صريح لا صامت', () => {
