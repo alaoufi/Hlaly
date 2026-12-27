@@ -247,25 +247,25 @@ test('طباعة فلتر TXT: عدد وتوزيع وحقول فارغة محذ�
   assert.doesNotMatch(txt, /ملاحظات/);
 });
 
-test('تفصيل طباعة الفلتر: عدد الإنجاب وقائمة إنتاجه مرقّمًا وغير مرقّم، بلا صفر مضلل', () => {
-  const animals=[{id:1,code:'١٠٠'},{id:2,mother_id:1,sex:'female',_age:'٣ أشهر'},{id:3,mother_id:1,code:'١٠١',sex:'male',_age:'سنة'},{id:4,mother_id:1,sex:'male'}];
+test('تفصيل طباعة الفلتر مختصر جداً: جنس وأم وبالحظيرة/تابعة لأمها وعمر، وإنجاب سطر واحد إن وُجد', () => {
   const sex=x=>x.sex==='female'?'أنثى':'ذكر';
-  assert.deepEqual(L.filterPrintDetail(animals[0],animals,null,'',sex),
-    [['رقمها','١٠٠'],['عدد الإنجاب',3],
-     ['الإنتاج المرقّم (1)','رقم ١٠١ • ذكر • العمر سنة'],
-     ['الإنتاج غير المرقّم — التابع (2)','غير مرقّمة • أنثى • العمر ٣ أشهر؛ غير مرقّمة • ذكر']]);
-  // حالة المالك: رقم 22 إنجابها 1 والتابع صفر — الإنتاج مرقّم وخارج الحظيرة فيظهر بنفسه وحالته
-  const herd=[{id:1,code:'22'},{id:2,mother_id:1,code:'55',sex:'female',_age:'سنتان',status:'sold'}];
-  const st=x=>({sold:'مباعة',dead:'نافقة'})[x.status]||'';
-  assert.deepEqual(L.filterPrintDetail(herd[0],herd,null,'',sex,st),
-    [['رقمها','22'],['عدد الإنجاب',1],['الإنتاج المرقّم (1)','رقم 55 • أنثى • العمر سنتان • مباعة']]);
-  // بلا إنجاب: العدد صفر وحده، لا قسما إنتاج فارغان
-  assert.deepEqual(L.filterPrintDetail({id:7,code:'7'},herd,null,'',sex,st),
-    [['رقمها','7'],['عدد الإنجاب',0]]);
-  assert.deepEqual(L.filterPrintDetail({id:9,mother_name:''},animals,{code:'٩٩'},'٣ أشهر',sex),
-    [['رقم الأم','٩٩'],['العمر','٣ أشهر'],['عدد الإنجاب',0]]);
-  const txt=L.filterPrintText('الحلال','',[{title:'غير مرقّمة',groups:[],fields:L.filterPrintDetail({id:9},animals,null,'',sex)}],'');
-  assert.doesNotMatch(txt,/رقم الأم|العمر/);
+  const st=x=>({sold:'مباعة',dead:'نافقة',present:'موجودة'})[x.status]||'';
+  const place=x=>L.herdPlaceLabel(x, a=>a._counted!==false);
+  // مثال المالك: غير مرقّمة ماعز أنثى أمها 36 تابعة لأمها عمرها 3 شهر
+  const kid={id:2,sex:'female',source:'born',status:'present',code:'',mother_id:36,_counted:false};
+  assert.deepEqual(L.filterPrintDetail(kid,[kid],{code:'36'},'3 شهر',sex,st,null,place),
+    [['الجنس','أنثى'],['الأم','36'],['الحالة','تابعة لأمها'],['العمر','3 شهر']]);
+  const txt=L.filterPrintText('الحلال','ماعز • غير مرقّمة فقط',[{title:'غير مرقّمة',groups:{'النوع':'ماعز','الحظيرة':'الماعز الأولى','الجنس':'أنثى','الحالة':'تابعة لأمها'},fields:L.filterPrintDetail(kid,[kid],{code:'36'},'3 شهر',sex,st,null,place)}],'2026/12/27');
+  assert.match(txt,/1\. غير مرقّمة\n   الجنس: أنثى\n   الأم: 36\n   الحالة: تابعة لأمها\n   العمر: 3 شهر/);
+  assert.doesNotMatch(txt,/المصدر|الاحتساب|عضو حظيرة|من 4 شهر|احتسابها/);
+  assert.match(txt,/التوزيع حسب الحالة: تابعة لأمها: 1/);
+  // مرقّمة بالحظيرة مع إنجاب: سطر إنجاب واحد مختصر، لا قسمان ولا صفر مضلل
+  const herd=[{id:1,code:'22',sex:'female',status:'present',_counted:true},{id:2,mother_id:1,code:'55',sex:'female',_age:'سنتان',status:'sold'}];
+  assert.deepEqual(L.filterPrintDetail(herd[0],herd,null,'',sex,st,null,place),
+    [['الجنس','أنثى'],['الحالة','بالحظيرة'],['الإنجاب (1)','رقم 55 • أنثى • العمر سنتان • مباعة']]);
+  // بلا إنجاب لا سطر إنجاب أصلاً
+  assert.deepEqual(L.filterPrintDetail({id:7,code:'7',sex:'male',status:'present',_counted:true},herd,null,'',sex,st,null,place),
+    [['الجنس','ذكر'],['الحالة','بالحظيرة']]);
 });
 
 test('فلتر غير مرقّمة والبحث في الرقم بأعداد تطابق القائمة', () => {
@@ -578,7 +578,7 @@ test('علاقات مركزية: قعود إبل وأم/أب نصّي فريد �
   assert.equal(ids(L.sortAnimals([arr[3], arr[2]], 'offspring', 'desc', idx.counts))[0], 3);
   // طباعة الإنتاج من نفس العلاقة
   const detail = L.filterPrintDetail(arr[2], arr, null, '', x => x.sex === 'male' ? 'ذكر' : 'أنثى', null, idx);
-  assert.deepEqual(detail[1], ['عدد الإنجاب', 2]);
+  assert.equal(detail.at(-1)[0], 'الإنجاب (2)');
 });
 
 test('تشابه الأسماء/الأرقام أو اختلاف النوع: لا رابط ولا عدّ إنتاج', () => {
@@ -738,12 +738,13 @@ test('فلتر غير مرقّمة المالك: 15 = 8 أنثى + 7 ذكر، و
   const fu = asc.findIndex(a => !fn(a));
   assert.deepEqual(births(asc.slice(fu)), births(asc.slice(fu)).slice().sort().reverse());
   // طباعة بنفس الترتيب والتوزيع يجمع للعدد
-  const rows = sorted.map(a => ({ title: 'غير مرقّمة', groups: { 'النوع': 'ماعز', 'الجنس': a.sex === 'female' ? 'أنثى' : 'ذكر', 'الاحتساب': fn(a) ? 'محتسَبة' : 'غير محتسَبة' },
-    fields: [['الاحتساب', L.countedInfo(a, { ...ctxGoat, ageMonths: () => 3 }).label]] }));
-  const text = L.filterPrintText('الحلال', 'ماعز • غير مرقّمة فقط • الترتيب: المحتسَبة أولاً ثم غير المحتسَبة، وداخل كل مجموعة العمر', rows, '2026/12/27');
+  const rows = sorted.map(a => ({ title: 'غير مرقّمة', groups: { 'النوع': 'ماعز', 'الجنس': a.sex === 'female' ? 'أنثى' : 'ذكر', 'الحالة': L.herdPlaceLabel(a, fn) },
+    fields: [['الحالة', L.herdPlaceLabel(a, fn)]] }));
+  const text = L.filterPrintText('الحلال', 'ماعز • غير مرقّمة فقط • الترتيب: بالحظيرة ثم تابع لأمه، وداخل كل مجموعة العمر', rows, '2026/12/27');
   assert.match(text, /العدد: 15/);
   assert.match(text, /التوزيع حسب الجنس: أنثى: 8 • ذكر: 7/);
-  assert.match(text, new RegExp('التوزيع حسب الاحتساب: غير محتسَبة: ' + sorted.filter(a => !fn(a)).length + ' • محتسَبة: ' + sorted.filter(fn).length));
+  assert.match(text, new RegExp('التوزيع حسب الحالة: بالحظيرة: ' + sorted.filter(fn).length));
+  assert.doesNotMatch(text, /الاحتساب|المصدر|عضو حظيرة/);
 });
 test('تدقيق موسع يكشف فئات فاتت فحص الأعداد: علاقات وتواريخ وحالة ومعرّف وحمل', () => {
   const animals = [
@@ -805,7 +806,8 @@ test('تنبيه تطابق أم 34 وإصلاحه بخيارَي المالك: 
   const modal = app.slice(app.indexOf('function countedFixModal'), app.indexOf('function countedFixModal') + 5000);
   assert.ok(modal.indexOf('saveManualBackupExternal') < modal.indexOf("dbUpdate('animals'"));
   assert.match(modal, /if \(!bk\.ok\)[\s\S]*لم يُنفَّذ الإصلاح الجماعي/);
-  assert.match(app, /تنبيه: بيانات متطابقة لكن تختلف في الاحتساب؛ إحداهما خطأ على الأرجح\. أصلح بياناتك واجعلها متطابقة متناغمة/);
+  assert.match(app, /متطابقة وتختلف في الاحتساب — أصلحها/); // مختصر في القائمة والطباعة
+  assert.match(app, /إحداهما خطأ على الأرجح\. أصلح بياناتك واجعلها متطابقة متناغمة/); // التفصيل في بطاقة البهيمة
 });
 test('أنماط متطابقة أخرى بحذر: اختلاف المصدر ينبّه، والغرض والترقيم لا إنذار كاذب، وحقول السبب تنجو من الاستعادة', () => {
   const base = { type: 'goat', sex: 'male', source: 'born', mother_id: 9, pen_id: 2, birth: '2026-01-01' };
@@ -856,4 +858,23 @@ test('المحتسَبة عضو حظيرة كامل بلا انعزال، وغي
   assert.match(app, /function isNewborn\(a\) \{ return isFollowingMother\(a\); \}/);
   assert.match(app, /الإنتاج عندي بدون المشترى/);
   assert.doesNotMatch(app, /a\.source \|\| 'purchased'/);
+});
+
+test('وسم المكان المختصر وعدد الحظيرة: بالحظيرة يدخل، تابع لأمه لا يدخل', () => {
+  const fn = (a) => L.countedInfo(a, { ...ctxGoat, ageMonths: () => 3 }).counted;
+  const arr = [
+    A(1, { type:'goat', sex:'female', source:'born', code:'', mother_id:36, birth:'2026-09-27' }),
+    A(2, { type:'goat', sex:'male', source:'born', code:'', mother_id:36, birth:'2026-09-27' }),
+    A(3, { type:'goat', sex:'female', source:'born', code:'', mother_id:36, birth:'2026-09-27', counted:true }),
+    A(4, { type:'goat', sex:'female', source:'purchased', code:'9', counted:false }),
+    A(5, { type:'goat', sex:'female', source:'purchased', code:'10', status:'sold' }),
+  ];
+  assert.equal(L.herdPlaceLabel(arr[0], fn), 'تابعة لأمها');
+  assert.equal(L.herdPlaceLabel(arr[1], fn), 'تابع لأمه');
+  assert.equal(L.herdPlaceLabel(arr[2], fn), 'بالحظيرة');
+  assert.equal(L.herdPlaceLabel(arr[3], fn), 'خارج عدد الحظيرة');
+  assert.equal(L.herdPlaceLabel(arr[4], fn), '');
+  const present = arr.filter(a => a.status === 'present');
+  assert.equal(present.filter(a => L.herdPlaceLabel(a, fn) === 'بالحظيرة').length, present.filter(fn).length);
+  assert.equal(present.filter(fn).length, 1);
 });

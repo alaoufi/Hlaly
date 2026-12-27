@@ -135,6 +135,17 @@
   function isFollowingMother(a, countedFn) {
     return !!a && a.status === 'present' && a.source === 'born' && !countedFn(a);
   }
+  /* وسم المكان المختصر المعتمد من المالك 2026-12-27 للقوائم والطباعة والمشاركة:
+     «بالحظيرة» وحدها للمحتسَبة (تدخل عدد الحظيرة)، و«تابعة لأمها/تابع لأمه»
+     لغير المحتسَبة المولودة (لا تدخل عدد الحظيرة). غير المحتسَبة لسبب آخر
+     «خارج عدد الحظيرة» بصدق، والخارجة من الحظيرة بلا وسم مكان. السبب والتفصيل
+     يبقيان في بطاقة البهيمة من countedInfo، لا في القائمة. */
+  function herdPlaceLabel(a, countedFn) {
+    if (!a || a.status !== 'present') return '';
+    if (countedFn(a)) return 'بالحظيرة';
+    if (isFollowingMother(a, countedFn)) return a.sex === 'male' ? 'تابع لأمه' : 'تابعة لأمها';
+    return 'خارج عدد الحظيرة';
+  }
   /* تقرير الإنتاج بدون المشترى: الموجودة حالياً مصنفة إنتاج/مشتراة/إهداء/مجهول،
      وكل مجموعة بعددها وقائمتها ومحتسباتها وتابعات أمها وذكورها وإناثها. */
   function productionReport(arr, countedFn) {
@@ -561,26 +572,25 @@
   // وغير مرقّم بالجنس والعمر والحالة إن خرج من الحظيرة — لا «التابع صفر» مضلل إن كان
   // الإنتاج مرقّمًا أو مباعًا/نافقًا، فالقسم الفارغ لا يظهر أصلًا (2026-12-27: رقم 22
   // إنجابها 1 والتابع صفر، فأين الإنجاب؟). وغير المرقّمة برقم أمها وعمرها إن وجد.
-  function filterPrintDetail(a, animals, mother, age, sexOf, statusOf, index) {
+  function filterPrintDetail(a, animals, mother, age, sexOf, statusOf, index, placeOf) {
     var offspring = a ? offspringOf(a, animals, index) : [];
     var describe = function(x){
       var code = String(x.code || '').trim();
       return [code ? 'رقم ' + code : 'غير مرقّمة',
         sexOf ? sexOf(x) : '',
         x._age ? 'العمر ' + x._age : '',
-        (statusOf && x.status && x.status !== 'present') ? statusOf(x) : ''].filter(Boolean).join(' • ');
+        x.status === 'present' ? (placeOf ? placeOf(x) : '') : (statusOf ? statusOf(x) : '')].filter(Boolean).join(' • ');
     };
-    var numbered = offspring.filter(function(x){ return String(x.code || '').trim(); });
-    var unnumbered = offspring.filter(function(x){ return !String(x.code || '').trim(); });
+    // طباعة مختصرة جداً بقرار المالك: جنس، أم إن وجدت، بالحظيرة/تابعة لأمها، عمر.
+    // لا مصدر ولا شرح احتساب ولا حظيرة مكررة؛ الإنجاب سطر واحد إن وُجد فقط.
     var fields = [];
-    if (String((a && a.code) || '').trim()) fields.push(['رقمها', a.code]);
-    else {
-      fields.push(['رقم الأم', mother ? (mother.code || mother.name || '') : ((a && a.mother_name) || '')]);
-      fields.push(['العمر', age || '']);
-    }
-    fields.push(['عدد الإنجاب', offspring.length]);
-    if (numbered.length) fields.push(['الإنتاج المرقّم (' + numbered.length + ')', numbered.map(describe).join('؛ ')]);
-    if (unnumbered.length) fields.push(['الإنتاج غير المرقّم — التابع (' + unnumbered.length + ')', unnumbered.map(describe).join('؛ ')]);
+    if (sexOf && a) fields.push(['الجنس', sexOf(a)]);
+    var motherText = mother ? (mother.code || mother.name || '') : ((a && a.mother_name) || '');
+    if (motherText) fields.push(['الأم', motherText]);
+    var place = a && a.status === 'present' ? (placeOf ? placeOf(a) : '') : (statusOf && a ? statusOf(a) : '');
+    if (place) fields.push(['الحالة', place]);
+    if (age) fields.push(['العمر', age]);
+    if (offspring.length) fields.push(['الإنجاب (' + offspring.length + ')', offspring.map(describe).join('؛ ')]);
     return fields;
   }
 
@@ -885,6 +895,7 @@
     sourceKindLabel: sourceKindLabel,
     isHerdMember: isHerdMember,
     isFollowingMother: isFollowingMother,
+    herdPlaceLabel: herdPlaceLabel,
     productionReport: productionReport,
     countedAnomalyGroups: countedAnomalyGroups,
     identicalSiblingGroups: identicalSiblingGroups,
