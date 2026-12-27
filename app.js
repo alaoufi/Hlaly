@@ -90,8 +90,8 @@ function addDays(d, n) { if (!d) return null; const x = new Date(d + 'T00:00:00'
 function addMonths(d, n) { if (!d || n == null) return null; const x = new Date(d + 'T00:00:00'); x.setMonth(x.getMonth() + n); return x.toISOString().slice(0, 10); }
 function daysUntil(d) { if (!d) return null; return Math.round((new Date(d + 'T00:00:00') - new Date(todayStr() + 'T00:00:00')) / 86400000); }
 // عمر تقريبي نصّي من تاريخ الميلاد (سنة/شهر)
-function ageMonths(birth) { if (!birth) return null; const b = new Date(birth + 'T00:00:00'), n = new Date(todayStr() + 'T00:00:00'); let m = (n.getFullYear() - b.getFullYear()) * 12 + (n.getMonth() - b.getMonth()); if (n.getDate() < b.getDate()) m--; return m < 0 ? 0 : m; }
-function ageText(birth) { const m = ageMonths(birth); if (m == null) return null; if (m === 0) { const d = Math.max(0, -daysUntil(birth)); return d === 0 ? 'اليوم' : d === 1 ? 'يوم واحد' : d + ' يوم'; } const y = Math.floor(m / 12), mo = m % 12; if (y && mo) return `${y} سنة و${mo} شهر`; if (y) return `${y} سنة`; return `${mo} شهر`; }
+function ageMonths(birth, end) { if (!birth) return null; const b = new Date(String(birth).slice(0,10) + 'T00:00:00'), n = new Date((end ? String(end).slice(0,10) : todayStr()) + 'T00:00:00'); if (n < b) return null; let m = (n.getFullYear() - b.getFullYear()) * 12 + (n.getMonth() - b.getMonth()); if (n.getDate() < b.getDate()) m--; return m < 0 ? 0 : m; }
+function ageText(birth, end) { const m = ageMonths(birth, end); if (m == null) return null; if (m === 0) { const d = Math.max(0, Math.round((new Date((end ? String(end).slice(0,10) : todayStr()) + 'T00:00:00') - new Date(String(birth).slice(0,10) + 'T00:00:00')) / 86400000)); return d === 0 ? 'اليوم' : d === 1 ? 'يوم واحد' : d + ' يوم'; } const y = Math.floor(m / 12), mo = m % 12; if (y && mo) return `${y} سنة و${mo} شهر`; if (y) return `${y} سنة`; return `${mo} شهر`; }
 // عمر حدّ البلوغ (احتساب المولود) في الحظيرة (لكل نوع، بالأشهر): أصغر منه «يتبع أمّه» ولا يُعدّ في «في الحظيرة» (لكن يبقى ظاهراً)
 function loadCountAge() { try { const v = JSON.parse(localStorage.getItem('mrahi_count_age')); return (v && typeof v === 'object') ? v : {}; } catch (e) { return {}; } }
 function saveCountAge(o) { try { localStorage.setItem('mrahi_count_age', JSON.stringify(o || {})); } catch (e) {} }
@@ -205,6 +205,13 @@ function sourceLabelOf(a) { return MrahiLogic.sourceKindLabel(sourceKindOf(a)); 
 function countedLabel(a) { return countedInfoOf(a).label; }
 // وسم المكان المختصر المعتمد: بالحظيرة / تابعة لأمها (تابع لأمه) — القوائم والطباعة والمشاركة
 function placeLabel(a) { return MrahiLogic.herdPlaceLabel(a, inHerdCount); }
+// الخارج سجل تاريخي متوقف: عمره عند الخروج فقط، لا عمر جارٍ ولا احتساب ولا حظيرة حالية
+const isExited = (a) => MrahiLogic.isExited(a);
+const exitDateOf = (a) => MrahiLogic.exitDateOf(a);
+const exitAgeLabel = (a) => MrahiLogic.exitAgeLabel(a);
+const ageTextOf = (a) => a && a.birth ? ageText(a.birth, isExited(a) ? exitDateOf(a) : null) : null;
+const ageLabelOf = (a) => isExited(a) ? exitAgeLabel(a) : 'العمر';
+const ageLineOf = (a) => { const t = ageTextOf(a); return t ? ageLabelOf(a) + ' ' + t : ''; };
 function countedAnomalyShort(a) { return countedAnomalyOf(a) ? '⚠️ متطابقة وتختلف في الاحتساب — أصلحها من بطاقتها' : ''; }
 function identicalSourceShort(a) { return identicalSourceNote(a) ? '⚠️ متطابقة وتختلف في المصدر — أصلحها من بطاقتها' : ''; }
 // شقيقات بنفس الأم والميلاد والجنس والنوع والحالة واحتساب مختلف: تُكشف ولا تُخفى ولا تُعدَّل صامتاً
@@ -592,24 +599,24 @@ function conflictCard(a) {
   const rows = [
     d.codeDate ? row('🏷️ تاريخ الترقيم', fmtDate(d.codeDate) + (d.codeDateIsEntry ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : '',
     a.birth ? row('🎂 تاريخ الولادة', fmtDate(a.birth)) : '',
-    d.joinedDate ? row('🏠 تاريخ انضمامها للحظيرة', fmtDate(d.joinedDate) + (joinedNote ? ' <span class="muted">' + joinedNote.trim() + '</span>' : '')) : '',
-    a.birth && ageText(a.birth) ? row('🎂 العمر', ageText(a.birth)) : '',
+    d.joinedDate && (!isExited(a) || a.joined_date) ? row('🏠 تاريخ انضمامها للحظيرة', fmtDate(d.joinedDate) + (joinedNote ? ' <span class="muted">' + joinedNote.trim() + '</span>' : '')) : '',
+    a.birth && ageTextOf(a) ? row('🎂 ' + ageLabelOf(a), ageTextOf(a)) : '',
     mother || a.mother_name ? row('🤱 الأم', mother ? animalLink(mother) : esc(a.mother_name)) : '',
     father || a.father_name ? row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)) : '',
     row('المصدر', sourceLabelOf(a) + (a.source === 'purchased' && a.buy_date && d.joinedKind !== 'buy' ? ' • شراء ' + fmtDate(a.buy_date) : '')),
-    animalPenName(a) ? row('🏠 الحظيرة', penLink(a, false)) : '',
+    !isExited(a) && animalPenName(a) ? row('🏠 الحظيرة', penLink(a, false)) : '',
     a.name ? row('الاسم', esc(a.name)) : '',
     a.color ? row('لون البهيمة', esc(a.color)) : '',
     a.tag_shape ? row('🔷 شكل الرقم/الوسم (صورة)', esc(a.tag_shape)) : '',
     a.tag_color ? row('🎨 لون الرقم/الوسم', esc(a.tag_color) + colorDot(a.tag_color)) : '',
     a.tag_place ? row('📍 مكان الرقم', esc(tagPlaceLabel(a.tag_place))) : '',
-    a.sex === 'male' && a.purpose ? row('غرض الذكر', arOf(MALE_PURPOSE, a.purpose)) : '',
-    a.designation ? row('الغرض', arOf(DESIGN, a.designation)) : '',
-    row('الاحتساب في الحظيرة', countedLabel(a)),
+    !isExited(a) && a.sex === 'male' && a.purpose ? row('غرض الذكر', arOf(MALE_PURPOSE, a.purpose)) : '',
+    !isExited(a) && a.designation ? row('الغرض', arOf(DESIGN, a.designation)) : '',
+    isExited(a) ? row('الحالة', arOf(STATUS, a.status) + (exitDateOf(a) ? ' — ' + fmtDate(exitDateOf(a)) : '')) : row('الاحتساب في الحظيرة', countedLabel(a)),
     off ? row('👶 عدد إنجابها', String(off)) : '',
     a.notes ? row('ملاحظات', esc(a.notes)) : '',
   ].filter(Boolean).join('');
-  return `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div>${rows}</div>`;
+  return `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${!isExited(a) && animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div>${rows}</div>`;
 }
 // مصطلحات الذكر/الأنثى حسب النوع والعمر (قابلة للتخصيص من الإعدادات؛ العمر غير المعروف = بالغ «أكثر من الحدّ»)
 let _terms = null;
@@ -620,7 +627,7 @@ function sexTerm(a) {
   const gen = arOf(SEX, a.sex);
   const T = termsMap()[a.type]; if (!T) return gen;
   const thr = parseInt(T.age, 10) || 0;
-  const mo = a.birth ? ageMonths(a.birth) : null;
+  const mo = a.birth ? ageMonths(a.birth, isExited(a) ? exitDateOf(a) : null) : null; // مصطلح الخارج يتوقف عند خروجه
   const young = mo != null && thr > 0 && mo < thr;
   const term = a.sex === 'male' ? (young ? T.ym : T.om) : (young ? T.yf : T.of);
   return (term && String(term).trim()) ? String(term).trim() : gen;
@@ -1621,10 +1628,10 @@ function animalCard(a) {
   // لا مصدر ولا شرح احتساب ولا زر احتساب في القائمة؛ التفاصيل في بطاقة البهيمة.
   return `<div class="card click" data-aid="${a.id}">
     <div class="li-title">${display(a)}</div>
-    <div class="li-sub">${esc(sexTerm(a))}${a.sex === 'male' && a.purpose ? ' • ' + arOf(MALE_PURPOSE, a.purpose) : ''}</div>
+    <div class="li-sub">${esc(sexTerm(a))}${!isExited(a) && a.sex === 'male' && a.purpose ? ' • ' + arOf(MALE_PURPOSE, a.purpose) : ''}</div>
     ${mother ? `<div class="li-sub">🤱 الأم: ${animalLink(mother)}</div>` : (a.mother_name ? `<div class="li-sub">🤱 الأم: ${esc(a.mother_name)}</div>` : '')}
     <div class="li-sub">${a.status === 'present' && isFollowingMother(a) ? '👶 ' : ''}${esc(place)}</div>
-    ${a.birth && ageText(a.birth) ? `<div class="li-sub">العمر ${esc(ageText(a.birth))}</div>` : ''}
+    ${ageTextOf(a) ? `<div class="li-sub">${esc(ageLineOf(a))}</div>` : ''}
     ${nextVacc || wd ? `<div class="li-sub" style="display:flex;gap:6px;flex-wrap:wrap">${nextVacc ? `<span class="badge">💉 ${daysUntil(nextVacc.next_due) < 0 ? 'تطعيم متأخّر منذ' : 'تطعيم قادم'} ${fmtDate(nextVacc.next_due)}</span>` : ''}${wd ? `<span class="badge dead">⛔ تحت التحريم حتى ${fmtDate(wd)}</span>` : ''}</div>` : ''}
     ${countedAnomalyShort(a) ? `<div class="li-sub" style="color:#b3261e;font-weight:700">${countedAnomalyShort(a)}</div>` : ''}
     ${identicalSourceShort(a) ? `<div class="li-sub" style="color:#b3261e;font-weight:700">${identicalSourceShort(a)}</div>` : ''}
@@ -1655,7 +1662,7 @@ function offspringListModal(motherId) {
 function animalListModal(title, list) {
   openModal(title,
     `<div class="muted" style="margin-bottom:6px">${list.length} بهيمة</div>`
-    + (list.length ? list.map(o => `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${esc(sexTerm(o))} • ${esc(o.status === 'present' ? placeLabel(o) : arOf(STATUS, o.status))}${o.birth && ageText(o.birth) ? ' • العمر ' + esc(ageText(o.birth)) : ''}</div></div>`).join('') : noItem()),
+    + (list.length ? list.map(o => `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${esc(sexTerm(o))} • ${esc(o.status === 'present' ? placeLabel(o) : arOf(STATUS, o.status))}${ageTextOf(o) ? ' • ' + esc(ageLineOf(o)) : ''}</div></div>`).join('') : noItem()),
     () => { document.querySelectorAll('#modalRoot [data-aid]').forEach(c => c.addEventListener('click', () => { closeModal(); setHash('#/animal/' + c.dataset.aid); })); });
 }
 // ربط الفحل بأبنائه/بناته والإناث اللي لقّحها — بمطابقة نصّية (اسم/رقم) مع حقل «الأب» في المواليد وحقلَي الفحل في التلقيح،
@@ -1743,7 +1750,7 @@ function filterPrintRows(list) {
       a.birth ? ageText(a.birth) : '', () => 'ذكر', null, () => 'فحل خارجي', '');
     const alerts = [countedAnomalyShort(a) ? 'متطابقة وتختلف في الاحتساب — أصلحها' : '',
       identicalSourceShort(a) ? 'متطابقة وتختلف في المصدر — أصلحها' : ''].filter(Boolean).join('؛ ');
-    return MrahiLogic.filterPrintRow(a, motherAnimalOf(a), a.birth ? ageText(a.birth) : '',
+    return MrahiLogic.filterPrintRow(a, motherAnimalOf(a), ageTextOf(a) || '',
       sexTerm, x => arOf(STATUS, x.status), placeLabel, alerts);
   });
 }
@@ -2063,13 +2070,12 @@ function screenArchive() {
   const all = C.animals.filter(a => ARCHIVE_STATUSES.includes(a.status) && (!animalFilter || a.type === animalFilter));
   const list = sortAnimals(archiveStatusFilter ? all.filter(a => a.status === archiveStatusFilter) : all);
   const statChip = (k, label) => { const n = all.filter(a => !k || a.status === k).length; return (!n && archiveStatusFilter !== k) ? '' : `<span class="chip ${archiveStatusFilter === k ? 'active' : ''}" data-af="${k}">${label} (${n})</span>`; };
-  const exitDateOf = (a) => a.sale_date || a.dead_date || a.gift_date || a.missing_date || a.slaughter_date;
   const card = (a) => {
     const ic = STATUS_ICON[a.status] || '';
     const d = exitDateOf(a);
     return `<div class="card" style="margin:6px 0">
       <div class="li-title click" data-aid="${a.id}">${display(a)}</div>
-      <div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))} • <span class="badge">${ic} ${arOf(STATUS, a.status)}</span>${d ? ' • ' + fmtDate(d) : ''}</div>
+      <div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))} • <span class="badge">${ic} ${arOf(STATUS, a.status)}</span>${d ? ' • ' + fmtDate(d) : ''}${ageTextOf(a) ? ' • ' + esc(ageLineOf(a)) : ''}</div>
       ${canEdit ? `<div class="btn-row" style="margin-top:6px">
         <button class="btn sm outline" data-arback="${a.id}">↩ إعادة للحظيرة</button>
         <button class="btn sm danger" data-ardel="${a.id}">🗑️ حذف نهائي</button>
@@ -2568,6 +2574,9 @@ function screenAnimalEdit(arg) {
   ['f_birth', 'f_codedate', 'f_joineddate'].forEach(fid => { const el = document.getElementById(fid); if (el) el.addEventListener('change', () => { el.dataset.manual = '1'; delete el.dataset.auto; }); });
   { const codeEl = document.getElementById('f_code'); if (codeEl) codeEl.addEventListener('input', () => { const d = document.getElementById('f_codedate'); if (d && codeEl.value.trim() && !d.value) d.value = todayStr(); }); }
   syncSource();
+  if (a && isExited(a)) { // تصحيح سجل تاريخي: لا حظيرة/غرض حالي، والمخزن يبقى عند الحفظ
+    ['f_pen', 'f_purpose', 'f_design'].forEach(fid => { const w = fieldWrap(fid); if (w) w.style.display = 'none'; });
+  }
   bindPenField('f_pen');
   bindSireSelectSingle('f_fatherSel', 'f_father');
   document.getElementById('f_type').addEventListener('change', () => {
@@ -2600,6 +2609,7 @@ function screenAnimalEdit(arg) {
       gift_to: status === 'given' ? (val('f_giftto').trim() || null) : null,
       missing_date: status === 'missing' ? (val('f_missdate') || null) : null,
       slaughter_date: status === 'slaughtered' ? (val('f_slaughterdate') || null) : null };
+    if (a && isExited(a) && status !== 'present') { obj.pen_id = a.pen_id; obj.purpose = a.purpose || ''; obj.designation = a.designation || ''; }
     // نظّف الحقول غير المناسبة لنوع المعرّف («بدون» لا يحفظ رقماً/وسماً)
     if (!['number', 'tag', 'chip', 'name'].includes(obj.idkind)) obj.code = '';
     if (obj.idkind === 'tag') obj.tag_color = ''; if (!['number', 'tag', 'color'].includes(obj.idkind)) { obj.tag_color = ''; obj.tag_shape = ''; obj.tag_place = ''; obj.code_date = null; }
@@ -2826,7 +2836,8 @@ function screenAnimalDetail(arg) {
   const vtName = (tid) => { const v = C.vaccineTypes.find(x => x.id === tid); return v ? esc(v.name) : 'تطعيم'; };
   // ملخّص فوري: العمر • المواليد • حالة الحمل • تحت التحريم
   const offCount = offspring.length;
-  const monPreg = pregs.filter(p => p.status === 'monitoring').sort((x, y) => y.id - x.id)[0];   // الأحدث دائماً (لا يبقى معلَّقاً على تلقيح قديم)
+  const exited = isExited(a);
+  const monPreg = exited ? null : pregs.filter(p => p.status === 'monitoring').sort((x, y) => y.id - x.id)[0]; // حمل الخارج سجل تاريخي لا حالة قادمة   // الأحدث دائماً (لا يبقى معلَّقاً على تلقيح قديم)
   // تاريخ الولادة الفعلي المطابق لحمل بعينه (لا التقريبي المحسوب من التلقيح+مدة الحمل) — أقرب مولود بتاريخ لاحق
   // لتلقيح هذا الحمل تحديداً إلى موعده المتوقّع؛ يُستخدَم بدل «الولادة التقريبية» بمجرّد أن يُصبح الحمل «ولدت» فعلياً.
   const birthDateForPregnancy = (p) => {
@@ -2841,6 +2852,7 @@ function screenAnimalDetail(arg) {
   // والانضمام للحظيرة إن كانت مُعدَّتين لهذا النوع)، والإجهاض بتاريخ الإجهاض. يُحتسب حسابياً من بيانات موجودة أصلاً،
   // فينطبق تلقائياً على كل الحالات القديمة أيضاً دون أي هجرة بيانات.
   const reproStatusLine = (() => {
+    if (exited) return ''; // لا حالة إنجابية حالية بعد الخروج
     if (monPreg) return row('🤰 الحالة الحالية', 'حامل — تلقيح ' + fmtDate(monPreg.mating_date) + ' • ولادة متوقّعة ' + fmtDate(monPreg.expected));
     const latestPreg = pregs.slice().sort((x, y) => y.id - x.id)[0];
     if (latestPreg) {
@@ -2861,18 +2873,18 @@ function screenAnimalDetail(arg) {
     if (latestMating) return row('الحالة الحالية', 'آخر تلقيح ' + fmtDate(latestMating.date) + ' — بلا متابعة حمل');
     return row('الحالة الحالية', 'لا يوجد تلقيح مسجّل بعد');
   })();
-  const withItems = [...treats, ...vaccs].filter(r => r.withdrawal_end && daysUntil(r.withdrawal_end) >= 0).sort((x, y) => (y.withdrawal_end || '').localeCompare(x.withdrawal_end || ''));
+  const withItems = exited ? [] : [...treats, ...vaccs].filter(r => r.withdrawal_end && daysUntil(r.withdrawal_end) >= 0).sort((x, y) => (y.withdrawal_end || '').localeCompare(x.withdrawal_end || ''));
   const summary = `<div class="card" style="display:flex;flex-wrap:wrap;gap:6px">
-      ${a.birth ? `<span class="badge">🎂 ${ageText(a.birth)}</span>` : ''}
+      ${ageTextOf(a) ? `<span class="badge">🎂 ${esc(ageLineOf(a))}</span>` : ''}
       <span class="badge">${esc(sexTerm(a))}</span>
       ${offCount ? `<span class="badge alink" data-reclink="lineage" role="link" tabindex="0">👶 ${offCount} مولود</span>` : ''}
       ${a.status === 'present' && isHerdMember(a) ? `<span class="badge">✅ عضو حظيرة كامل (محتسَبة)</span>` : ''}
       ${a.status === 'present' && isFollowingMother(a) ? (mother ? `<span class="badge alink" data-alink="${mother.id}" role="link" tabindex="0">👶 تتبع أمّها ${display(mother)} (غير محتسَبة ولا تُحسب فرد حظيرة)</span>` : `<span class="badge">👶 تتبع أمّها (غير محتسَبة ولا تُحسب فرد حظيرة)</span>`) : ''}
       ${monPreg ? `<span class="badge alink" data-reclink="repro" role="link" tabindex="0">🤰 حامل • ولادة ${fmtDate(monPreg.expected)}</span>` : ''}
       ${withItems.length ? `<span class="badge off">⛔ تحت التحريم حتى ${fmtDate(withItems[0].withdrawal_end)}</span>` : ''}
-      ${a.status !== 'present' ? `<span class="badge ${a.status === 'sold' ? 'sold' : a.status === 'dead' ? 'dead' : ''}">${arOf(STATUS, a.status)}</span>` : ''}
+      ${exited ? `<span class="badge ${a.status === 'sold' ? 'sold' : a.status === 'dead' ? 'dead' : ''}">${arOf(STATUS, a.status)}${exitDateOf(a) ? ' • ' + fmtDate(exitDateOf(a)) : ''} — سجل تاريخي متوقف</span>` : ''}
     </div>`;
-  const breedingAge = (() => { const m = matureAgeFor(a.type); return isHerdMember(a) || !a.birth || !m || ageMonths(a.birth) >= m; })();
+  const breedingAge = !exited && (() => { const m = matureAgeFor(a.type); return isHerdMember(a) || !a.birth || !m || ageMonths(a.birth) >= m; })();
   // ===== كفاءة الإنجاب (تُحتسب من النتاج والتلقيح) =====
   const birthDates = Array.from(new Set(offspring.map(o => o.birth).filter(Boolean))).sort();
   const parities = birthDates.length;                                  // عدد الولادات (تواريخ ميلاد مختلفة)
@@ -2891,7 +2903,7 @@ function screenAnimalDetail(arg) {
   const lastBirth = birthDates.length ? birthDates[birthDates.length - 1] : null;
   const fertilityPct = matings.length ? Math.round((parities / matings.length) * 100) : null;
   const offStats = offspring.length ? `<div class="muted" style="margin:2px 0 6px;font-size:.85rem">🟢 في الحظيرة ${offspring.filter(o => o.status === 'present').length} • 💰 مباعة ${offspring.filter(o => o.status === 'sold').length} • 📉 نافقة ${offspring.filter(o => o.status === 'dead').length} • 🎁 اهداء ${offspring.filter(o => o.status === 'given').length}</div>` : '';
-  const offCard = o => { const ic = STATUS_ICON[o.status] || ''; return `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${String(o.code || '').trim() ? '' : 'غير مرقّمة • '}${esc(sexTerm(o))}${o.birth ? ' • العمر ' + esc(ageText(o.birth)) : ''} • ${ic} ${arOf(STATUS, o.status)}</div></div>`; };
+  const offCard = o => { const ic = STATUS_ICON[o.status] || ''; return `<div class="card click" data-aid="${o.id}" style="margin:6px 0"><div class="li-title">${display(o)}</div><div class="li-sub">${String(o.code || '').trim() ? '' : 'غير مرقّمة • '}${esc(sexTerm(o))}${ageTextOf(o) ? ' • ' + esc(ageLineOf(o)) : ''} • ${ic} ${arOf(STATUS, o.status)}</div></div>`; };
   const offNumbered = offspring.filter(o => String(o.code || '').trim());
   const offUnnumbered = offspring.filter(o => !String(o.code || '').trim());
   const offList = offspring.length
@@ -2901,11 +2913,11 @@ function screenAnimalDetail(arg) {
 
   // ===== محتوى كل سجل =====
   const REC = {};
-  REC.lineage = `<div class="card"><h3>🌳 النسب</h3>
+  REC.lineage = `<div class="card"><h3>🌳 النسب${exited ? ' (سجل تاريخي)' : ''}</h3>
       ${row('🤱 الأم', mother ? animalLink(mother) : (esc(a.mother_name) || '—'))}
       ${row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : (esc(a.father_name) || '—'))}
       ${a.notes ? row('ملاحظات', esc(a.notes)) : ''}</div>
-    <div class="card"><h3>👶 النتاج (${offspring.length})</h3>
+    <div class="card"><h3>👶 النتاج${exited ? ' قبل الخروج' : ''} (${offspring.length})</h3>
       ${offStats}
       ${can('animals', 'edit') && a.sex === 'female' && breedingAge ? `<button class="btn outline" id="addOffspring">➕ إضافة مواليد (نتاج)</button>` : ''}
       ${offList}</div>`;
@@ -2936,8 +2948,8 @@ function screenAnimalDetail(arg) {
         // إن كانت تاريخ ولادة هذا الحمل هي نفسها "آخر ولادة" المذكورة أعلى في كفاءة الإنجاب، لا داعي لتكرارها هنا —
         // تُذكر فقط لولادات أقدم (حمل ثانٍ/ثالث...) لا تظهر قيمتها في أي مكان آخر بالصفحة
         else if (p.status === 'born') { const bd = birthDateForPregnancy(p); sub = (bd && bd !== lastBirth) ? 'تمت الولادة بتاريخ ' + fmtDate(bd) : ''; }
-        else sub = 'الولادة التقريبية ' + fmtDate(p.expected) + ' • مدة الحمل ' + p.gest + ' يوم';
-        const title = p.status === 'aborted' ? 'حمل (🩸 أجهضت)' : 'حمل (' + arOf(PREG, p.status) + ')' + (p.confirmed ? ' 🔊' : '');
+        else sub = exited ? 'حمل كان تحت المتابعة عند الخروج — سجل تاريخي، لا ولادة قادمة' : 'الولادة التقريبية ' + fmtDate(p.expected) + ' • مدة الحمل ' + p.gest + ' يوم';
+        const title = p.status === 'aborted' ? 'حمل (🩸 أجهضت)' : exited && p.status === 'monitoring' ? 'حمل كان تحت المتابعة عند الخروج' : 'حمل (' + arOf(PREG, p.status) + ')' + (p.confirmed ? ' 🔊' : '');
         return can('breeding', 'edit') ? editRow(title, sub, 'pedit', p.id) : row(title, sub);
       }).join('')}
       ${!matings.length && !pregs.length ? noItem() : ''}</div>` : ''}`;
@@ -2945,40 +2957,40 @@ function screenAnimalDetail(arg) {
       <div class="muted" style="font-size:.82rem;margin-bottom:6px">الحالات التي أصابت البهيمة (مصدرها سجل العلاجات).</div>
       ${treats.length ? treats.map(t => row((t.treatment_type ? esc(t.treatment_type) : (t.med_name ? esc(t.med_name) : 'حالة')) + ' — ' + fmtDate(t.date), [t.action ? 'الإجراء: ' + esc(t.action) : '', t.notes ? esc(t.notes) : ''].filter(Boolean).join(' • ') || '—')).join('') : noItem()}</div>`;
   REC.treat = `<div class="card"><h3>💊 سجل العلاجات (${treats.length})</h3>
-      ${can('treatments', 'edit') ? `<button class="btn outline" id="addTreat">إعطاء علاج</button>` : ''}
+      ${!exited && can('treatments', 'edit') ? `<button class="btn outline" id="addTreat">إعطاء علاج</button>` : ''}
       ${treats.length ? treats.map(t => can('treatments', 'edit')
-        ? editRow(esc(t.med_name || '') + ' (' + fmtDate(t.date) + ')', 'تحريم حتى ' + fmtDate(t.withdrawal_end) + (t.next_due ? ' • جرعة قادمة ' + fmtDate(t.next_due) : ''), 'tedit', t.id)
-        : row(esc(t.med_name || '') + ' (' + fmtDate(t.date) + ')', 'تحريم حتى ' + fmtDate(t.withdrawal_end) + (t.next_due ? ' • جرعة قادمة ' + fmtDate(t.next_due) : ''))).join('') : noItem()}</div>`;
+        ? editRow(esc(t.med_name || '') + ' (' + fmtDate(t.date) + ')', exited ? 'سجل تاريخي' + (t.notes ? ' • ' + esc(t.notes) : '') : 'تحريم حتى ' + fmtDate(t.withdrawal_end) + (t.next_due ? ' • جرعة قادمة ' + fmtDate(t.next_due) : ''), 'tedit', t.id)
+        : row(esc(t.med_name || '') + ' (' + fmtDate(t.date) + ')', exited ? 'سجل تاريخي' + (t.notes ? ' • ' + esc(t.notes) : '') : 'تحريم حتى ' + fmtDate(t.withdrawal_end) + (t.next_due ? ' • جرعة قادمة ' + fmtDate(t.next_due) : ''))).join('') : noItem()}</div>`;
   REC.vacc = `<div class="card"><h3>💉 سجل التطعيمات (${vaccs.length})</h3>
-      ${can('vaccines', 'edit') ? `<button class="btn outline" id="addVacc">إعطاء تطعيم</button>` : ''}
+      ${!exited && can('vaccines', 'edit') ? `<button class="btn outline" id="addVacc">إعطاء تطعيم</button>` : ''}
       ${vaccs.length ? vaccs.map(v => can('vaccines', 'edit')
-        ? editRow(fmtDate(v.date) + ' — ' + vtName(v.type_id), 'تحريم حتى ' + fmtDate(v.withdrawal_end), 'vedit', v.id)
-        : row(fmtDate(v.date) + ' — ' + vtName(v.type_id), 'تحريم حتى ' + fmtDate(v.withdrawal_end))).join('') : noItem()}</div>`;
+        ? editRow(fmtDate(v.date) + ' — ' + vtName(v.type_id), exited ? 'سجل تاريخي' : 'تحريم حتى ' + fmtDate(v.withdrawal_end), 'vedit', v.id)
+        : row(fmtDate(v.date) + ' — ' + vtName(v.type_id), exited ? 'سجل تاريخي' : 'تحريم حتى ' + fmtDate(v.withdrawal_end))).join('') : noItem()}</div>`;
 
   REC.basic = `<div class="card"><h3>📋 البيانات الأساسية</h3>
       ${row('النوع', arOf(TYPES, a.type))}
       ${row('المعرّف الخارجي (الوسم)', a.code ? tagHtml(a) + ' ' + arOf(IDKIND, a.idkind) : '— غير مرقّمة —')}
       ${(a.tag_color || a.tag_shape || a.tag_place) ? row('🏷️ الرقم/الوسم: اللون/الشكل/المكان', [a.tag_color ? esc(a.tag_color) + colorDot(a.tag_color) : '', a.tag_shape ? esc(a.tag_shape) : '', a.tag_place ? esc(tagPlaceLabel(a.tag_place)) : ''].filter(Boolean).join(' • ')) : ''}
       ${a.code_date ? row('🏷️ تاريخ الترقيم', fmtDate(a.code_date)) : ''}
-      ${(() => { const d = MrahiLogic.conflictDates(a, matureAgeFor(a.type)); return d.joinedDate ? row('🏠 تاريخ الانضمام للحظيرة', fmtDate(d.joinedDate) + (d.joinedKind === 'maturity' ? ' <span class="muted">(بلوغ عمر الاحتساب)</span>' : d.joinedKind === 'buy' ? ' <span class="muted">(تاريخ الشراء)</span>' : d.joinedKind === 'entry' ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : ''; })()}
+      ${(() => { const d = MrahiLogic.conflictDates(a, matureAgeFor(a.type)); return d.joinedDate && (!exited || a.joined_date) ? row('🏠 تاريخ الانضمام للحظيرة', fmtDate(d.joinedDate) + (d.joinedKind === 'maturity' ? ' <span class="muted">(بلوغ عمر الاحتساب)</span>' : d.joinedKind === 'buy' ? ' <span class="muted">(تاريخ الشراء)</span>' : d.joinedKind === 'entry' ? ' <span class="muted">(تاريخ إدخالها)</span>' : '')) : ''; })()}
       ${a.name ? row('الاسم', esc(a.name)) : ''}
       ${row('الجنس', (function () { var s = sexTerm(a), g = arOf(SEX, a.sex); return esc(s) + (s !== g ? ' <span class="muted">(' + g + ')</span>' : ''); })())}
-      ${a.sex === 'male' && a.purpose ? row('غرض الذكر', arOf(MALE_PURPOSE, a.purpose)) : ''}
-      ${a.designation ? row('الغرض', arOf(DESIGN, a.designation)) : ''}
-      ${row('🏠 المكان', penLink(a, false) || '—')}
+      ${!exited && a.sex === 'male' && a.purpose ? row('غرض الذكر', arOf(MALE_PURPOSE, a.purpose)) : ''}
+      ${!exited && a.designation ? row('الغرض', arOf(DESIGN, a.designation)) : ''}
+      ${!exited ? row('🏠 المكان', penLink(a, false) || '—') : ''}
       ${mother || a.mother_name ? row('🤱 الأم', mother ? animalLink(mother) : esc(a.mother_name)) : ''}
       ${father || a.father_name ? row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)) : ''}
       ${row('المصدر', esc(sourceLabelOf(a)))}
       ${(a.source === 'purchased' && a.buy_price != null) ? row('💵 سعر الشراء', esc(String(a.buy_price))) : ''}
       ${row('تاريخ الميلاد', fmtDate(a.birth))}
-      ${a.birth ? row('🎂 العمر', ageText(a.birth)) : ''}
-      ${a.birth && matureAgeFor(a.type) ? row('🌱 سنّ البلوغ (عمر حدّ البلوغ)', fmtDate(addMonths(a.birth, matureAgeFor(a.type))) + ' (' + matureAgeFor(a.type) + ' شهر)') : ''}
+      ${ageTextOf(a) ? row('🎂 ' + ageLabelOf(a), ageTextOf(a)) : ''}
+      ${!exited && a.birth && matureAgeFor(a.type) ? row('🌱 سنّ البلوغ (عمر حدّ البلوغ)', fmtDate(addMonths(a.birth, matureAgeFor(a.type))) + ' (' + matureAgeFor(a.type) + ' شهر)') : ''}
       ${row('اللون', esc(a.color) || '—')}
       ${row('الحالة', arOf(STATUS, a.status))}
-      ${row('الاحتساب في الحظيرة', countedLabel(a))}
+      ${!exited ? row('الاحتساب في الحظيرة', countedLabel(a)) : ''}
       ${countedAlertHtmlFor(a)}
       ${identicalSourceNote(a) ? row('⚠️ تنبيه مصدر', esc(identicalSourceNote(a))) : ''}
-      ${a.source === 'purchased' && (a.sale_date == null) && a.buy_date ? row('تاريخ الشراء', fmtDate(a.buy_date)) : ''}
+      ${a.source === 'purchased' && a.buy_date ? row('تاريخ الشراء', fmtDate(a.buy_date)) : ''}
       ${a.status === 'sold' ? row('تاريخ البيع', fmtDate(a.sale_date)) + row('سعر البيع', a.sale_price != null ? a.sale_price : '—') : ''}
       ${a.status === 'dead' ? row('تاريخ النفوق', fmtDate(a.dead_date)) : ''}
       ${a.status === 'given' ? row('تاريخ الإهداء', fmtDate(a.gift_date)) + (a.gift_to ? row('أُهديت إلى', esc(a.gift_to)) : '') : ''}
@@ -2996,7 +3008,7 @@ function screenAnimalDetail(arg) {
           : `<button class="btn sm outline" id="qBack">↩ إعادة للحظيرة</button>`) : ''}
       </div></div>`;
 
-  if (offspring.length) REC.basic += `<div class="card"><h3>👶 الإنتاج — إنجابها (${offspring.length})</h3>${offStats}${offList}</div>`;
+  if (offspring.length) REC.basic += `<div class="card"><h3>👶 الإنتاج — إنجابها${exited ? ' قبل الخروج' : ''} (${offspring.length})</h3>${offStats}${offList}</div>`;
 
   REC.media = `<div class="card"><h3>📷 الوسائط</h3>
       <div class="muted" style="font-size:.82rem;margin-bottom:8px">صور وفيديو وتسجيلات صوتية لهذه البهيمة — محفوظة على جهازك فقط، لا تُرفع لأي خادم.</div>
@@ -3324,9 +3336,9 @@ function pregTable(monitoring) {
 function screenPregnancies() {
   if (!can('breeding', 'view')) { view().innerHTML = noPerm(); return; }
   const list = C.pregnancies.slice().sort((a, b) => (a.expected || '').localeCompare(b.expected || ''));
-  const monitoring = list.filter(p => p.status === 'monitoring');
+  const monitoring = list.filter(p => p.status === 'monitoring' && presentAnimal(p.animal_id)); // الخارج لا حمل قادم له
   // الحمل المُنتهي بولادة أو إجهاض حالة مُغلقة نهائياً — لا داعي بقاؤه في شاشة المتابعة (سجلّه يبقى في تبويب «🤰 الإنجاب» بملف البهيمة نفسها)
-  const active = list.filter(p => p.status !== 'born' && p.status !== 'aborted');
+  const active = list.filter(p => p.status !== 'born' && p.status !== 'aborted' && presentAnimal(p.animal_id));
   const cards = active.map(p => {
     const a = animalById(p.animal_id);
     const sonarRow = p.confirmed ? row('🔊 فحص السونار', '✅ حامل — ' + fmtDate(p.sonar_date))
@@ -4010,22 +4022,27 @@ async function shareAnimalCard(a) {
   if (a.code_date) L.push('تاريخ الترقيم: ' + fmtDate(a.code_date));
   if (a.joined_date) L.push('تاريخ الانضمام للحظيرة: ' + fmtDate(a.joined_date));
   if (a.color) L.push('اللون: ' + a.color);
-  if (a.birth) L.push('الميلاد: ' + fmtDate(a.birth) + (ageText(a.birth) ? ' (' + ageText(a.birth) + ')' : ''));
+  if (a.birth) L.push('الميلاد: ' + fmtDate(a.birth) + (ageTextOf(a) ? ' (' + ageLineOf(a) + ')' : ''));
+  L.push('المصدر: ' + sourceLabelOf(a));
   L.push('النسب: الأم ' + (mother ? displayText(mother) : (a.mother_name || '—')) + ' • الأب ' + (father ? displayText(father) : (a.father_name || '—')));
-  if (animalPenName(a)) L.push('الحظيرة: ' + animalPenName(a));
+  if (!isExited(a) && animalPenName(a)) L.push('الحظيرة: ' + animalPenName(a));
   if (a.status === 'present') L.push('الحالة: ' + placeLabel(a));
   if (countedAnomalyShort(a)) L.push(countedAnomalyShort(a));
   if (identicalSourceShort(a)) L.push(identicalSourceShort(a));
-  if (a.designation) L.push('الغرض: ' + arOf(DESIGN, a.designation));
+  if (!isExited(a) && a.designation) L.push('الغرض: ' + arOf(DESIGN, a.designation));
   if (off) {
     L.push('النتاج: ' + off + ' مولود');
     const numbered = offList.filter(x => String(x.code || '').trim());
     const unnumbered = offList.filter(x => !String(x.code || '').trim());
-    const describe = x => (String(x.code || '').trim() ? 'رقم ' + x.code : 'غير مرقّمة') + ' • ' + sexTerm(x) + (x.birth && ageText(x.birth) ? ' • العمر ' + ageText(x.birth) : '') + ' • ' + (x.status === 'present' ? placeLabel(x) : arOf(STATUS, x.status));
+    const describe = x => (String(x.code || '').trim() ? 'رقم ' + x.code : 'غير مرقّمة') + ' • ' + sexTerm(x) + (ageTextOf(x) ? ' • ' + ageLineOf(x) : '') + ' • ' + (x.status === 'present' ? placeLabel(x) : arOf(STATUS, x.status));
     if (numbered.length) L.push('الإنتاج المرقّم (' + numbered.length + '): ' + numbered.map(describe).join('؛ '));
     if (unnumbered.length) L.push('الإنتاج غير المرقّم — التابع (' + unnumbered.length + '): ' + unnumbered.map(describe).join('؛ '));
   }
-  if (a.status !== 'present') L.push('الحالة: ' + arOf(STATUS, a.status));
+  if (isExited(a)) {
+    L.push('الحالة: ' + arOf(STATUS, a.status) + (exitDateOf(a) ? ' — ' + fmtDate(exitDateOf(a)) : '') + ' (سجل تاريخي متوقف)');
+    if (a.status === 'sold' && a.sale_price != null) L.push('سعر البيع: ' + a.sale_price);
+    if (a.status === 'given' && a.gift_to) L.push('أُهديت إلى: ' + a.gift_to);
+  }
   if (a.notes) L.push('ملاحظات: ' + a.notes);
   const text = L.join('\n');
   try {
@@ -5242,8 +5259,8 @@ async function exportJson() {
 }
 async function exportCsv() {
   const cell = s => { s = String(s == null ? '' : s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const head = ['النوع', 'الحظيرة', 'المعرف', 'نوع المعرف', 'الاسم', 'الجنس', 'المصدر', 'تاريخ الميلاد', 'اللون', 'الحالة', 'تاريخ البيع', 'سعر البيع', 'تاريخ النفوق', 'رقم الأم', 'اسم الأب', 'ملاحظات'];
-  const rows = C.animals.map(a => [arOf(TYPES, a.type), animalPenName(a), a.code, arOf(IDKIND, a.idkind), a.name, arOf(SEX, a.sex), sourceLabelOf(a), a.birth, a.color, arOf(STATUS, a.status), a.sale_date || '', a.sale_price != null ? a.sale_price : '', a.dead_date || '', (motherAnimalOf(a) ? displayText(motherAnimalOf(a)) : (a.mother_name || '')), (fatherAnimalOf(a) ? displayText(fatherAnimalOf(a)) : (a.father_name || '')), a.notes].map(cell).join(','));
+  const head = ['النوع', 'الحظيرة الحالية', 'المعرف', 'نوع المعرف', 'الاسم', 'الجنس', 'المصدر', 'تاريخ الميلاد', 'العمر/العمر عند الخروج', 'اللون', 'الحالة', 'تاريخ الخروج', 'تاريخ البيع', 'سعر البيع', 'تاريخ النفوق', 'تاريخ الإهداء', 'أهديت إلى', 'تاريخ الفقد', 'تاريخ الذبح', 'رقم الأم', 'اسم الأب', 'ملاحظات'];
+  const rows = C.animals.map(a => [arOf(TYPES, a.type), isExited(a) ? '' : animalPenName(a), a.code, arOf(IDKIND, a.idkind), a.name, arOf(SEX, a.sex), sourceLabelOf(a), a.birth, ageLineOf(a), a.color, arOf(STATUS, a.status), exitDateOf(a) || '', a.sale_date || '', a.sale_price != null ? a.sale_price : '', a.dead_date || '', a.gift_date || '', a.gift_to || '', a.missing_date || '', a.slaughter_date || '', (motherAnimalOf(a) ? displayText(motherAnimalOf(a)) : (a.mother_name || '')), (fatherAnimalOf(a) ? displayText(fatherAnimalOf(a)) : (a.father_name || '')), a.notes].map(cell).join(','));
   const filename = 'حلالي-بهائم-' + stamp() + '.csv';
   const text = '﻿' + head.join(',') + '\n' + rows.join('\n');
   const r = await saveBackupExternal(filename, text, true);
@@ -5400,7 +5417,7 @@ let entryLogType = '';   // نوع الحلال المعروض في سجل ال�
 let lineageMode = 'flat';   // عرض الأنساب: قائمة (الأم ← مواليدها) أو شجرة متعدّدة الأجيال
 let afSex = 'male', afSrc = 'born', afCmp = 'gt', afMonths = 3;   // كشف بالعمر (الجنس/المصدر/المقارنة/الأشهر)
 const codeNumOf = (a) => MrahiLogic.codeNumOf(a);   // يقبل الأرقام العربية في الكود
-const aMini = (a) => `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}${a.status !== 'present' ? ' • ' + arOf(STATUS, a.status) : ''}</div></div>`;
+const aMini = (a) => `<div class="card click" data-aid="${a.id}" style="margin:6px 0"><div class="li-title">${display(a)}</div><div class="li-sub">${arOf(TYPES, a.type)} • ${esc(sexTerm(a))}${!isExited(a) && animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}${a.status !== 'present' ? ' • ' + arOf(STATUS, a.status) + (exitDateOf(a) ? ' ' + fmtDate(exitDateOf(a)) : '') + (ageTextOf(a) ? ' • ' + esc(ageLineOf(a)) : '') : ''}</div></div>`;
 function screenInspect() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
   const tabs = [
@@ -5575,7 +5592,7 @@ function renderInspect() {
     const cnt = relIndex().counts;
     const moms = Object.entries(cnt).map(([id, n]) => ({ a: animalById(parseInt(id, 10)), n })).filter(x => x.a).sort((x, y) => y.n - x.n);
     body.innerHTML = `<div class="muted" style="margin:4px 0 8px">المنتِجون (أمهات وفحول) حسب عدد المواليد المسجّلة (${moms.length} منتِج)</div>`
-      + (moms.length ? moms.map(({ a, n }) => `<div class="card click" data-aid="${a.id}"><div class="li-title">${display(a)}</div><div class="li-sub">👶 ${n} مولود • ${arOf(TYPES, a.type)}${animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}</div></div>`).join('') : noItem());
+      + (moms.length ? moms.map(({ a, n }) => `<div class="card click" data-aid="${a.id}"><div class="li-title">${display(a)}</div><div class="li-sub">👶 ${n} مولود • ${arOf(TYPES, a.type)}${!isExited(a) && animalPenName(a) ? ' • ' + esc(animalPenName(a)) : ''}${isExited(a) ? ' • ' + arOf(STATUS, a.status) : ''}</div></div>`).join('') : noItem());
     bindCards(body); return;
   }
   if (inspectTab === 'agefilter') {

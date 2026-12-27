@@ -902,3 +902,46 @@ test('الرقم كتلة واحدة: 63 والأرقام الطويلة وال�
   for (const v of ['63', '123456789', '2026/12/27', '12,500.75', '3 شهر', '٦٣']) assert.equal(isNum(v), true, v);
   assert.equal(isNum('ملاحظة طويلة فيها 63'), false);
 });
+
+test('الخارج سجل تاريخي متوقف: عمر عند الخروج لكل الحالات ولا احتساب ولا طباعة بعمر جارٍ', () => {
+  const cases = [
+    ['sold', { sale_date: '2026-06-15' }, 'العمر عند البيع'],
+    ['dead', { dead_date: '2026-06-15' }, 'العمر عند النفوق'],
+    ['given', { gift_date: '2026-06-15', gift_to: 'فلان' }, 'العمر عند الإهداء'],
+    ['missing', { missing_date: '2026-06-15' }, 'العمر عند الفقد'],
+    ['slaughtered', { slaughter_date: '2026-06-15' }, 'العمر عند الذبح'],
+  ];
+  for (const [status, extra, label] of cases) {
+    const a = A(1, { type: 'goat', sex: 'female', source: 'born', code: '7', mother_id: 34,
+      birth: '2025-01-15', status, counted: true, pen_id: 2, purpose: 'sale', ...extra });
+    assert.equal(L.isExited(a), true, status);
+    assert.equal(L.exitDateOf(a), '2026-06-15', status);
+    assert.equal(L.exitAgeMonths(a), 17, status);
+    assert.equal(L.exitAgeLabel(a), label, status);
+    assert.equal(L.herdPlaceLabel(a, () => true), '', status);
+    assert.equal(L.countedInfo(a, ctxGoat).counted, false, status);
+    const row = L.filterPrintRow(a, { code: '34' }, '1 سنة و5 شهر', () => 'أنثى',
+      x => ({ sold:'مباعة', dead:'نافقة', given:'اهداء', missing:'مفقودة', slaughtered:'ذُبحت' })[x.status],
+      () => 'بالحظيرة', '');
+    assert.equal(row.exitAgeMonths, 17, status);
+    assert.doesNotMatch(L.filterPrintLine(row, 0), /بالحظيرة|تابع/);
+  }
+  assert.equal(L.isExited(A(2, { status: 'present' })), false);
+  assert.equal(L.exitAgeMonths(A(3, { status: 'dead', birth: '2026-01-01' })), null); // بلا تاريخ خروج لا عمر مخترع
+  // ترتيب طباعة الخارج بعمر الخروج لا بتاريخ الميلاد وحده
+  const olderBirthYoungerExit = L.filterPrintRow(
+    A(4, { code:'1', birth:'2024-01-01', status:'dead', dead_date:'2024-07-01' }), null, '6 شهر', ()=>'أنثى', ()=>'نافقة', null, '');
+  const youngerBirthOlderExit = L.filterPrintRow(
+    A(5, { code:'2', birth:'2025-01-01', status:'sold', sale_date:'2026-01-01' }), null, '1 سنة', ()=>'أنثى', ()=>'مباعة', null, '');
+  assert.deepEqual(L.filterPrintSections([youngerBirthOlderExit, olderBirthYoungerExit], 'asc')[0].rows.map(r=>r.id), [4,5]);
+  // لا تنبيه احتساب لشقيقات خارجات ولو اختلف الحقل اليدوي المخزن
+  const base = { type:'goat', sex:'female', source:'born', mother_id:34, birth:'2026-01-01', status:'dead', dead_date:'2026-06-01' };
+  assert.equal(L.countedAnomalyGroups([A(6,base), A(7,{...base,counted:true})], a=>a.counted===true).length, 0);
+  const app = require('node:fs').readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.match(app, /سجل تاريخي متوقف/);
+  assert.match(app, /!exited && a\.birth && matureAgeFor\(a\.type\) \? row\('🌱 سنّ البلوغ/);
+  assert.match(app, /!exited \? row\('الاحتساب في الحظيرة'/);
+  assert.match(app, /const monPreg = exited \? null/);
+  assert.match(app, /presentAnimal\(p\.animal_id\)/);
+  assert.match(app, /ageLineOf\(a\)/);
+});

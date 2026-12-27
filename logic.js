@@ -130,6 +130,33 @@
     return ({ production: 'إنتاج الحظيرة (مولودة عند المالك)', purchased: 'مشتراة',
       gift: 'إهداء', unknown: 'مجهول المصدر — يحتاج تصنيفاً' })[kind] || 'مجهول المصدر — يحتاج تصنيفاً';
   }
+  /* الخارج من الحظيرة سجل تاريخي متوقف بقرار المالك 2026-12-27: نافقة/مباعة/
+     إهداء/مفقودة/مذبوحة انتهت وخرجت، فلا عمر جارٍ ولا سن بلوغ ولا احتساب
+     ولا حظيرة حالية ولا حمل/تطعيم/علاج قادم. يبقى الهوية والنسب والميلاد
+     والمصدر والإنتاج وتاريخ الخروج وسببه والعمر عند الخروج فقط. */
+  var EXIT_STATUSES = ['sold', 'dead', 'given', 'missing', 'slaughtered'];
+  function isExited(a) { return !!a && EXIT_STATUSES.indexOf(a.status) >= 0; }
+  function exitDateOf(a) {
+    if (!isExited(a)) return null;
+    var d = { sold: a.sale_date, dead: a.dead_date, given: a.gift_date,
+      missing: a.missing_date, slaughtered: a.slaughter_date }[a.status];
+    return d ? String(d).slice(0, 10) : null;
+  }
+  function exitAgeLabel(a) {
+    return ({ sold: 'العمر عند البيع', dead: 'العمر عند النفوق', given: 'العمر عند الإهداء',
+      missing: 'العمر عند الفقد', slaughtered: 'العمر عند الذبح' })[a && a.status] || 'العمر عند الخروج';
+  }
+  function ageMonthsBetween(birth, end) {
+    if (!birth || !end) return null;
+    var b = new Date(String(birth).slice(0, 10) + 'T00:00:00');
+    var n = new Date(String(end).slice(0, 10) + 'T00:00:00');
+    if (isNaN(b) || isNaN(n) || n < b) return null;
+    var m = (n.getFullYear() - b.getFullYear()) * 12 + (n.getMonth() - b.getMonth());
+    if (n.getDate() < b.getDate()) m--;
+    return m < 0 ? 0 : m;
+  }
+  function exitAgeMonths(a) { return isExited(a) ? ageMonthsBetween(a.birth, exitDateOf(a)) : null; }
+
   // عضوية الحظيرة من تعريف واحد: المحتسَبة عضو كامل، وغير المحتسَبة المولودة تتبع أمها
   function isHerdMember(a, countedFn) { return !!a && a.status === 'present' && !!countedFn(a); }
   function isFollowingMother(a, countedFn) {
@@ -175,7 +202,7 @@
       var mother = a.mother_id != null && a.mother_id !== '' ? 'id:' + a.mother_id
         : (String(a.mother_name || '').trim() ? 'name:' + String(a.mother_name).trim() : '');
       if (!mother) return;
-      var pen = a.pen_id == null || a.pen_id === '' ? '' : String(a.pen_id);
+      var pen = a.status !== 'present' || a.pen_id == null || a.pen_id === '' ? '' : String(a.pen_id); // حظيرة الخارج تاريخية لا تدخل التطابق
       var key = [mother, a.birth, a.sex || '', a.type || '', pen, a.status || ''].join('|');
       if (!groups[key]) { groups[key] = []; order.push(key); }
       groups[key].push(a);
@@ -183,7 +210,8 @@
     return order.map(function (k) { return groups[k]; }).filter(function (items) { return items.length >= 2; });
   }
   function countedAnomalyGroups(arr, countedFn) {
-    return identicalSiblingGroups(arr).filter(function (items) {
+    // الاحتساب لا معنى له بعد الخروج، فلا تنبيه احتساب لنافقة/مباعة ونحوهما
+    return identicalSiblingGroups((arr || []).filter(function (a) { return a && a.status === 'present'; })).filter(function (items) {
       var first = !!countedFn(items[0]);
       return items.some(function (a) { return !!countedFn(a) !== first; });
     });
@@ -194,7 +222,7 @@
   function identicalSiblingAlerts(arr, countedFn) {
     var out = [];
     identicalSiblingGroups(arr).forEach(function (items) {
-      if (countedFn) {
+      if (countedFn && items[0].status === 'present') {
         var first = !!countedFn(items[0]);
         if (items.some(function (a) { return !!countedFn(a) !== first; }))
           out.push({ kind: 'counted', field: 'counted', label: 'الاحتساب', items: items });
@@ -260,7 +288,7 @@
       ['status_dates', 'حالة خروج بلا تاريخها، أو موجودة وعليها تاريخ خروج'],
       ['identifier', 'معرّف متناقض (غير مرقّمة وعليها لون/شكل رقم، أو اسم وعليه رقم)'],
       ['sex_purpose', 'غرض ذكر مسجل على أنثى'],
-      ['pregnancy_link', 'حمل مرتبط ببهيمة مفقودة أو ذكر'],
+      ['pregnancy_link', 'حمل مرتبط ببهيمة مفقودة أو ذكر، أو حمل تحت المتابعة لبهيمة خرجت من الحظيرة'],
     ];
     var found = {}; cats.forEach(function (c) { found[c[0]] = []; });
     identicalSiblingAlerts(arr, opts.countedInfoOf ? function (a) { return opts.countedInfoOf(a).counted; } : null)
@@ -277,7 +305,7 @@
         var m = byId[a.mother_id];
         if (!m || m.type !== a.type || m.sex !== 'female' || Number(m.id) === Number(a.id)) found.mother_link.push(a);
       } else if (a.source === 'born' && !String(a.mother_name || '').trim()) found.born_no_mother.push(a);
-      if (a.pen_id != null && a.pen_id !== '' && opts.pens) {
+      if (a.status === 'present' && a.pen_id != null && a.pen_id !== '' && opts.pens) { // حظيرة الخارج تاريخية
         var pen = pens[a.pen_id];
         if (!pen || (pen.type && pen.type !== a.type)) found.pen_link.push(a);
       }
@@ -292,7 +320,7 @@
     });
     (opts.pregnancies || []).forEach(function (pr) {
       var a = pr && byId[pr.animal_id];
-      if (pr && (!a || a.sex !== 'female')) found.pregnancy_link.push(a || { id: pr.animal_id, _pregnancy: pr.id });
+      if (pr && (!a || a.sex !== 'female' || (pr.status === 'monitoring' && isExited(a)))) found.pregnancy_link.push(a || { id: pr.animal_id, _pregnancy: pr.id });
     });
     return cats.filter(function (c) { return found[c[0]].length; })
       .map(function (c) { return { kind: c[0], label: c[1], items: found[c[0]] }; });
@@ -583,7 +611,8 @@
     return {
       id: a && a.id, numbered: !!code, code: code, name: String((a && a.name) || '').trim(),
       sex: sexOf && a ? sexOf(a) : '', mother: motherText, place: place || '',
-      age: age || '', birth: (a && a.birth) || '', alert: alert || ''
+      age: age || '', birth: (a && a.birth) || '', alert: alert || '',
+      status: (a && a.status) || '', exitDate: exitDateOf(a), exitAgeMonths: exitAgeMonths(a)
     };
   }
   function motherPrintKey(text) {
@@ -592,6 +621,10 @@
     return { num: m ? parseInt(m[1], 10) : null, text: t.toLowerCase() };
   }
   function compareFilterPrintRows(x, y, dir) {
+    // الخارج يرتب بعمره المتوقف عند الخروج، والحاضر بعمره الجاري من الميلاد
+    var ex = x && x.exitAgeMonths, ey = y && y.exitAgeMonths;
+    if (ex != null && ey != null && ex !== ey) return dir === 'asc' ? ex - ey : ey - ex;
+    if ((ex != null) !== (ey != null)) return ex != null ? -1 : 1;
     var tx = birthTime(x), ty = birthTime(y);
     if (tx != null && ty != null && tx !== ty) return dir === 'asc' ? ty - tx : tx - ty;
     if (tx == null && ty != null) return 1;
@@ -935,6 +968,12 @@
     isHerdMember: isHerdMember,
     isFollowingMother: isFollowingMother,
     herdPlaceLabel: herdPlaceLabel,
+    EXIT_STATUSES: EXIT_STATUSES,
+    isExited: isExited,
+    exitDateOf: exitDateOf,
+    exitAgeLabel: exitAgeLabel,
+    ageMonthsBetween: ageMonthsBetween,
+    exitAgeMonths: exitAgeMonths,
     productionReport: productionReport,
     countedAnomalyGroups: countedAnomalyGroups,
     identicalSiblingGroups: identicalSiblingGroups,
