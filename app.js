@@ -327,7 +327,7 @@ function countedFixModal(ids, target) {
 // أطول مدة تحريم لنوع التطعيم (الحليب أو اللحم، مع توافق عمود withdrawal_days القديم)
 const vtWithdrawDays = (t) => Math.max(t.milk_withdrawal_days || 0, t.meat_withdrawal_days || 0, t.withdrawal_days || 0);
 const fmtDate = (d) => d ? String(d).slice(0, 10).replace(/-/g, '/') : '—';
-function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2800); }
+function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; t.style.animationDuration = (ms || 2800) + 'ms'; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2800); }
 // نسخ متين للنصّ يعمل في WebView (Clipboard API ثم بديل execCommand). يعيد true عند النجاح.
 async function copyText(text) {
   try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* تجاهل */ }
@@ -1163,27 +1163,54 @@ function formSaveToken(btnId, suffix) {
   if (b && !b.dataset.saveToken) b.dataset.saveToken = newSaveToken(btnId);
   return ((b && b.dataset.saveToken) || newSaveToken(btnId)) + (suffix ? '-' + suffix : '');
 }
+let _lastSaveBtn = null;
 document.addEventListener('click', (e) => {
   const b = e.target && e.target.closest ? e.target.closest('#saveBtn,#bk_apply,button[id$="_save"]') : null;
   if (!b) return;
   if (b.dataset.busy) { e.preventDefault(); e.stopImmediatePropagation(); toast('انتظر لحظات… الحفظ جارٍ، لن يُكرر'); return; }
+  _lastSaveBtn = b;
   b.dataset.busy = '1'; b.disabled = true;
   if (!b.dataset.origText) b.dataset.origText = b.textContent;
   b.textContent = 'جارٍ الحفظ… انتظر لحظات';
-  // تحقق/تنبيه لم يبدأ حفظاً فعلياً: لا يبقى الزر معطلاً 15 ثانية كأنه علق
-  setTimeout(() => { if (document.body.contains(b) && b.dataset.busy && !b.dataset.saving) clearSaveBusy(); }, 2500);
+  // تحقق/تنبيه لم يبدأ حفظاً فعلياً: لا يبقى الزر معطلاً كأنه علق،
+  // لكن لا يُحرَّر وحوار تأكيد مفتوح (قد يأخذ المالك وقتاً في قراءته)
+  const recheck = () => {
+    if (!document.body.contains(b) || !b.dataset.busy || b.dataset.saving) return;
+    if (document.querySelector('#confirmRoot .cf-back')) { setTimeout(recheck, 1000); return; }
+    clearSaveBusy();
+  };
+  setTimeout(recheck, 2500);
 }, true);
+function showSaveError(msg) {
+  const root = document.getElementById('confirmRoot'); if (!root) return;
+  root.innerHTML = `<div class="modal-back cf-back"><div class="cf-box">
+    <div class="cf-icon danger">⚠️</div><div class="cf-title">لم يُحفظ</div>
+    <div class="cf-msg">${esc(msg)}</div>
+    <div class="cf-actions"><button class="btn" id="se_ok">فهمت — أعيد المحاولة</button></div>
+  </div></div>`;
+  const ok = root.querySelector('#se_ok');
+  if (ok) ok.addEventListener('click', () => { root.innerHTML = ''; clearSaveBusy(); });
+}
 async function guard(fn, opts = {}) {
   document.querySelectorAll('[data-busy]').forEach(b => { b.dataset.saving = '1'; });
+  if (_lastSaveBtn && document.body.contains(_lastSaveBtn) && !_lastSaveBtn.dataset.busy) {
+    _lastSaveBtn.dataset.busy = '1'; _lastSaveBtn.dataset.saving = '1'; _lastSaveBtn.disabled = true;
+    if (!_lastSaveBtn.dataset.origText) _lastSaveBtn.dataset.origText = _lastSaveBtn.textContent;
+    _lastSaveBtn.textContent = 'جارٍ الحفظ… انتظر لحظات';
+  }
   toast('جارٍ الحفظ… انتظر لحظات');
   try {
     const r = await MrahiLogic.withTimeout(Promise.resolve().then(fn), opts.timeout || 12000, opts.label || 'الحفظ');
     return r === undefined ? true : r;
   } catch (e) {
     const msg = (e.message || '' + e);
-    toast(e.locked ? msg : (/Could not find the table|schema cache/i.test(msg)
+    const shown = e.locked ? msg : (/Could not find the table|schema cache/i.test(msg)
       ? 'هذه الميزة تحتاج تنفيذ سكربت قاعدة البيانات أولاً (راجع التعليمات).'
-      : MrahiLogic.saveErrorMessage(e)), 6500);
+      : MrahiLogic.saveErrorMessage(e));
+    toast(shown, 6500);
+    // سبب الفشل الحقيقي في حوار ثابت لا يختفي قبل قراءته — النموذج باقٍ ببياناته
+    try { localStorage.setItem('mrahi_last_save_error', new Date().toISOString() + ' ' + shown); } catch (x) {}
+    showSaveError(shown);
     return false;
   } finally { clearSaveBusy(); }
 }
@@ -3299,7 +3326,6 @@ function addOffspringModal(mother) {
           if (codeColorBlocked(cands, null)) return; }
         const ovM = await confirmBirthInterval(mother, val('ob_birth_1') || val('of_birth') || todayStr());
         if (ovM === null) { clearSaveBusy(); return; }
-        if (!await confirm2(`إضافة ${n} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
         const savedM = [];
         const ok = await guard(async () => {
           for (let i = 1; i <= n; i++) {
@@ -3340,7 +3366,6 @@ function addOffspringModal(mother) {
       }
       const ovS = await confirmBirthInterval(mother, val('of_birth') || todayStr());
       if (ovS === null) { clearSaveBusy(); return; }
-      if (!await confirm2(`إضافة ${codes.length} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
       const sex = val('of_sex');
       const single = Object.assign({}, base, { sex, purpose: sex === 'male' ? val('of_purpose') : '', designation: val('of_des'), color: '', birth: val('of_birth') || null });
       const savedS = [];
@@ -3722,7 +3747,6 @@ function openBirthModal(preg) {
           if (codeColorBlocked(cands, null)) return; }
         const ovB = await confirmBirthInterval(mother, date);
         if (ovB === null) { clearSaveBusy(); return; }
-        if (!await confirm2(`تسجيل ولادة ${n} مولوداً وربطها بـ${displayText(mother)}؟`)) return;
         const savedB = [];
         const ok = await guard(async () => {
           for (let i = 1; i <= n; i++) {

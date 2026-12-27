@@ -132,24 +132,26 @@
       }
       if (this._op === 'insert') {
         const items = Array.isArray(this._payload) ? this._payload : [this._payload];
-        const inserted = [];
-        await writeTx(store, async (os) => {
-          // إعادة محاولة آمنة: نفس client_token يرجع بالسجل المحفوظ نفسه ولا يكرره
-          let byToken = null;
-          if (items.some(it => it && it.client_token)) {
-            byToken = {};
-            (await promisify(os.getAll())).forEach(r => { if (r && r.client_token) byToken[r.client_token] = r; });
-          }
-          for (const it of items) {
-            if (it && it.client_token && byToken[it.client_token]) { inserted.push(byToken[it.client_token]); continue; }
+        const inserted = new Array(items.length);
+        // قراءة رموز عدم التكرار في معاملة قراءة منفصلة قبل معاملة الكتابة:
+        // الانتظار (await) داخل معاملة الكتابة قد يجعلها غير نشطة في بعض WebView
+        // فيفشل الإدخال بعد «انتظر لحظات» ويعود النموذج بلا حفظ ظاهر السبب.
+        let byToken = null;
+        if (items.some(it => it && it.client_token)) {
+          byToken = {};
+          (await getAll(store)).forEach(r => { if (r && r.client_token) byToken[r.client_token] = r; });
+        }
+        await writeTx(store, (os) => {
+          // إصدار كل الطلبات متزامناً داخل المعاملة دون أي await بينها
+          items.forEach((it, idx) => {
+            if (it && it.client_token && byToken[it.client_token]) { inserted[idx] = byToken[it.client_token]; return; }
             const rec = Object.assign({}, it);
             if (rec.created_at == null && !KEY_STORES[store]) rec.created_at = new Date().toISOString();
             if (rec.updated_at == null && !KEY_STORES[store]) rec.updated_at = rec.created_at;
-            const key = await promisify(os.add(rec));
-            if (rec.id == null) rec.id = key;
+            const req = os.add(rec);
+            req.onsuccess = () => { if (rec.id == null) rec.id = req.result; inserted[idx] = rec; };
             if (rec.client_token && byToken) byToken[rec.client_token] = rec;
-            inserted.push(rec);
-          }
+          });
         });
         if (this._single) return { data: inserted[0] || null, error: null };
         return { data: inserted, error: null };
@@ -159,18 +161,18 @@
         const targets = all.filter(r => matchRow(r, this.filters));
         const payload = Object.assign({}, this._payload);
         if (payload.updated_at == null && !KEY_STORES[store]) payload.updated_at = new Date().toISOString();
-        await writeTx(store, async (os) => { for (const r of targets) await promisify(os.put(Object.assign({}, r, payload))); });
+        await writeTx(store, (os) => { for (const r of targets) os.put(Object.assign({}, r, payload)); });
         return { data: null, error: null };
       }
       if (this._op === 'upsert') {
         const conflict = this._onConflict;
         const items = Array.isArray(this._payload) ? this._payload : [this._payload];
-        await writeTx(store, async (os) => {
+        await writeTx(store, (os) => {
           for (const it of items) {
             const rec = Object.assign({}, it);
             if (rec.created_at == null && !KEY_STORES[store]) rec.created_at = new Date().toISOString();
             if (rec.updated_at == null && !KEY_STORES[store]) rec.updated_at = rec.created_at;
-            await promisify(os.put(rec)); // keyPath = conflict (key) ⇒ put يستبدل أو يضيف
+            os.put(rec); // keyPath = conflict (key) ⇒ put يستبدل أو يضيف
           }
         });
         return { data: null, error: null };
@@ -179,7 +181,7 @@
         const all = await getAll(store);
         const targets = all.filter(r => matchRow(r, this.filters));
         const kp = KEY_STORES[store] || 'id';
-        await writeTx(store, async (os) => { for (const r of targets) await promisify(os.delete(r[kp])); });
+        await writeTx(store, (os) => { for (const r of targets) os.delete(r[kp]); });
         return { data: null, error: null };
       }
       return { data: null, error: null };
@@ -193,7 +195,7 @@
         const cutoff = Date.now() - 30 * 86400000;
         const all = await getAll('mrahi_trash');
         const old = all.filter(r => r.created_at && new Date(r.created_at).getTime() < cutoff);
-        await writeTx('mrahi_trash', async (os) => { for (const r of old) await promisify(os.delete(r.id)); });
+        await writeTx('mrahi_trash', (os) => { for (const r of old) os.delete(r.id); });
         return { data: null, error: null };
       }
       // mrahi_resolve_login / mrahi_site_visit / mrahi_invite_to_herd / mrahi_forum_* : لا أثر محلي

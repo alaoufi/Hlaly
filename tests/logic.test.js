@@ -1041,5 +1041,9 @@ test('حفظ المولود: مهلة وفشل وإعادة محاولة وفا�
   assert.doesNotMatch(app, /toast\('تم الحفظ ✅'\); await refreshKeys/);
   assert.ok(!app.includes('await refreshKeys([\'animals\', \'births\', \'pregnancies\']); screenAnimalDetail'));
   assert.match(app, /لم يثبت الحفظ في قاعدة البيانات/);
-  assert.match(app, /saveErrorMessage\(e\)\), 6500\)/);
+  assert.match(app, /saveErrorMessage\(e\)\);/);
+  assert.match(app, /showSaveError\(shown\)/); // سبب الفشل حوار ثابت لا تنبيه يختفي
+  assert.doesNotMatch(app, /confirm2\(`إضافة \$\{n\} مولوداً/); // لا تأكيد ثانٍ بعد تنبيه الفارق
+  assert.doesNotMatch(app, /confirm2\(`إضافة \$\{codes\.length\} مولوداً/);
+  assert.doesNotMatch(local, /await promisify\(os\.getAll\(\)\)/); // لا انتظار داخل معاملة الكتابة
 });
