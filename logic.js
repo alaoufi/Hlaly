@@ -72,6 +72,130 @@
     return (arr || []).slice().sort(function (x, y) { return compareAnimals(x, y, mode, dir, offspringOf); });
   }
 
+  /* تعريف الاحتساب المركزي الوحيد مع سببه: كل بطاقة وفلتر وقائمة وطباعة تستعمل
+     countedInfo/inHerdCount منه، فلا يظهر «محتسَبة» بلا سبب يفسّر اختلاف توأمين.
+     ctx: {rule:{mode,age,sex}, matureAge, ageMonths, includeMales, includeSires}
+     الحقل اليدوي counted=true/false تجاوز صريح يسبق قاعدة العمر، ويُقال ذلك في الوسم. */
+  function countedInfo(a, ctx) {
+    ctx = ctx || {};
+    var rule = ctx.rule || { mode: 'age', age: 0, sex: 'both' };
+    var age = (a && a.birth && typeof ctx.ageMonths === 'function') ? ctx.ageMonths(a.birth) : null;
+    var done = function (counted, reason, label) { return { counted: counted, reason: reason, label: label }; };
+    if (!a || a.status !== 'present') return done(false, 'not_present', 'غير محتسَبة (ليست في الحظيرة)');
+    if (a.counted === true) return done(true, 'manual_in', 'محتسَبة (أُضيفت يدوياً للعدّ' + (a.joined_date ? '، انضمامها ' + String(a.joined_date).slice(0, 10).replace(/-/g, '/') : '') + ')');
+    if (a.counted === false) return done(false, 'manual_out', 'غير محتسَبة (أُخرجت يدوياً من العدّ)');
+    if (a.sex === 'male') {
+      var stillYoung = a.source === 'born' && a.birth && ctx.matureAge && age != null && age < ctx.matureAge;
+      if (a.purpose === 'sire' && !stillYoung) return ctx.includeSires === false
+        ? done(false, 'sire_setting', 'غير محتسَبة (إعداد «احتساب الفحول» مطفأ)')
+        : done(true, 'sire', 'محتسَبة (فحل بالغ)');
+      if (ctx.includeMales === false) return done(false, 'male_setting', 'غير محتسَبة (إعداد «احتساب الذكور» مطفأ)');
+    }
+    if (rule.sex && rule.sex !== 'both' && a.sex !== rule.sex)
+      return done(true, 'sex_exempt', 'محتسَبة (قاعدة عمر الاحتساب لا تنطبق على جنسها)');
+    if (a.birth && ctx.matureAge && age != null && age >= ctx.matureAge)
+      return done(true, 'mature', 'محتسَبة (بلغت عمر الاحتساب ' + ctx.matureAge + ' شهر)');
+    if (rule.mode === 'manual') return a.source !== 'born'
+      ? done(true, 'manual_mode_other', 'محتسَبة (ليست مولودة بالمراح)')
+      : done(false, 'manual_mode_born', 'تتبع أمّها (غير محتسَبة — الاحتساب يدوي ولم تُضف بعد)');
+    if (!rule.age) return done(true, 'no_age_rule', 'محتسَبة (لا عمر احتساب مضبوط لنوعها)');
+    if (!a.birth) return a.source !== 'born'
+      ? done(true, 'no_birth_other', 'محتسَبة (ليست مولودة بالمراح)')
+      : done(false, 'no_birth_born', 'تتبع أمّها (غير محتسَبة — بلا تاريخ ميلاد)');
+    return age >= rule.age
+      ? done(true, 'age_rule', 'محتسَبة (بلغت عمر الاحتساب ' + rule.age + ' شهر)')
+      : done(false, 'young', 'تتبع أمّها (غير محتسَبة — عمرها ' + age + ' من ' + rule.age + ' شهر)');
+  }
+
+  /* كشف اختلاف احتساب الشقيقات: نفس الأم والميلاد والجنس والنوع والحالة واحتساب مختلف.
+     لا يغيّر بيانات ولا يوحّد أحداً؛ يكشف المجموعة وسبب كل واحدة ليراجعها المالك. */
+  function countedAnomalyGroups(arr, countedFn) {
+    var groups = {}, order = [];
+    (arr || []).forEach(function (a) {
+      if (!a || !a.birth) return;
+      var mother = a.mother_id != null && a.mother_id !== '' ? 'id:' + a.mother_id
+        : (String(a.mother_name || '').trim() ? 'name:' + String(a.mother_name).trim() : '');
+      if (!mother) return;
+      var key = [mother, a.birth, a.sex || '', a.type || '', a.status || ''].join('|');
+      if (!groups[key]) { groups[key] = []; order.push(key); }
+      groups[key].push(a);
+    });
+    return order.map(function (k) { return groups[k]; }).filter(function (items) {
+      if (items.length < 2) return false;
+      var first = !!countedFn(items[0]);
+      return items.some(function (a) { return !!countedFn(a) !== first; });
+    });
+  }
+
+  /* ترتيب غير المرقّمة (قرار مالك 2026-12-27): لا رقم يُرتَّب عليه، فالمحتسَبة أولاً
+     ثم غير المحتسَبة، وداخل كل مجموعة العمر (dir: asc الأصغر أولاً، desc الأكبر أولاً)،
+     وبلا ميلاد آخر مجموعتها، وكاسر تعادل ثابت برقم السجل. */
+  function sortUnnumbered(arr, dir, countedFn) {
+    return (arr || []).slice().sort(function (x, y) {
+      var cx = countedFn && countedFn(x) ? 0 : 1, cy = countedFn && countedFn(y) ? 0 : 1;
+      if (cx !== cy) return cx - cy;
+      return compareAnimals(x, y, 'age', dir === 'asc' ? 'asc' : 'desc');
+    });
+  }
+
+
+  /* تدقيق جودة بيانات موسّع (بعد درس توأمي أم 34): الفحص العميق السابق اختبر الأعداد
+     بحقل _counted جاهز، ففاتته تناقضات الحقول المخزنة مقابل المشتقة وعلاقات قديمة.
+     هذا يكشف فئات للمراجعة فقط ولا يعدّل أي سجل. opts: {today, pens:[{id,type}],
+     pregnancies, countedInfoOf, matureAgeOf, ageMonths} */
+  function dataQualityIssues(animals, opts) {
+    opts = opts || {};
+    var arr = animals || [], byId = {};
+    arr.forEach(function (a) { if (a) byId[a.id] = a; });
+    var pens = {}; (opts.pens || []).forEach(function (x) { pens[x.id] = x; });
+    var today = opts.today || '';
+    var cats = [
+      ['counted_sibling', 'شقيقات بنفس الأم والميلاد والجنس مختلفة الاحتساب'],
+      ['manual_young', 'محتسَبة يدوياً قبل بلوغ عمر الاحتساب (قد يكون فطاماً مقصوداً — راجع السبب)'],
+      ['manual_mature_out', 'مُخرجة يدوياً من العدّ رغم بلوغها عمر الاحتساب'],
+      ['mother_link', 'رابط أم مفقود/من نوع آخر/ذكر/نفس البهيمة'],
+      ['born_no_mother', 'مولودة بالمراح بلا أم مسجلة'],
+      ['pen_link', 'حظيرة مفقودة أو من نوع آخر'],
+      ['dates', 'تواريخ متناقضة (ميلاد مستقبلي، ترقيم/انضمام قبل الميلاد)'],
+      ['status_dates', 'حالة خروج بلا تاريخها، أو موجودة وعليها تاريخ خروج'],
+      ['identifier', 'معرّف متناقض (غير مرقّمة وعليها لون/شكل رقم، أو اسم وعليه رقم)'],
+      ['sex_purpose', 'غرض ذكر مسجل على أنثى'],
+      ['pregnancy_link', 'حمل مرتبط ببهيمة مفقودة أو ذكر'],
+    ];
+    var found = {}; cats.forEach(function (c) { found[c[0]] = []; });
+    if (opts.countedInfoOf) countedAnomalyGroups(arr, function (a) { return opts.countedInfoOf(a).counted; })
+      .forEach(function (g) { g.forEach(function (a) { found.counted_sibling.push(a); }); });
+    arr.forEach(function (a) {
+      if (!a) return;
+      var info = opts.countedInfoOf ? opts.countedInfoOf(a) : null;
+      var mature = opts.matureAgeOf ? opts.matureAgeOf(a.type) : null;
+      var age = a.birth && opts.ageMonths ? opts.ageMonths(a.birth) : null;
+      if (info && info.reason === 'manual_in' && mature && age != null && age < mature) found.manual_young.push(a);
+      if (info && info.reason === 'manual_out' && mature && age != null && age >= mature) found.manual_mature_out.push(a);
+      if (a.mother_id != null && a.mother_id !== '') {
+        var m = byId[a.mother_id];
+        if (!m || m.type !== a.type || m.sex !== 'female' || Number(m.id) === Number(a.id)) found.mother_link.push(a);
+      } else if (a.source === 'born' && !String(a.mother_name || '').trim()) found.born_no_mother.push(a);
+      if (a.pen_id != null && a.pen_id !== '' && opts.pens) {
+        var pen = pens[a.pen_id];
+        if (!pen || (pen.type && pen.type !== a.type)) found.pen_link.push(a);
+      }
+      if ((a.birth && today && a.birth > today) || (a.birth && a.code_date && a.code_date < a.birth) ||
+          (a.birth && a.joined_date && a.joined_date < a.birth)) found.dates.push(a);
+      var exitDate = { sold: a.sale_date, dead: a.dead_date, given: a.gift_date, missing: a.missing_date, slaughtered: a.slaughter_date }[a.status];
+      if ((a.status && a.status !== 'present' && !exitDate) ||
+          (a.status === 'present' && (a.sale_date || a.dead_date || a.gift_date || a.missing_date || a.slaughter_date))) found.status_dates.push(a);
+      var hasCode = !!String(a.code || '').trim();
+      if ((!hasCode && (a.tag_color || a.tag_shape)) || (hasCode && a.idkind === 'name')) found.identifier.push(a);
+      if (a.sex === 'female' && a.purpose) found.sex_purpose.push(a);
+    });
+    (opts.pregnancies || []).forEach(function (pr) {
+      var a = pr && byId[pr.animal_id];
+      if (pr && (!a || a.sex !== 'female')) found.pregnancy_link.push(a || { id: pr.animal_id, _pregnancy: pr.id });
+    });
+    return cats.filter(function (c) { return found[c[0]].length; })
+      .map(function (c) { return { kind: c[0], label: c[1], items: found[c[0]] }; });
+  }
   function isForSale(a) { return !!a && (a.designation === 'sale' || a.purpose === 'sale'); }
 
   /* فلترة قائمة الحلال. opts:
@@ -665,6 +789,10 @@
     codeNumOf: codeNumOf,
     compareAnimals: compareAnimals,
     sortAnimals: sortAnimals,
+    countedInfo: countedInfo,
+    countedAnomalyGroups: countedAnomalyGroups,
+    sortUnnumbered: sortUnnumbered,
+    dataQualityIssues: dataQualityIssues,
     isForSale: isForSale,
     animalMatchesFilters: animalMatchesFilters,
     filterAnimals: filterAnimals,
