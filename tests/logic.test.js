@@ -45,15 +45,24 @@ test('فلتر الجنس «الكل» (فارغ) لا يخفي الذكور', (
   assert.deepEqual(ids(L.filterAnimals(arr, { sexSel: ['female'] }, counted)), [2]);
 });
 
-test('إلغاء تحديد «للبيع» يخفي المعدّة للبيع حتى لو مصدرها محدّد', () => {
+test('المصدر والغرض بُعدان مستقلان: معدّ للبيع لا يختفي من فلتر مصدره', () => {
   const bornSale = A(1, { source: 'born', designation: 'sale' });
   const born = A(2, { source: 'born' });
   const boughtSale = A(3, { source: 'purchased', purpose: 'sale' });
   const arr = [bornSale, born, boughtSale];
-  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born', 'purchased', 'gift'] }, counted)), [2]);
-  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['sale'] }, counted)), [1, 3]);
+  // داخل المصدر «أو»: إنتاج أو مشترى يشمل المعدّ للبيع منهما
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born', 'purchased'] }, counted)), [1, 2, 3]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born'] }, counted)), [1, 2]);
+  // وبين الأبعاد «و»: إنتاج ومعدّ للبيع
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born'], saleOnly: true }, counted)), [1]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { saleOnly: true }, counted)), [1, 3]);
   assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: [] }, counted)), [1, 2, 3]);
-  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born', 'purchased', 'gift', 'sale'] }, counted)), [1, 2, 3]);
+  // توافق اختيار قديم محفوظ
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['sale'] }, counted)), [1, 3]);
+  assert.deepEqual(ids(L.filterAnimals(arr, { sourceSel: ['born', 'sale'] }, counted)), [1, 2]);
+  // اختيار كل قيم البعد = الكل بتمثيل واحد
+  assert.deepEqual(L.normalizeFilterSelection(['male', 'female'], L.SEX_VALUES), []);
+  assert.deepEqual(L.normalizeFilterSelection(['female'], L.SEX_VALUES), ['female']);
 });
 
 test('فلاتر طبيعية: نوع/حظيرة/إنتاج/حالة', () => {
@@ -74,7 +83,7 @@ test('طلب المواليد من الرئيسية يتجاوز إخفاء غي
   const applied = L.applyPendingAnimalRequest(
     { type: 'goat', sourceSel: ['purchased'], sexSel: ['female'], noPenOnly: true, productionOnly: true },
     { kind: 'newborn', sex: 'all' });
-  assert.deepEqual(applied.state, { type: '', sourceSel: ['born', 'sale'], sexSel: [], noPenOnly: false, productionOnly: false, penId: '', unnumberedOnly: false, codeSearch: '' });
+  assert.deepEqual(applied.state, { type: '', sourceSel: ['born'], sexSel: [], saleOnly: false, noPenOnly: false, productionOnly: false, penId: '', unnumberedOnly: false, codeSearch: '' });
   const arr = [
     A(1, { source: 'born', _counted: false, pen_id: null }),               // مولود غير محتسَب بلا حظيرة
     A(2, { source: 'born', _counted: false, designation: 'sale' }),       // مولود معدّ للبيع
@@ -129,7 +138,8 @@ test('مقارنة الإصدارات كاملة لا الرقم الأخير ف
 
 test('طلب بطاقة معد للبيع يصفّر الفلاتر ويختار للبيع فقط', () => {
   const r = L.applyPendingAnimalRequest(null, { kind: 'sale' });
-  assert.deepEqual(r.state.sourceSel, ['sale']);
+  assert.deepEqual(r.state.sourceSel, []);
+  assert.equal(r.state.saleOnly, true);
   assert.equal(r.state.type, '');
   assert.deepEqual(r.state.sexSel, []);
 });
@@ -234,6 +244,54 @@ test('عدد كل شريحة فلتر يطابق قائمتها من التعر�
   assert.equal(L.filterCount(arr,base,{sourceSel:['sale']},counted),1);
   assert.equal(L.filterCount(arr,base,{noPenOnly:true,penId:''},counted),1);
   assert.equal(L.filterCount(arr,base,{productionOnly:true},counted),1);
+});
+
+test('شرائح الفلاتر بعدّ واجهات: سيناريو لقطتي المالك حرفياً (مشترى/ذكر ثم إضافة أنثى)', () => {
+  // موجود كله 48: مشترى 19 (ذكر 1 وأنثى 18)، إنتاج 28 منها 7 معدّة للبيع،
+  // إهداء 1، والذكور كلهم 11 — أعداد اللقطتين قبل الإصلاح وبعده.
+  const arr = [];
+  let id = 0;
+  const add = (n, o) => { for (let i = 0; i < n; i++) arr.push(A(++id, o)); };
+  add(1, { source: 'purchased', sex: 'male' });
+  add(18, { source: 'purchased', sex: 'female' });
+  add(9, { source: 'born', sex: 'male' });
+  add(12, { source: 'born', sex: 'female' });
+  add(7, { source: 'born', sex: 'female', designation: 'sale' });
+  add(1, { source: 'gift', sex: 'male' });
+  assert.equal(arr.length, 48);
+  const facet = (opts, dim, v) => L.filterFacetCount(arr, opts, dim, v, counted);
+  // اللقطة الأولى: مصدر مشترى + جنس ذكر — الظاهر 1
+  const st1 = { sourceSel: ['purchased'], sexSel: ['male'] };
+  assert.equal(L.filterAnimals(arr, st1, counted).length, 1);
+  // عدد الأنثى ضمن المشترى 18 قبل اختيارها (كان 19 نتيجة تبديل مضلّلة)
+  assert.equal(facet(st1, 'sex', 'female'), 18);
+  assert.equal(facet(st1, 'sex', 'male'), 1);
+  assert.equal(facet(st1, 'sex', ''), 19);
+  // أعداد المصدر ضمن الذكور: الكل 11 ومشترى 1 وإنتاج 9 وإهداء 1 ومجهول 0
+  assert.equal(facet(st1, 'source', ''), 11);
+  assert.equal(facet(st1, 'source', 'purchased'), 1);
+  assert.equal(facet(st1, 'source', 'born'), 9);
+  assert.equal(facet(st1, 'source', 'gift'), 1);
+  assert.equal(facet(st1, 'source', 'unknown'), 0);
+  // اللقطة الثانية: إضافة أنثى — الظاهر يزيد 1 إلى 19 وأعداد الشرائح لا تنهار
+  const st2 = { sourceSel: ['purchased'], sexSel: ['male', 'female'] };
+  assert.equal(L.filterAnimals(arr, st2, counted).length, 19);
+  assert.equal(facet(st2, 'sex', 'female'), 18);
+  assert.equal(facet(st2, 'sex', 'male'), 1);
+  assert.equal(facet(st2, 'sex', ''), 19);
+  // أعداد المصدر ضمن الجنسين: الكل 48 ومشترى 19 وإنتاج 28 وإهداء 1
+  assert.equal(facet(st2, 'source', ''), 48);
+  assert.equal(facet(st2, 'source', 'purchased'), 19);
+  assert.equal(facet(st2, 'source', 'born'), 28);
+  assert.equal(facet(st2, 'source', 'gift'), 1);
+  // مجموع قيم البعد الواحد = الكل في ذلك البعد، وكل شريحة تساوي قائمتها وحدها
+  assert.equal(['born', 'purchased', 'gift', 'unknown'].reduce((n, k) => n + facet(st2, 'source', k), 0), 48);
+  assert.equal(facet(st1, 'sex', 'female'),
+    L.filterAnimals(arr, { sourceSel: ['purchased'], sexSel: ['female'] }, counted).length);
+  // مسح الفلاتر يرجع موجود كله، والمعدّ للبيع بُعد غرض مستقل عدده 7
+  assert.equal(L.filterAnimals(arr, { sourceSel: [], sexSel: [] }, counted).length, 48);
+  assert.equal(L.filterCount(arr, st2, { saleOnly: true }, counted), 0);
+  assert.equal(L.filterCount(arr, { sourceSel: [], sexSel: [] }, { saleOnly: true }, counted), 7);
 });
 
 

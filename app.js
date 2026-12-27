@@ -2017,21 +2017,23 @@ async function ensureNotifPermissionOnce() {
 let animalFilter = '';
 let animalPenFilter = (() => { try { return localStorage.getItem('mrahi_f_pen') || ''; } catch (e) { return ''; } })(); // ''=كل الحظائر، 'none'=بدون حظيرة، رقم=حظيرة معينة
 function loadFilterArr(k, def) { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : def; } catch (e) { return def; } }
-function saveAnimalFilters() { try { localStorage.setItem('mrahi_f_source', JSON.stringify(animalSourceSel)); localStorage.setItem('mrahi_f_sex', JSON.stringify(animalSexSel)); localStorage.setItem('mrahi_f_nopen', noPenOnly ? '1' : '0'); localStorage.setItem('mrahi_f_prod', productionOnly ? '1' : '0'); localStorage.setItem('mrahi_f_unnumbered', unnumberedOnly ? '1' : '0'); } catch (e) {} }
+function saveAnimalFilters() { try { localStorage.setItem('mrahi_f_source', JSON.stringify(animalSourceSel)); localStorage.setItem('mrahi_f_sex', JSON.stringify(animalSexSel)); localStorage.setItem('mrahi_f_sale', animalSaleOnly ? '1' : '0'); localStorage.setItem('mrahi_f_nopen', noPenOnly ? '1' : '0'); localStorage.setItem('mrahi_f_prod', productionOnly ? '1' : '0'); localStorage.setItem('mrahi_f_unnumbered', unnumberedOnly ? '1' : '0'); } catch (e) {} }
 function toggleSel(arr, v) { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); }
 // التبويب المختار في شاشة سجل البهيمة (البيانات/النسب/الإنجاب/المرضي/العلاجات/التطعيمات)
 let animalRecTab = 'basic';
 // مرشّحات العرض: اختيار متعدّد؛ مصفوفة فارغة = «الكل» (لا قيد على هذا الصفّ). تُحفظ آخر اختيار.
 // لوحة الفلاتر الإضافية (الحالة/المصدر/الجنس/الحظيرة) قابلة للطيّ لتبسيط الشاشة — تبقى حالتها كما هي بين عمليات إعادة الرسم
 let animalFiltersOpen = false;
-const ALL_SOURCES = ['born', 'purchased', 'gift', 'unknown', 'sale'];
+const ALL_SOURCES = ['born', 'purchased', 'gift', 'unknown'];   // المصدر فقط؛ «معدّ للبيع» غرض مستقل
 const ALL_SEXES = ['male', 'female'];
 // إصلاح لمرة واحدة: فلاتر علقت من النسخ السابقة (كانت بطاقات الرئيسية تحفظ «مواليد/للبيع» فوق فلاتر المستخدم)
 try { if (!localStorage.getItem('mrahi_f_reset_v1')) { ['mrahi_f_source', 'mrahi_f_sex', 'mrahi_f_nopen', 'mrahi_f_prod'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('mrahi_f_reset_v1', '1'); } } catch (e) {}
-let animalSourceSel = loadFilterArr('mrahi_f_source', ALL_SOURCES.slice());
-// فلتر محفوظ قديم كان «الكل» قبل إضافة مجهول المصدر: يبقى الكل ولا يختفي المجهول
-if (['born', 'purchased', 'gift', 'sale'].every(k => animalSourceSel.includes(k)) && !animalSourceSel.includes('unknown')) animalSourceSel.push('unknown');
-let animalSexSel = loadFilterArr('mrahi_f_sex', ALL_SEXES.slice());
+let animalSourceSel = loadFilterArr('mrahi_f_source', []);
+// ترحيل اختيار قديم: ['sale'] وحدها كانت تعني المعدّ للبيع، وsale مع غيرها إباحة لا قيد
+let animalSaleOnly = (() => { try { return localStorage.getItem('mrahi_f_sale') === '1'; } catch (e) { return false; } })();
+if (animalSourceSel.length === 1 && animalSourceSel[0] === 'sale') animalSaleOnly = true;
+animalSourceSel = MrahiLogic.normalizeFilterSelection(animalSourceSel, ALL_SOURCES);
+let animalSexSel = MrahiLogic.normalizeFilterSelection(loadFilterArr('mrahi_f_sex', []), ALL_SEXES);
 let noPenOnly = (() => { try { return localStorage.getItem('mrahi_f_nopen') === '1'; } catch (e) { return false; } })();
 // فلتر سريع: «الإنتاج عندي بدون المشترى» = كل مولودة عند المالك موجودة، محتسبة عضو حظيرة أو تتبع أمها؛ المشترى والمجهول خارجها
 let productionOnly = (() => { try { return localStorage.getItem('mrahi_f_prod') === '1'; } catch (e) { return false; } })();
@@ -2160,7 +2162,7 @@ function bindTypeChips(rerender, onPick) {
 }
 function resetAnimalSecondaryFilters() {
   animalReq = null;
-  animalSourceSel = ALL_SOURCES.slice(); animalSexSel = ALL_SEXES.slice();
+  animalSourceSel = []; animalSexSel = []; animalSaleOnly = false;
   noPenOnly = false; productionOnly = false; unnumberedOnly = false;
   animalCodeSearch = ''; animalPenFilter = ''; animalShowUncountedOverride = true;
   try { localStorage.setItem('mrahi_f_pen', ''); } catch (e) {}
@@ -2172,9 +2174,10 @@ function parsePenFilter(v) {
   if (t.includes('|')) { const i = t.indexOf('|'); return { type: t.slice(0, i), pen: t.slice(i + 1) }; }
   return { type: '', pen: t };
 }
-function penFilterHtml() {
+function penFilterHtml(baseFn) {
   // فصل كامل: خيارات الحظائر مجمّعة تحت نوعها، وكل خيار «نوع|حظيرة» بعدد ذلك النوع وحده
-  const present = C.animals.filter(a => a.status === 'present');
+  // ضمن بقية فلاتر الشاشة (baseFn) حتى يطابق عدد الخيار قائمته عند اختياره
+  const present = C.animals.filter(a => a.status === 'present' && (!baseFn || baseFn(a)));
   const types = TYPES.filter(t => !animalFilter || t.k === animalFilter);
   const groups = types.map(t => {
     const inType = present.filter(a => a.type === t.k);
@@ -2422,11 +2425,11 @@ function screenAnimals() {
     pendingNewbornFilter = null; pendingCountedOnly = false; pendingSaleOnly = false; pendingPresentAll = false;
   }
   const RQ = animalReq;
-  const F = RQ ? RQ.state : { type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel, noPenOnly, productionOnly, penId: animalPenFilter, unnumberedOnly, codeSearch: animalCodeSearch };
+  const F = RQ ? RQ.state : { type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel, saleOnly: animalSaleOnly, noPenOnly, productionOnly, penId: animalPenFilter, unnumberedOnly, codeSearch: animalCodeSearch };
   const onlyRealNewborn = RQ ? RQ.onlyRealNewborn : false, onlyCounted = RQ ? RQ.onlyCounted : false;
   const reqBar = RQ ? `<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--green-l)"><span class="li-title" style="margin:0">📌 عرض: ${RQ.label}</span><button class="btn sm outline" id="reqClear">✕ عرض الكل</button></div>` : '';
   const pens = allPens();
-  const baseOpts = { type: F.type, sourceSel: F.sourceSel, sexSel: F.sexSel, noPenOnly: F.noPenOnly, productionOnly: F.productionOnly,
+  const baseOpts = { type: F.type, sourceSel: F.sourceSel, sexSel: F.sexSel, saleOnly: !!F.saleOnly, noPenOnly: F.noPenOnly, productionOnly: F.productionOnly,
     penId: F.penId, penIds: F.penId && parsePenFilter(F.penId).pen !== 'none' ? MrahiLogic.penDescendantIds(pens, parsePenFilter(F.penId).pen) : null,
     validPenIds: pens.map(x => Number(x.id)), unnumberedOnly: F.unnumberedOnly, codeSearch: F.codeSearch,
     onlyRealNewborn, onlyCounted, showUncounted: RQ || animalShowUncountedOverride ? true : showUncountedInList(), isNewborn };
@@ -2438,22 +2441,28 @@ function screenAnimals() {
   const savedFilter = animalFilter; animalFilter = F.type || '';
   const chips = typeChipsHtml(typeCount); animalFilter = savedFilter;
   const cb = (on) => (on ? '☑' : '☐') + ' ';
-  // عدد كل شريحة ثانوية = نتيجة ضغطها فعلاً (تبديل)، لا نتيجة تشغيلها دائماً
+  // عدد كل شريحة = عدد فئتها ضمن بقية الأبعاد (واجهات)، لا نتيجة تبديلها:
+  // المختارة وغير المختارة بعدد واحد مفهوم، والظاهر وحده يتغير عند الضغط.
   const boolChip = (attr, on, label, patchOn, patchOff) => {
-    const n = chipCount(on ? patchOff : patchOn);
+    const n = chipCount(patchOn);
     if (!on && n === 0) return '';
     return `<div class="chips"><span class="chip ${on ? 'active' : ''}" data-${attr}="1">${cb(on)}${label} (${n})</span></div>`;
   };
   const prodChip = boolChip('prod', F.productionOnly, '👶 الإنتاج عندي بدون المشترى', { productionOnly: true }, { productionOnly: false });
-  const srcDefs = [['born', '👶 إنتاج الحظيرة'], ['purchased', '🛒 مشترى'], ['gift', '🎁 اهداء'], ['unknown', '❓ مجهول المصدر'], ['sale', '💰 للبيع (المعدّ للبيع)']];
-  const srcChips = `<div class="chips"><span class="chip ${!F.sourceSel.length ? 'active' : ''}" data-src="">${cb(!F.sourceSel.length)}الكل (${chipCount({ sourceSel: [] })})</span>${srcDefs.map(([k, label]) => {
+  const saleChip = boolChip('sale', !!F.saleOnly, '💰 معدّ للبيع فقط', { saleOnly: true }, { saleOnly: false });
+  const facet = (dim, v) => MrahiLogic.filterFacetCount(C.animals, baseOpts, dim, v, inHerdCount);
+  const srcDefs = [['born', '👶 إنتاج الحظيرة'], ['purchased', '🛒 مشترى'], ['gift', '🎁 اهداء'], ['unknown', '❓ مجهول المصدر']];
+  const dimLabel = (t) => `<div class="muted" style="margin:8px 2px 2px;font-size:.85rem">${t}</div>`;
+  const srcChips = dimLabel('المصدر — اختيار متعدد (أو)، وعدد كل شريحة ضمن بقية الفلاتر')
+    + `<div class="chips"><span class="chip ${!F.sourceSel.length ? 'active' : ''}" data-src="">${cb(!F.sourceSel.length)}الكل (${facet('source', '')})</span>${srcDefs.map(([k, label]) => {
     const on = F.sourceSel.includes(k);
-    const n = chipCount({ sourceSel: MrahiLogic.toggleSelection(F.sourceSel, k) });
+    const n = facet('source', k);
     return (!on && n === 0) ? '' : `<span class="chip ${on ? 'active' : ''}" data-src="${k}">${cb(on)}${label} (${n})</span>`;
   }).join('')}</div>`;
-  const sexChips = `<div class="chips"><span class="chip ${!F.sexSel.length ? 'active' : ''}" data-sex="">${cb(!F.sexSel.length)}الكل (${chipCount({ sexSel: [] })})</span>${SEX.map(x => {
+  const sexChips = dimLabel('الجنس — اختيار متعدد (أو)، وعدد كل شريحة ضمن بقية الفلاتر')
+    + `<div class="chips"><span class="chip ${!F.sexSel.length ? 'active' : ''}" data-sex="">${cb(!F.sexSel.length)}الكل (${facet('sex', '')})</span>${SEX.map(x => {
     const on = F.sexSel.includes(x.k);
-    const n = chipCount({ sexSel: MrahiLogic.toggleSelection(F.sexSel, x.k) });
+    const n = facet('sex', x.k);
     return (!on && n === 0) ? '' : `<span class="chip ${on ? 'active' : ''}" data-sex="${x.k}">${cb(on)}${x.k === 'male' ? '♂ ' : '♀ '}${x.ar} (${n})</span>`;
   }).join('')}</div>`;
   const penChip = boolChip('nopen', F.noPenOnly, '🏠 بدون حظيرة فقط', { noPenOnly: true, penId: '', penIds: null }, { noPenOnly: false });
@@ -2480,8 +2489,9 @@ function screenAnimals() {
   // الفلتر النشط يُسمّى صريحاً ولو كانت الفلاتر مغلقة: «نشط منها 1» وحدها
   // أخفت سبب نزول قائمة المالك من موجود 48 إلى ظاهر 19 بلا تفسير.
   const activeFilterNames = [];
-  if (F.sourceSel.length && F.sourceSel.length < ALL_SOURCES.length) activeFilterNames.push('المصدر: ' + F.sourceSel.map(k => k === 'sale' ? 'معدّ للبيع' : arOf(SOURCE, k)).join('، '));
-  if (F.sexSel.length && F.sexSel.length < ALL_SEXES.length) activeFilterNames.push('الجنس: ' + F.sexSel.map(k => arOf(SEX, k)).join('، '));
+  if (F.sourceSel.length) activeFilterNames.push('المصدر: ' + F.sourceSel.map(k => arOf(SOURCE, k)).join('، '));
+  if (F.saleOnly) activeFilterNames.push('معدّ للبيع فقط');
+  if (F.sexSel.length) activeFilterNames.push('الجنس: ' + F.sexSel.map(k => arOf(SEX, k)).join('، '));
   if (F.productionOnly) activeFilterNames.push('الإنتاج عندي بدون المشترى');
   if (F.noPenOnly) activeFilterNames.push('بدون حظيرة فقط');
   if (F.unnumberedOnly) activeFilterNames.push('غير مرقّمة فقط');
@@ -2494,18 +2504,19 @@ function screenAnimals() {
       <span class="acc-arrow ${animalFiltersOpen ? 'open' : ''}">▸</span></div>`;
   const clearFiltersBtn = activeSecondary ? '<div class="btn-row" style="margin:8px 0"><button class="btn sm outline" id="clearFilters">✕ مسح الفلاتر النشطة وإظهار موجود كله</button></div>' : '';
   const filtersBody = animalFiltersOpen
-    ? srcChips + prodChip + sexChips + penChip + unnumberedChip + clearFiltersBtn
+    ? srcChips + saleChip + prodChip + sexChips + penChip + unnumberedChip + clearFiltersBtn
     : clearFiltersBtn;
   const savedTypeForPen = animalFilter, savedPenForHtml = animalPenFilter;
   animalFilter = F.type || ''; animalPenFilter = F.penId || '';
-  const penHtml = penFilterHtml(); animalFilter = savedTypeForPen; animalPenFilter = savedPenForHtml;
+  const penHtml = penFilterHtml(a => MrahiLogic.animalMatchesFilters(a, Object.assign({}, baseOpts, { penId: '', penIds: null, noPenOnly: false }), inHerdCount)); animalFilter = savedTypeForPen; animalPenFilter = savedPenForHtml;
   view().innerHTML = reqBar + chips + codeSearchBox + penHtml + filtersToggle + filtersBody + countRow + countedAlertsHtmlForList(list) + sortBarHtml(list, F.unnumberedOnly) + filterPrintHtml(list) + (list.length ? listHtml : empty);
   bindSortBar(screenAnimals);
   const descParts = [RQ ? RQ.label : (F.type ? arOf(TYPES, F.type) : 'كل الأنواع')];
   if (!RQ) {
     descParts.push(parsePenFilter(F.penId).pen === 'none' ? 'بدون حظيرة' : F.penId ? 'حظيرة ' + ((penById(parsePenFilter(F.penId).pen) || {}).name || 'محذوفة') : 'كل الحظائر');
-    if (F.sourceSel.length && F.sourceSel.length < ALL_SOURCES.length) descParts.push('المصدر: ' + F.sourceSel.map(k => k === 'sale' ? 'معدّ للبيع' : arOf(SOURCE, k)).join('، '));
-    if (F.sexSel.length && F.sexSel.length < ALL_SEXES.length) descParts.push('الجنس: ' + F.sexSel.map(k => arOf(SEX, k)).join('، '));
+    if (F.sourceSel.length) descParts.push('المصدر: ' + F.sourceSel.map(k => arOf(SOURCE, k)).join('، '));
+    if (F.saleOnly) descParts.push('معدّ للبيع فقط');
+    if (F.sexSel.length) descParts.push('الجنس: ' + F.sexSel.map(k => arOf(SEX, k)).join('، '));
     if (F.productionOnly) descParts.push('الإنتاج عندي بدون المشترى');
     if (F.noPenOnly) descParts.push('بدون حظيرة فقط');
     if (F.unnumberedOnly) descParts.push('غير مرقّمة فقط');
@@ -2517,7 +2528,7 @@ function screenAnimals() {
   const materializeReq = () => {
     if (!animalReq) return;
     const st = animalReq.state;
-    animalFilter = st.type || ''; animalSourceSel = (st.sourceSel || []).slice(); animalSexSel = (st.sexSel || []).slice();
+    animalFilter = st.type || ''; animalSourceSel = MrahiLogic.normalizeFilterSelection(st.sourceSel, ALL_SOURCES); animalSexSel = MrahiLogic.normalizeFilterSelection(st.sexSel, ALL_SEXES); animalSaleOnly = !!st.saleOnly;
     noPenOnly = !!st.noPenOnly; productionOnly = !!st.productionOnly; unnumberedOnly = !!st.unnumberedOnly;
     animalCodeSearch = st.codeSearch || ''; animalPenFilter = st.penId || '';
     animalShowUncountedOverride = true; animalReq = null;
@@ -2527,8 +2538,9 @@ function screenAnimals() {
     resetAnimalSecondaryFilters(); animalFilter = c.dataset.f; screenAnimals();
   }));
   view().querySelectorAll('[data-prod]').forEach(c => c.addEventListener('click', () => { materializeReq(); productionOnly = !productionOnly; saveAnimalFilters(); screenAnimals(); }));
-  view().querySelectorAll('[data-src]').forEach(c => c.addEventListener('click', () => { materializeReq(); const v = c.dataset.src; if (v === '') animalSourceSel = []; else toggleSel(animalSourceSel, v); saveAnimalFilters(); screenAnimals(); }));
-  view().querySelectorAll('[data-sex]').forEach(c => c.addEventListener('click', () => { materializeReq(); const v = c.dataset.sex; if (v === '') animalSexSel = []; else toggleSel(animalSexSel, v); saveAnimalFilters(); screenAnimals(); }));
+  view().querySelectorAll('[data-src]').forEach(c => c.addEventListener('click', () => { materializeReq(); const v = c.dataset.src; if (v === '') animalSourceSel = []; else { toggleSel(animalSourceSel, v); animalSourceSel = MrahiLogic.normalizeFilterSelection(animalSourceSel, ALL_SOURCES); } saveAnimalFilters(); screenAnimals(); }));
+  view().querySelectorAll('[data-sale]').forEach(c => c.addEventListener('click', () => { materializeReq(); animalSaleOnly = !animalSaleOnly; saveAnimalFilters(); screenAnimals(); }));
+  view().querySelectorAll('[data-sex]').forEach(c => c.addEventListener('click', () => { materializeReq(); const v = c.dataset.sex; if (v === '') animalSexSel = []; else { toggleSel(animalSexSel, v); animalSexSel = MrahiLogic.normalizeFilterSelection(animalSexSel, ALL_SEXES); } saveAnimalFilters(); screenAnimals(); }));
   view().querySelectorAll('[data-nopen]').forEach(c => c.addEventListener('click', () => { materializeReq(); noPenOnly = !noPenOnly; if (noPenOnly) { animalPenFilter = ''; try { localStorage.setItem('mrahi_f_pen', ''); } catch (e) {} } saveAnimalFilters(); screenAnimals(); }));
   view().querySelectorAll('[data-unnumbered]').forEach(c => c.addEventListener('click', () => { materializeReq(); unnumberedOnly = !unnumberedOnly; saveAnimalFilters(); screenAnimals(); }));
   { const cf = document.getElementById('clearFilters'); if (cf) cf.addEventListener('click', () => { const t = F.type || ''; resetAnimalSecondaryFilters(); animalFilter = t; screenAnimals(); }); }
@@ -4699,7 +4711,7 @@ function screenSires() {
         ${s.ownerPhone ? `<a class="btn sm outline" href="tel:${esc(digitsOnly(s.ownerPhone))}">📞 اتصال</a>` : ''}
         <button class="btn sm outline" data-exedit="${s.id}">تعديل</button><button class="btn sm danger" data-exdel="${s.id}">حذف</button></div>` : ''}
     </div></div>`;
-  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
+  view().innerHTML = typeChipsHtml(k => C.animals.filter(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire' && a.status === 'present' && (!k || a.type === k)).length + loadExternalSires().filter(s => !k || s.type === k).length) + penFilterHtml(a => a.sex === 'male' && MrahiLogic.canonicalPurpose(a) === 'sire') + `<div class="muted" style="margin:8px 0">فحول القطيع = الذكور المُعيَّنة «🐏 فحل للقطيع» — تُضاف شراءً أو من المواليد، أو تُحوَّل من أي ذكر لاحقاً من سجله. فحول خارج المراح لا تخصّك — سجل مرجعي فقط لتلقيح إناثك منها وتتبّع النسب.</div>
     <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="stat green"><div class="n">${present.length}</div><div class="l">فحول في الحظيرة</div></div><div class="stat"><div class="n">${extSires.length}</div><div class="l">فحول خارج المراح</div></div></div>
     ${filterPrintHtml(present.concat(extSires))}
     <div class="btn-row" style="margin:8px 0">
@@ -4774,7 +4786,7 @@ function screenFemales() {
     return animalCard(a, extra);
   };
   const chip = (k, label, n) => (!n && femaleFilter !== k && k !== 'all') ? '' : `<span class="chip ${femaleFilter === k ? 'active' : ''}" data-ff="${k}">${label} (${n})</span>`;
-  view().innerHTML = typeChipsHtml(k => C.animals.filter(eligibleBase(k)).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">الإناث بالحظيرة والبالغات سنّ النضج</div>
+  view().innerHTML = typeChipsHtml(k => C.animals.filter(eligibleBase(k)).length) + penFilterHtml(eligibleBase('')) + `<div class="muted" style="margin:8px 0">الإناث بالحظيرة والبالغات سنّ النضج</div>
     <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
       <div class="stat green"><div class="n">${mated.length}</div><div class="l">ملقّحة</div></div>
       <div class="stat blue"><div class="n">${produced.length}</div><div class="l">معها مواليد</div></div>
@@ -4819,7 +4831,7 @@ function screenNewborns() {
   const ageCount = (k) => all.filter(a => (newbornSexFilter === 'all' || a.sex === newbornSexFilter) && (k === 'all' || ageBucket(a) === k)).length;
   const sexChip = (k, label) => { const n = sexCount(k); return (!n && newbornSexFilter !== k && k !== 'all') ? '' : `<span class="chip ${newbornSexFilter === k ? 'active' : ''}" data-nsex="${k}">${label} (${n})</span>`; };
   const ageChip = (k, label) => { const n = ageCount(k); return (!n && newbornAgeFilter !== k && k !== 'all') ? '' : `<span class="chip ${newbornAgeFilter === k ? 'active' : ''}" data-nage="${k}">${label} (${n})</span>`; };
-  view().innerHTML = typeChipsHtml(k => C.animals.filter(newbornBase(k)).length) + penFilterHtml() + `<div class="muted" style="margin:8px 0">تابع لأمه فقط — لا يدخل عدد الحظيرة</div>
+  view().innerHTML = typeChipsHtml(k => C.animals.filter(newbornBase(k)).length) + penFilterHtml(newbornBase('')) + `<div class="muted" style="margin:8px 0">تابع لأمه فقط — لا يدخل عدد الحظيرة</div>
     <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
       <div class="stat"><div class="n">${males.length}</div><div class="l">👦 ذكور</div></div>
       <div class="stat"><div class="n">${females.length}</div><div class="l">👧 إناث</div></div>

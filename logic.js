@@ -441,24 +441,32 @@
   }
   function isForSale(a) { return canonicalPurpose(a) === 'sale'; }
 
-  /* فلترة قائمة الحلال. opts:
-     type, sourceSel[], sexSel[] (فارغة = الكل), noPenOnly, productionOnly,
-     onlyRealNewborn, onlyCounted, showUncounted.
-     inHerdCount: دالة الاحتساب من التطبيق (تُحقن لتبقى القاعدة في مكان واحد). */
+  /* فلترة قائمة الحلال — أبعاد مستقلة لا خلط بينها (قرار مالك 2026-12-27
+     بعد لقطتي شرائح المصدر/الجنس): داخل البعد الواحد اختيار متعدد بمعنى
+     «أو» (مصدر: إنتاج أو مشترى)، وبين الأبعاد بمعنى «و» (مشترى وذكر).
+     المصدر قيمه born/purchased/gift/unknown فقط، و«معدّ للبيع» غرض
+     مستقل saleOnly لا قيمة مصدر، فلا يختفي مشترى معدّ للبيع من فلتر
+     المشترى ولا تتضخم أعداد المصدر بتداخل الغرض. فارغة = الكل.
+     توافق قديم: sourceSel=['sale'] وحدها تعني saleOnly، ووجود sale مع
+     قيم أخرى كان إباحة لا قيداً فيُتجاهل. */
+  var SOURCE_VALUES = ['born', 'purchased', 'gift', 'unknown'];
+  var SEX_VALUES = ['male', 'female'];
+  function normalizeFilterSelection(sel, values) {
+    var out = (values || []).filter(function (v) { return (sel || []).indexOf(v) >= 0; });
+    // اختيار كل القيم هو «الكل» نفسه؛ تمثيل واحد فقط (فارغة) حتى لا
+    // تظهر كل الشرائح مختارة و«الكل» غير مختارة في آن واحد.
+    return out.length === (values || []).length ? [] : out;
+  }
   function animalMatchesFilters(a, opts, inHerdCount) {
     opts = opts || {};
     if (!a || a.status !== 'present') return false;
     if (opts.type && a.type !== opts.type) return false;
-    var src = opts.sourceSel || [];
-    if (src.length) {
-      var forSale = isForSale(a);
-      // إلغاء تحديد «للبيع» يُخفي المعدّة للبيع فعلاً حتى لو مصدرها محدّد
-      if (forSale && src.indexOf('sale') < 0) return false;
-      var bySource = src.indexOf(a.source === 'born' ? 'born' : a.source === 'purchased' ? 'purchased' : a.source === 'gift' ? 'gift' : 'unknown') >= 0;
-      var bySale = forSale && src.indexOf('sale') >= 0;
-      if (!bySource && !bySale) return false;
-    }
-    var sex = opts.sexSel || [];
+    var rawSrc = opts.sourceSel || [];
+    var saleOnly = !!opts.saleOnly || (rawSrc.length === 1 && rawSrc[0] === 'sale');
+    var src = normalizeFilterSelection(rawSrc, SOURCE_VALUES);
+    if (src.length && src.indexOf(a.source === 'born' ? 'born' : a.source === 'purchased' ? 'purchased' : a.source === 'gift' ? 'gift' : 'unknown') < 0) return false;
+    if (saleOnly && !isForSale(a)) return false;
+    var sex = normalizeFilterSelection(opts.sexSel, SEX_VALUES);
     if (sex.length && sex.indexOf(a.sex) < 0) return false;
     // ملاحظة: لا إخفاء للذكور هنا — «الكل» (مصفوفة فارغة) يعني الكل فعلاً،
     // وخيارا احتساب الذكور/الفحول يؤثران في العدّ (inHerdCount) لا في الظهور.
@@ -489,31 +497,41 @@
   function filterAnimals(arr, opts, inHerdCount) {
     return (arr || []).filter(function (a) { return animalMatchesFilters(a, opts, inHerdCount); });
   }
-  // عدّ كل شريحة من تعريف الفلترة نفسه: نستبدل بُعد الشريحة فقط ونبقي بقية الفلاتر،
-  // فيطابق عددها القائمة التي تظهر عند اختيارها مع بقية الشروط الحالية.
+  // عدّ واجهات (facet) من تعريف الفلترة نفسه: عدد الشريحة هو عدد فئتها
+  // ضمن بقية الأبعاد، لا نتيجة تبديلها. كان العدد نتيجة التبديل فظهرت
+  // الأنثى 19 قبل اختيارها و1 بعده والمشترى 11 ثم 48، وهو مضلّل: الشريحة
+  // المختارة كانت تعرض ما يحدث عند إلغائها. الآن أنثى ضمن مشترى = 18
+  // قبل الاختيار وبعده، والظاهر وحده يزيد 1 إلى 19 عند إضافتها.
   function filterCount(arr, opts, patch, inHerdCount) {
     var next = {};
     Object.keys(opts || {}).forEach(function (k) { next[k] = opts[k]; });
     Object.keys(patch || {}).forEach(function (k) { next[k] = patch[k]; });
     return filterAnimals(arr, next, inHerdCount).length;
   }
+  // عدد شريحة واحدة: قيمة واحدة من بُعدها مع بقية الأبعاد كما هي.
+  // dimension: 'source' | 'sex'، وvalue فارغة تعني «الكل» في ذلك البعد.
+  function filterFacetCount(arr, opts, dimension, value, inHerdCount) {
+    var patch = dimension === 'sex' ? { sexSel: value ? [value] : [] }
+      : { sourceSel: value ? [value] : [] };
+    return filterCount(arr, opts, patch, inHerdCount);
+  }
 
   /* طلب لمرة واحدة من بطاقات الرئيسية: يصفّر كل فلتر محفوظ متعارض حتى يطابق
      عدد القائمة رقم البطاقة. req: {kind:'newborn', sex:'male'|'female'|'all'} | {kind:'counted'} */
   function applyPendingAnimalRequest(state, req) {
     var s = {
-      type: '', sourceSel: [], sexSel: [], noPenOnly: false, productionOnly: false, penId: '', unnumberedOnly: false, codeSearch: '',
+      type: '', sourceSel: [], sexSel: [], saleOnly: false, noPenOnly: false, productionOnly: false, penId: '', unnumberedOnly: false, codeSearch: '',
     };
     if (req && req.kind === 'present') {
       return { state: s, onlyRealNewborn: false, onlyCounted: false };
     }
     if (req && req.kind === 'sale') {
-      s.sourceSel = ['sale'];
+      s.saleOnly = true;
       return { state: s, onlyRealNewborn: false, onlyCounted: false };
     }
     if (req && req.kind === 'newborn') {
-      // 'sale' مع 'born' حتى لا تُستبعد مولودة معدّة للبيع من عدد بطاقة المواليد
-      s.sourceSel = ['born', 'sale'];
+      // الغرض بُعد مستقل، فمولودة معدّة للبيع تبقى في المواليد بلا حيلة sale
+      s.sourceSel = ['born'];
       s.sexSel = (req.sex === 'male' || req.sex === 'female') ? [req.sex] : [];
       return { state: s, onlyRealNewborn: true, onlyCounted: false };
     }
@@ -1453,6 +1471,10 @@
     animalMatchesFilters: animalMatchesFilters,
     filterAnimals: filterAnimals,
     filterCount: filterCount,
+    filterFacetCount: filterFacetCount,
+    normalizeFilterSelection: normalizeFilterSelection,
+    SOURCE_VALUES: SOURCE_VALUES,
+    SEX_VALUES: SEX_VALUES,
     applyPendingAnimalRequest: applyPendingAnimalRequest,
     groupAnimals: groupAnimals,
     speciesBreakdown: speciesBreakdown,
