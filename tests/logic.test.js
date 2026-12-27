@@ -1213,7 +1213,10 @@ test('تنبيهات البهيمة: ترقية قديمة ناقصة بلا ف�
   const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
   assert.ok(app.includes("'mrahi_animal_alerts'"), 'تنبيهات البهائم تدخل النسخ الاحتياطية');
   assert.ok(app.includes('animal_id: idMap[x.animal_id]'), 'الاستعادة تعيد تعيين بهيمة التنبيه');
-  assert.ok(app.includes('id="animalBell"'), 'زر جرس في بطاقة البهيمة');
+  assert.ok(!app.includes('animalBell'), 'لا زر تنبيهات في بطاقة البهيمة');
+  assert.ok(!app.includes('تنبيهات هذه البهيمة'), 'لا عبارة تنبيهات هذه البهيمة');
+  assert.ok(app.includes('id="bellAdd"') && app.includes('function bellAddModal'), 'إضافة تنبيه من شاشة التنبيهات العامة باختيار البهيمة');
+  assert.ok(app.includes('data-bellanimal'), 'إدارة تنبيهات البهيمة من شاشة التنبيهات العامة');
   assert.ok(app.includes('alertOccurrences(x, Date.now(), 12, 180)'), 'إشعارات جهاز مجدولة');
 });
 
@@ -1393,10 +1396,11 @@ test('قائمة الإنجاب تحت كفاءته وترتيب نموذج ال
   assert.deepEqual(ids(prod.items), [101, 102, 105]);
   const app = require('node:fs').readFileSync(require('node:path').join(__dirname,'..','app.js'),'utf8');
   const css = require('node:fs').readFileSync(require('node:path').join(__dirname,'..','app.css'),'utf8');
-  // قائمة تحت كفاءة الإنجاب مباشرة، صف واحد بفتح مركزي وزر تعديل وتاريخ ولادة وحالة
+  // قائمة تحت كفاءة الإنجاب مباشرة، صف واحد بفتح مركزي بلا زر تعديل وتاريخ ولادة وحالة
   assert.match(app, /قائمة الإنجاب[\s\S]*offSummary\.total/);
   assert.ok(app.indexOf('كفاءة الإنجاب') < app.indexOf('${offReproList}'));
-  assert.match(app, /function offspringRowHtml[\s\S]*data-aid=[\s\S]*data-aeditlink=[\s\S]*ولادة/);
+  assert.match(app, /function offspringRowHtml[\s\S]*data-aid=[\s\S]*ولادة/);
+  assert.doesNotMatch(app.slice(app.indexOf('function offspringRowHtml'), app.indexOf('function offspringStatsHtml')), /data-aeditlink|✎ تعديل/, 'لا زر تعديل في صف الإنجاب');
   assert.match(app, /offspringSummaryOf\(a\)/);
   assert.doesNotMatch(app, /const offCard =/);
   // نموذج التعديل: مجموعات متقاربة، لون ظاهر لا مطوي، حفظ وإلغاء ثابتان
@@ -1465,7 +1469,7 @@ test('صف الإنجاب وملخصه لا ينضغطان حرفاً حرفاً
   // لقطة مالك بطاقة 42: «ذكر • العمر 11 شهر» منضغط عمودياً وملخص مقصوص
   assert.match(app, /class="card click animal-row offspring-row" data-aid=/);
   assert.match(app, /animal-part/);
-  assert.match(app, /btn sm outline animal-edit" data-aeditlink=/);
+  assert.doesNotMatch(app, /data-aeditlink/, 'لا زر تعديل مكرر في صفوف داخل البطاقة');
   assert.match(app, /function offspringStatsHtml\(list\)/);
   assert.match(app, /const offStats = offspringStatsHtml\(offspring\);/);
   assert.match(css, /\.animal-row \{ display:grid; grid-template-columns:auto minmax\(0,1fr\) auto;[^}]*width:100%;/);
@@ -1478,7 +1482,7 @@ test('صف الإنجاب وملخصه لا ينضغطان حرفاً حرفاً
   assert.match(css, /\.animal-row > \.animal-main:only-child \{ grid-column:1 \/ -1; \}/);
   // فتح وتعديل وعدد من التعريف المركزي نفسه بلا تغيير
   assert.match(app, /offspringSummaryOf\(a\)/);
-  assert.match(app, /data-aeditlink/);
+  assert.match(app, /addFab\('✎ تعديل', \(\) => setHash\('#\/animal-edit\/' \+ id\)\)/);
 });
 
 test('لا HTML خام ظاهر: وسم النسب مرسوم برابط، ولا هروب مزدوج في أي شاشة', () => {

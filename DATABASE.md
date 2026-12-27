@@ -266,7 +266,7 @@ IndexedDB) · `rec_id` · `field` · `old_value` · `new_value` · `actor_name` 
   سطر إضافي عند وجودها، ولا بطاقة فارغة إن لا بيانات إضافية.
 - زر الإضافة العائم لا يغطي آخر بطاقة: مسافة سفلية كافية عند وجوده.
 
-- **تنبيهات بهيمة واحدة (جرس)**: `mrahi_animal_alerts` في localStorage،
+- **تنبيهات بهيمة واحدة** (تُدار من شاشة التنبيهات العامة، لا زر في بطاقة البهيمة): `mrahi_animal_alerts` في localStorage،
   كل تنبيه `{id, animal_id, kind: treatment|repeat_treatment|other, title,
   note, date, time, repeat: once|daily|weekly|monthly|every, every_days,
   end_date, status: active|paused|done, paused_by_exit, snoozed_until, last_done_at,
@@ -295,8 +295,8 @@ IndexedDB) · `rec_id` · `field` · `old_value` · `new_value` · `actor_name` 
   فتح محفوظ في `mrahi_last_open_error`.
 
 ## صف الإنجاب وملخصه (قرار مالك 2026-12-27)
-- صف المولود بعرض كامل: وسم/اسم وبيانات بسطرين متقاربين وزر تعديل ثابت
-  لا يضغط النص، ولا انضغاط حرفاً تحت حرف في أي قائمة أو نافذة مواليد.
+- صف المولود بعرض كامل: وسم/اسم وبيانات بسطرين متقاربين بلا زر تعديل
+  (الضغط يفتح بطاقته ومنها التعديل)، ولا انضغاط حرفاً تحت حرف في أي قائمة أو نافذة مواليد.
 - ملخص موجود/بالحظيرة/تابع/مباعة/نافقة/إهداء عناصر كاملة تلتفّ بأسطر
   واضحة بلا تداخل ولا قص، والأرقام كتلة واحدة.
 

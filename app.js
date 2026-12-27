@@ -268,11 +268,11 @@ function countedAlertHtml(group) {
   return `<div class="card" style="background:#fff8e1;border:1px solid #b3261e">
     <div class="li-title" style="color:#b3261e">⚠️ تنبيه: بيانات متطابقة لكن تختلف في الاحتساب</div>
     <div class="li-sub">إحداهما خطأ على الأرجح. أصلح بياناتك واجعلها متطابقة متناغمة. المتطابق: ${esc(base)}.</div>
-    ${group.map(x => `<div class="row"><span class="k">${animalLink(x)}${can('animals', 'edit') ? ` • <span class="alink" data-aeditlink="${x.id}" role="link" tabindex="0">✎ تعديل</span>` : ''}</span><span class="v">${esc(countedLabel(x))}<br><span class="muted">${esc(countedStoredText(x))}</span></span></div>`).join('')}
+    ${group.map(x => `<div class="row"><span class="k">${animalLink(x)}</span><span class="v">${esc(countedLabel(x))}<br><span class="muted">${esc(countedStoredText(x))}</span></span></div>`).join('')}
     ${can('animals', 'edit') ? `<div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
       <button class="btn sm" data-countedfix="${ids}|1">جعل الكل محتسبات (${group.length})</button>
       <button class="btn sm outline" data-countedfix="${ids}|0">جعل الكل غير محتسبات (${group.length})</button></div>
-    <div class="muted" style="font-size:.82rem;margin-top:6px">لا يُنفَّذ إلا بمعاينة وتأكيدك وبعد نسخة احتياطية خارجية متحققة؛ إن تعذّرت النسخة يُمنع التنفيذ الجماعي وتبقى روابط التعديل الفردي.</div>` : ''}
+    <div class="muted" style="font-size:.82rem;margin-top:6px">لا يُنفَّذ إلا بمعاينة وتأكيدك وبعد نسخة احتياطية خارجية متحققة؛ إن تعذّرت النسخة يُمنع التنفيذ الجماعي وتبقى روابط بطاقاتها ومنها التعديل.</div>` : ''}
   </div>`;
 }
 function countedAlertHtmlFor(a) { const g = countedAnomalyOf(a); return g ? countedAlertHtml(g) : ''; }
@@ -696,14 +696,14 @@ function offspringSummaryOf(a) { return a ? MrahiLogic.offspringSummary(a, C.ani
 /* صف مولود واحد في قائمة الإنجاب (قرار مالك 2026-12-27): الرقم/الوسم أو
    الاسم أو غير مرقّم، الجنس والعمر وبالحظيرة/تابع أو خارج بحالته وتاريخ
    الولادة. الضغط على الصف يفتح بطاقته ببروسيجر فتح البطاقة المركزي
-   (data-aid + التفويض العام)، وزر «✎ تعديل» يفتح تعديله مباشرة ولا يُسرق
-   نقره لفتح البطاقة. يُستخدم في تبويب الإنجاب والنسب والبيانات ونافذة
+   (data-aid + التفويض العام) ومنها التعديل؛ لا زر تعديل في الصف
+   (قرار مالك 2026-12-27). يُستخدم في تبويب الإنجاب والنسب والبيانات ونافذة
    مواليد الأم، فلا قائمة إنجاب بصيغة وقائمة بصيغة أخرى. */
 function offspringRowHtml(o) {
   const place = o.status === 'present' ? placeLabel(o) : (STATUS_ICON[o.status] || '') + ' ' + arOf(STATUS, o.status) + (exitDateOf(o) ? ' • ' + fmtDate(exitDateOf(o)) : '');
   // سطران متقاربان بعناصر كاملة لا تنكسر حرفاً حرفاً: الجنس والعمر، ثم
-  // المكان/الحالة وتاريخ الولادة. الوسم/الاسم عمود مستقل وزر التعديل عمود
-  // ثابت، فلا ينافس أيٌّ منهما النص على عرضه (لقطة مالك 2026-12-27).
+  // المكان/الحالة وتاريخ الولادة. الوسم/الاسم عمود مستقل فلا ينافس
+  // النص على عرضه (لقطة مالك 2026-12-27).
   const line1 = [String(o.code || '').trim() ? '' : (o.name ? '' : 'غير مرقّمة'), esc(sexTerm(o)),
     ageTextOf(o) ? esc(ageLineOf(o)) : ''].filter(Boolean).map(x => `<span class="animal-part">${x}</span>`).join(' • ');
   const line2 = [esc(place), o.birth ? '🎂 ولادة ' + fmtDate(o.birth) : '']
@@ -711,7 +711,6 @@ function offspringRowHtml(o) {
   return `<div class="card click animal-row offspring-row" data-aid="${o.id}" role="link" tabindex="0" style="margin:6px 0">
     <div class="animal-id li-title">${display(o)}</div>
     <div class="animal-main"><div class="li-sub animal-line">${line1}</div>${line2 ? `<div class="li-sub animal-line">${line2}</div>` : ''}</div>
-    ${can('animals', 'edit') ? `<button class="btn sm outline animal-edit" data-aeditlink="${o.id}">✎ تعديل</button>` : ''}
   </div>`;
 }
 // ملخص الإنجاب: كل عدد عنصر كامل يلتفّ لسطر جديد عند ضيق العرض أو كبر
@@ -811,7 +810,7 @@ function reminderMatches(r) {
   return list;
 }
 function activeReminders() { return loadReminders().filter(r => r.on !== false); }
-/* ===== تنبيهات بهيمة واحدة (زر الجرس 🔔 في بطاقتها) =====
+/* ===== تنبيهات بهيمة واحدة (تُدار من شاشة التنبيهات العامة) =====
    تعريف مركزي في logic.js (normalizeAnimalAlert/alertAdvance/alertOccurrences)؛
    التخزين هنا localStorage بمفتاح mrahi_animal_alerts ويدخل النسخ والاستعادة
    (BACKUP_SETTING_KEYS + إعادة تعيين animal_id عند الاستعادة). */
@@ -836,7 +835,7 @@ function alertWhenText(x) {
     + (x.end_date ? ' • حتى ' + fmtDate(x.end_date) : '')
     + (snoozed ? ' • مؤجّل إلى ' + fmtDate(x.snoozed_until.slice(0, 10)) + ' ' + x.snoozed_until.slice(11, 16) : '');
 }
-function animalAlertsModal(a) {
+function animalAlertsModal(a, fromAlerts) {
   const exited = isExited(a);
   const all = alertsOfAnimal(a.id);
   const upcoming = all.filter(x => x.status !== 'done');
@@ -858,7 +857,7 @@ function animalAlertsModal(a) {
     ${upcoming.length ? `<div class="li-title" style="margin:4px 2px">القادمة (${upcoming.length})</div>` + upcoming.map(line).join('') : (exited ? '' : '<div class="muted" style="margin-bottom:8px">لا تنبيهات لهذه البهيمة بعد.</div>')}
     ${ended.length ? `<div class="li-title" style="margin:10px 2px 4px">المنتهية (${ended.length})</div>` + ended.map(line).join('') : ''}
     ${!exited && can('animals', 'edit') ? `<button class="btn" id="al_add" style="margin-top:10px">➕ إضافة تنبيه</button>` : ''}`, () => {
-    const upd = (fn) => { saveAnimalAlerts(loadAnimalAlerts().map(x => fn(x) || x)); animalAlertsModal(a); screenAnimalDetail(String(a.id)); };
+    const upd = (fn) => { saveAnimalAlerts(loadAnimalAlerts().map(x => fn(x) || x)); animalAlertsModal(a, fromAlerts); if (fromAlerts) screenAlerts(); };
     const byId = (id) => loadAnimalAlerts().find(x => String(x.id) === String(id));
     const bind = (attr, fn) => document.querySelectorAll('[data-' + attr + ']').forEach(b => b.addEventListener('click', () => fn(b.dataset[attr])));
     bind('aldone', id => { upd(x => String(x.id) === String(id) ? window.MrahiLogic.alertAdvance(x) : null); toast('✅ أُنجز التنبيه'); });
@@ -866,12 +865,12 @@ function animalAlertsModal(a) {
     bind('alpause', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'paused', paused_by_exit: false }) : null));
     bind('alresume', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'active', paused_by_exit: false }) : null));
     bind('alend', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'done', paused_by_exit: false, snoozed_until: '' }) : null));
-    bind('aledit', id => { const x = byId(id); if (x) animalAlertFormModal(a, x); });
-    bind('aldel', async id => { if (!await confirm2('حذف هذا التنبيه؟')) return; saveAnimalAlerts(loadAnimalAlerts().filter(x => String(x.id) !== String(id))); toast('حُذف'); animalAlertsModal(a); screenAnimalDetail(String(a.id)); });
-    const add = document.getElementById('al_add'); if (add) add.addEventListener('click', () => animalAlertFormModal(a, null));
+    bind('aledit', id => { const x = byId(id); if (x) animalAlertFormModal(a, x, fromAlerts); });
+    bind('aldel', async id => { if (!await confirm2('حذف هذا التنبيه؟')) return; saveAnimalAlerts(loadAnimalAlerts().filter(x => String(x.id) !== String(id))); toast('حُذف'); animalAlertsModal(a, fromAlerts); if (fromAlerts) screenAlerts(); });
+    const add = document.getElementById('al_add'); if (add) add.addEventListener('click', () => animalAlertFormModal(a, null, fromAlerts));
   });
 }
-function animalAlertFormModal(a, existing) {
+function animalAlertFormModal(a, existing, fromAlerts) {
   const isEdit = !!existing; const x = existing || {};
   const token = x.client_token || ('al-' + Date.now() + '-' + Math.floor(Math.random() * 1e9));
   openModal((isEdit ? 'تعديل تنبيه — ' : 'تنبيه جديد — ') + displayText(a), `
@@ -907,7 +906,7 @@ function animalAlertFormModal(a, existing) {
       if (i >= 0) list[i] = obj; else list.push(obj);   // إعادة الحفظ لا تكرر
       saveAnimalAlerts(list);
       toast('تم الحفظ ✅');
-      animalAlertsModal(a); screenAnimalDetail(String(a.id));
+      animalAlertsModal(a, fromAlerts); if (fromAlerts) screenAlerts();
       // إذن إشعارات الجهاز بصلاحية ظاهرة لا صامتة: شرح ثم حوار النظام الرسمي
       if (notifAvail() && !(await notifPermissionGranted())) {
         const ok = await confirm2('حُفظ التنبيه ويظهر داخل التطبيق عند موعده. لوصوله إشعاراً على جهازك حتى والتطبيق مغلق، اسمح بالإشعارات.', { okText: 'السماح بالإشعارات' });
@@ -917,6 +916,22 @@ function animalAlertFormModal(a, existing) {
   });
 }
 
+
+// إضافة تنبيه بهيمة من شاشة التنبيهات العامة: اختيار البهيمة أولاً
+// (قرار مالك 2026-12-27: لا زر تنبيهات في بطاقة البهيمة نفسها)
+function bellAddModal() {
+  const present = C.animals.filter(x => x.status === 'present')
+    .sort((x, y) => (arOf(TYPES, x.type) + displayText(x)).localeCompare(arOf(TYPES, y.type) + displayText(y), 'ar'));
+  if (!present.length) { toast('لا بهائم موجودة لإضافة تنبيه لها'); return; }
+  openModal('🔔 إضافة تنبيه', `
+    ${fSelect('البهيمة', 'bell_animal', present.map(x => ({ k: String(x.id), ar: arOf(TYPES, x.type) + ' — ' + displayText(x) })), String(present[0].id))}
+    <button class="btn" id="bell_pick" style="margin-top:8px">متابعة</button>`, () => {
+    document.getElementById('bell_pick').addEventListener('click', () => {
+      const an = animalById(val('bell_animal'));
+      if (an) animalAlertFormModal(an, null, true);
+    });
+  });
+}
 
 /* ===== طبقة البيانات ===== */
 async function loadAll() {
@@ -1374,7 +1389,7 @@ async function dbUpdate(key, id, obj, bypassLock) {
   await writeFieldChanges(logRows);   // لا أثر في السجل إن فشل الحفظ نفسه
   if (key === 'animals' && 'status' in obj && statusBefore !== obj.status) {
     try { saveAnimalAlerts(MrahiLogic.alertsForStatusTransition(loadAnimalAlerts(), id, statusBefore, obj.status)); }
-    catch (e) { toast('حُفظت الحالة، لكن تعذر تحديث تنبيهاتها تلقائياً — راجع زر الجرس', 4500); }
+    catch (e) { toast('حُفظت الحالة، لكن تعذر تحديث تنبيهاتها تلقائياً — راجعها في شاشة التنبيهات', 4500); }
   }
   // تعديل ترقيم محفوظ يصير افتراضي الإضافة التالية (آخر حفظ تم) — لا تحديثات الحالة وحدها
   if (key === 'animals' && obj && ['code', 'tag_color', 'tag_shape', 'tag_place'].some(f => f in obj)) {
@@ -1637,7 +1652,7 @@ document.addEventListener('click', (e) => {
   }
   const card = t.closest('[data-aid]');
   if (!card || !String(card.dataset.aid || '').trim()) return;
-  const inner = t.closest('button,input,select,textarea,a,label,[data-off],[data-penlink],[data-countedfix],[data-count],[data-aeditlink]');
+  const inner = t.closest('button,input,select,textarea,a,label,[data-off],[data-penlink],[data-countedfix],[data-count]');
   if (inner && card.contains(inner)) return;
   e.preventDefault(); e.stopPropagation(); openAnimalCard(card.dataset.aid);
 }, true);
@@ -1965,11 +1980,10 @@ function screenAlerts() {
       <span class="k click" data-goa="${a.id}">${display(a)} <span class="muted" style="font-weight:400;font-size:.78rem">${reason === 'sale' ? '💰 معدّ للبيع' : '🌱 بلغ عمر حدّ البلوغ'} → ${esc(destName)}</span></span>
       <span style="display:flex;gap:6px"><button class="btn sm" data-pxgo="${a.id}|${destId}">🔀 نقل الآن</button><button class="btn sm outline" data-pxskip="${a.id}|${destId}">تجاهل</button></span></div>`;
   }).join('')}</div>` : '';
-  const bellAlerts = loadAnimalAlerts().filter(x => x.status === 'active' && presentAnimal(x.animal_id))
+  const bellAlerts = loadAnimalAlerts().filter(x => x.status !== 'done' && presentAnimal(x.animal_id))
     .sort((x, y) => (window.MrahiLogic.alertEffectiveMs(x) || 0) - (window.MrahiLogic.alertEffectiveMs(y) || 0));
-  const bellDue = bellAlerts.filter(x => window.MrahiLogic.alertIsDue(x));
-  const bellSoon = bellAlerts.filter(x => !window.MrahiLogic.alertIsDue(x) && window.MrahiLogic.alertEffectiveMs(x) <= Date.now() + 7 * 86400000);
-  const bellCard = (bellDue.length || bellSoon.length) ? `<div class="card" style="background:#ede7f6"><h3>🔔 تنبيهات بهائم${bellDue.length ? ' — حان موعد ' + bellDue.length : ''}</h3>${bellDue.concat(bellSoon).map(x => { const an = presentAnimal(x.animal_id); const due = window.MrahiLogic.alertIsDue(x); return `<div class="row click" data-goa="${an.id}"><span class="k">${display(an)} — ${esc(x.title || 'تنبيه')}</span><span class="v" ${due ? 'style="color:#c62828;font-weight:700"' : ''}>${due ? '⏰ حان موعده • ' : ''}${esc(alertWhenText(x))}</span></div>`; }).join('')}</div>` : '';
+  const bellDue = bellAlerts.filter(x => x.status === 'active' && window.MrahiLogic.alertIsDue(x));
+  const bellCard = (bellAlerts.length || can('animals', 'edit')) ? `<div class="card" style="background:#ede7f6"><h3>🔔 تنبيهات البهائم${bellDue.length ? ' — حان موعد ' + bellDue.length : ''}</h3>${bellAlerts.length ? bellAlerts.map(x => { const an = presentAnimal(x.animal_id); const due = x.status === 'active' && window.MrahiLogic.alertIsDue(x); return `<div class="row click" data-bellanimal="${an.id}"><span class="k">${display(an)} — ${esc(x.title || 'تنبيه')}</span><span class="v" ${due ? 'style="color:#c62828;font-weight:700"' : ''}>${due ? '⏰ حان موعده • ' : x.status === 'paused' ? 'موقوف • ' : ''}${esc(alertWhenText(x))}</span></div>`; }).join('') : '<div class="muted">لا تنبيهات بهائم بعد.</div>'}${can('animals', 'edit') ? '<button class="btn sm" id="bellAdd" style="margin-top:8px">➕ إضافة تنبيه</button>' : ''}</div>` : '';
   view().innerHTML = bellCard + remCards + transferCard + `
     <div class="card" style="background:#fff8e1"><h3>🤰 ولادة متوقعة خلال ٧ أيام</h3>${births.length ? births.map(p => row(animalLink(animalById(p.animal_id)), `${fmtDate(p.expected)} • ${daysUntil(p.expected)} يوم`)).join('') : noItem()}</div>
     <div class="card" style="background:#ffebee"><h3>🚫 انتهاء مدة التحريم (علاجات جارية)</h3>${treats.length ? treats.map(t => row(animalLink(animalById(t.animal_id)), `${esc(t.med_name || '')} • ينتهي ${fmtDate(t.withdrawal_end)} (بعد ${daysUntil(t.withdrawal_end)} يوم)`)).join('') : noItem()}</div>
@@ -1981,6 +1995,8 @@ function screenAlerts() {
     ${showMeds ? `<div class="card click" style="background:#fff3e0" data-go="#/medstock"><h3>📦 مخزون الأدوية واللقاحات (تنبيه)</h3>${lowMeds.length ? `<div class="li-title" style="color:#c62828">نفد/قارب النفاد (${lowMeds.length})</div>${lowMeds.map(medLine).join('')}` : ''}${expMeds.length ? `<div class="li-title" style="color:#e65100;margin-top:6px">قارب/منتهي الصلاحية (${expMeds.length})</div>${expMeds.map(medLine).join('')}` : ''}</div>` : ''}`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
   view().querySelectorAll('[data-goa]').forEach(c => c.addEventListener('click', () => openAnimalCard(c.dataset.goa)));
+  view().querySelectorAll('[data-bellanimal]').forEach(c => c.addEventListener('click', () => { const an = animalById(c.dataset.bellanimal); if (an) animalAlertsModal(an, true); }));
+  const bellAdd = document.getElementById('bellAdd'); if (bellAdd) bellAdd.addEventListener('click', bellAddModal);
   bindCards(view());
   view().querySelectorAll('[data-pxgo]').forEach(b => b.addEventListener('click', async () => {
     const [id, destId] = b.dataset.pxgo.split('|').map(n => parseInt(n, 10));
@@ -2086,7 +2102,7 @@ async function refreshNotifications() {
     }
   });
 
-  // تنبيهات بهيمة واحدة (زر الجرس): أول ١٢ موعداً قادماً لكل تنبيه نشط لبهيمة موجودة
+  // تنبيهات بهيمة واحدة: أول ١٢ موعداً قادماً لكل تنبيه نشط لبهيمة موجودة
   loadAnimalAlerts().forEach((x, xi) => {
     const a = presentAnimal(x.animal_id); if (!a) return;
     window.MrahiLogic.alertOccurrences(x, Date.now(), 12, 180).forEach((t, ti) => {
@@ -2211,7 +2227,6 @@ function bindCards(root) {
   root.querySelectorAll('[data-aid]').forEach(c => c.addEventListener('click', () => openAnimalCard(c.dataset.aid)));
   root.querySelectorAll('[data-off]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); offspringListModal(parseInt(el.dataset.off, 10)); }));
   root.querySelectorAll('[data-momopen]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); openAnimalCard(el.dataset.momopen); }));
-  root.querySelectorAll('[data-aeditlink]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); closeModal(); setHash('#/animal-edit/' + el.dataset.aeditlink); }));
   root.querySelectorAll('[data-countedfix]').forEach(el => el.addEventListener('click', (e) => {
     e.stopPropagation();
     const [idsPart, targetPart] = String(el.dataset.countedfix).split('|');
@@ -3496,6 +3511,7 @@ function screenAnimalDetail(arg) {
   })();
   const withItems = exited ? [] : [...treats, ...vaccs].filter(r => r.withdrawal_end && daysUntil(r.withdrawal_end) >= 0).sort((x, y) => (y.withdrawal_end || '').localeCompare(x.withdrawal_end || ''));
   const summary = `<div class="card" style="display:flex;flex-wrap:wrap;gap:6px">
+      <div style="flex:1 1 100%;font-size:1.35rem;font-weight:800">${display(a)}</div>
       ${ageTextOf(a) ? `<span class="badge">🎂 ${esc(ageLineOf(a))}</span>` : ''}
       <span class="badge">${esc(sexTerm(a))}</span>
       ${offCount ? `<span class="badge alink" data-reclink="lineage" role="link" tabindex="0">👶 ${offCount} مولود</span>` : ''}
@@ -3655,11 +3671,7 @@ function screenAnimalDetail(arg) {
   if (!recTabs.find(t => t.k === animalRecTab)) animalRecTab = 'basic';
   const recChips = `<div class="chips animal-tabs" style="margin:8px 0">${recTabs.map(t => `<span class="chip ${animalRecTab === t.k ? 'active' : ''}" data-rec="${t.k}">${t.ar}</span>`).join('')}</div>`;
 
-  const myAlerts = alertsOfAnimal(a.id);
-  const activeAlerts = myAlerts.filter(x => x.status === 'active');
-  const dueAlerts = activeAlerts.filter(x => window.MrahiLogic.alertIsDue(x));
-  const bellBtn = (!exited || myAlerts.length) ? `<div class="btn-row" style="margin:0 0 8px"><button class="btn ${dueAlerts.length ? '' : 'outline'}" id="animalBell">🔔 تنبيهات هذه البهيمة${activeAlerts.length ? ' (' + activeAlerts.length + ' نشط' + (dueAlerts.length ? ' • ⏰ ' + dueAlerts.length + ' حان موعده' : '') + ')' : ''}</button></div>` : '';
-  view().innerHTML = bellBtn + summary + recChips + `<div id="recBody">${REC[animalRecTab] || ''}</div><div style="height:30px"></div>`;
+  view().innerHTML = summary + recChips + `<div id="recBody">${REC[animalRecTab] || ''}</div><div style="height:30px"></div>`;
   bindCards(view());
   view().querySelectorAll('[data-rec]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.rec; screenAnimalDetail(String(id)); }));
   view().querySelectorAll('[data-reclink]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.reclink; screenAnimalDetail(String(id)); }));
@@ -3689,7 +3701,6 @@ function screenAnimalDetail(arg) {
   const qb = document.getElementById('qBack'); if (qb) qb.addEventListener('click', () => quickRevert(a));
   const qm = document.getElementById('qMissing'); if (qm) qm.addEventListener('click', () => quickMissing(a));
   const qsl = document.getElementById('qSlaughter'); if (qsl) qsl.addEventListener('click', () => quickSlaughter(a));
-  const bell = document.getElementById('animalBell'); if (bell) bell.addEventListener('click', () => animalAlertsModal(a));
   const qsh = document.getElementById('qShare'); if (qsh) qsh.addEventListener('click', () => shareAnimalCard(a));
   const ao = document.getElementById('addOffspring'); if (ao) ao.addEventListener('click', () => addOffspringModal(a));
   const abnm = document.getElementById('addBirthNoMating'); if (abnm) abnm.addEventListener('click', () => addOffspringModal(a));
