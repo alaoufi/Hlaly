@@ -211,7 +211,8 @@ function isFollowingMother(a) { return MrahiLogic.isFollowingMother(a, inHerdCou
 function isNewborn(a) { return isFollowingMother(a); }
 function sourceKindOf(a) { return MrahiLogic.sourceKind(a); }
 function sourceLabelOf(a) { return MrahiLogic.sourceKindLabel(sourceKindOf(a)); }
-function countedLabel(a) { return countedInfoOf(a).label; }
+function countedLabel(a) { return countedInfoOf(a).label; } // شرح كامل لبطاقة البهيمة وحدها
+function countedShortLabel(a) { return countedInfoOf(a).short; } // مختصر للقوائم والتعارض والتنبيهات
 // وسم المكان المختصر المعتمد: بالحظيرة / تابعة لأمها (تابع لأمه) — القوائم والطباعة والمشاركة
 function placeLabel(a) { return MrahiLogic.herdPlaceLabel(a, inHerdCount); }
 // فصل كامل للأنواع والحظائر (قرار مالك 2026-12-27): كل نوع قسم مستقل بحظائره
@@ -268,7 +269,7 @@ function countedAlertHtml(group) {
   return `<div class="card" style="background:#fff8e1;border:1px solid #b3261e">
     <div class="li-title" style="color:#b3261e">⚠️ تنبيه: بيانات متطابقة لكن تختلف في الاحتساب</div>
     <div class="li-sub">إحداهما خطأ على الأرجح. أصلح بياناتك واجعلها متطابقة متناغمة. المتطابق: ${esc(base)}.</div>
-    ${group.map(x => `<div class="row"><span class="k">${animalLink(x)}</span><span class="v">${esc(countedLabel(x))}<br><span class="muted">${esc(countedStoredText(x))}</span></span></div>`).join('')}
+    ${group.map(x => `<div class="row"><span class="k">${animalLink(x)}</span><span class="v">${esc(countedShortLabel(x))}<br><span class="muted">${esc(countedStoredText(x))}</span></span></div>`).join('')}
     ${can('animals', 'edit') ? `<div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
       <button class="btn sm" data-countedfix="${ids}|1">جعل الكل محتسبات (${group.length})</button>
       <button class="btn sm outline" data-countedfix="${ids}|0">جعل الكل غير محتسبات (${group.length})</button></div>
@@ -289,7 +290,7 @@ function countedFixModal(ids, target) {
   if (!group) { toast('زال التنبيه أو تغيّرت البيانات — حدّث الشاشة'); render(); return; }
   const prev = MrahiLogic.countedFixPreview(group, target);
   const targetAr = target ? 'محتسبات' : 'غير محتسبات';
-  const line = (a) => `<div class="row"><span class="k">${animalLink(a)}</span><span class="v">${esc(countedLabel(a))}<br><span class="muted">${esc(countedStoredText(a))} ← ${a.counted === target ? 'تبقى كما هي' : 'ستتغيّر إلى ' + (target ? 'محتسبة' : 'غير محتسبة')}</span></span></div>`;
+  const line = (a) => `<div class="row"><span class="k">${animalLink(a)}</span><span class="v">${esc(countedShortLabel(a))}<br><span class="muted">${esc(countedStoredText(a))} ← ${a.counted === target ? 'تبقى كما هي' : 'ستتغيّر إلى ' + (target ? 'محتسبة' : 'غير محتسبة')}</span></span></div>`;
   openModal('إصلاح تنبيه الاحتساب — معاينة', `
     <div class="li-sub">جعل المجموعة كلها ${targetAr}: العدد ${prev.total}، ستتغيّر ${prev.toChange.length}، ومطابقة أصلاً ${prev.already.length}.</div>
     ${group.map(line).join('')}
@@ -778,7 +779,7 @@ function conflictCard(a) {
     a.tag_color ? row('🎨 لون الرقم/الوسم', esc(a.tag_color) + colorDot(a.tag_color)) : '',
     a.tag_place ? row('📍 مكان الرقم', esc(tagPlaceLabel(a.tag_place))) : '',
     !isExited(a) && purposeLabelOf(a) ? row('الغرض', purposeLabelOf(a)) : '',
-    isExited(a) ? row('الحالة', arOf(STATUS, a.status) + (exitDateOf(a) ? ' — ' + fmtDate(exitDateOf(a)) : '')) : row('الاحتساب في الحظيرة', countedLabel(a)),
+    isExited(a) ? row('الحالة', arOf(STATUS, a.status) + (exitDateOf(a) ? ' — ' + fmtDate(exitDateOf(a)) : '')) : row('المكان', countedShortLabel(a)),
     off ? row('👶 عدد إنجابها', String(off)) : '',
     a.notes ? row('ملاحظات', esc(a.notes)) : '',
   ].filter(Boolean).join('');

@@ -57,10 +57,12 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 /* قرار مالك 2026-12-27: الرقم كتلة واحدة لا تنكسر بين سطرين في أي مكان؛
    العنوان/النص الطويل يلتفّ، والقيمة الرقمية تبقى كاملة باتجاهها الصحيح. */
 .num-block, .stat .n, .menu-count, .ear-tag-num, .id-chip { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
-.row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); padding: var(--sp-1) 0; }
-.row .k { color: var(--muted); flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; word-break: normal; } /* لا anywhere: يكسر العربية حرفاً حرفاً */
-.row .v { font-weight: 600; text-align: left; flex: 0 1 auto; overflow-wrap: normal; word-break: normal; font-variant-numeric: tabular-nums; }
-.row .v.v-num { flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; unicode-bidi: isolate; }
+/* صف عنوان/قيمة مشترك: شبكة لا flex قابل للانكماش؛ العنوان بعرض ثابت كافٍ
+   لا ينضغط حرفاً تحت حرف (لقطة تعارض 48)، والقيمة بباقي العرض تلتفّ عند الكلمات. */
+.row { display: grid; grid-template-columns: minmax(7.5rem, 38%) minmax(0, 1fr); align-items: baseline; column-gap: var(--sp-2); padding: var(--sp-1) 0; }
+.row .k { color: var(--muted); min-width: 0; overflow-wrap: break-word; word-break: normal; } /* لا anywhere: يكسر العربية حرفاً حرفاً */
+.row .v { font-weight: 600; text-align: left; min-width: 0; overflow-wrap: break-word; word-break: normal; font-variant-numeric: tabular-nums; }
+.row .v.v-num { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; unicode-bidi: isolate; }
 .title-lg { font-size: 1.5rem; font-weight: 800; color: var(--green); margin: 4px 0 2px; }
 
 /* قوائم ⋮/☰ — تصميم مسطّح: كل البنود ظاهرة دائماً بلا طيّ ولا تداخل، والعناوين شريط تلوين ملخّص */

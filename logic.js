@@ -87,7 +87,20 @@
       if (a && a.status === 'present') label += counted
         ? ' — أصبحت من الحظيرة: كل ما ينطبق على أفراد الحظيرة ينطبق عليها، بلا ميزة أو انعزال'
         : (a.source === 'born' ? ' — تتبع أمّها ولا تُحسب فرد حظيرة' : ' — لا تُحسب فرد حظيرة');
-      return { counted: counted, reason: reason, label: label };
+      // وسم مختصر للقوائم وبطاقة التعارض والتنبيهات: «بالحظيرة» أو «تابع لأمه»
+      // مع سبب قصير عند الحاجة؛ الشرح الكامل في label لبطاقة البهيمة وحدها.
+      var shortReason = ({ manual_in: 'يدوي', manual_out: 'يدوي', young: 'صغيرة',
+        sire: 'فحل', mature: 'بلغت العمر', age_rule: 'بلغت العمر',
+        manual_mode_other: 'ليست مولودة بالمراح', no_birth_other: 'ليست مولودة بالمراح',
+        manual_mode_born: 'احتساب يدوي', no_birth_born: 'بلا ميلاد',
+        sire_setting: 'إعداد الفحول', male_setting: 'إعداد الذكور',
+        sex_exempt: 'قاعدة الجنس', no_age_rule: 'لا قاعدة عمر' })[reason] || '';
+      var short = !a || a.status !== 'present' ? 'خارج الحظيرة'
+        : counted ? 'بالحظيرة'
+        : a.source === 'born' ? (a.sex === 'male' ? 'تابع لأمه' : 'تابعة لأمها')
+        : 'خارج عدد الحظيرة';
+      if (shortReason && a && a.status === 'present') short += ' (' + shortReason + ')';
+      return { counted: counted, reason: reason, label: label, short: short };
     };
     if (!a || a.status !== 'present') return done(false, 'not_present', 'غير محتسَبة (ليست في الحظيرة)');
     var manualNote = (a.counted_reason ? ' — السبب: ' + a.counted_reason : '') +

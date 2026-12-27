@@ -949,8 +949,8 @@ test('الرقم كتلة واحدة: 63 والأرقام الطويلة وال�
   const fs = require('node:fs');
   const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
-  assert.match(css, /\.row \.k \{[^}]*flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; word-break: normal;/); // لا anywhere: يكسر العربية حرفاً حرفاً (2026-12-27)
-  assert.match(css, /\.row \.v\.v-num \{[^}]*flex: 0 0 auto; white-space: nowrap;[^}]*word-break: keep-all; unicode-bidi: isolate;/);
+  assert.match(css, /\.row \{ display: grid; grid-template-columns: minmax\(7\.5rem, 38%\) minmax\(0, 1fr\);/); assert.match(css, /\.row \.k \{[^}]*min-width: 0; overflow-wrap: break-word; word-break: normal;/); // شبكة بعنوان ثابت، لا anywhere يكسر العربية حرفاً حرفاً
+  assert.match(css, /\.row \.v\.v-num \{[^}]*white-space: nowrap;[^}]*word-break: keep-all; unicode-bidi: isolate;/);
   assert.match(css, /\.num-block, \.stat \.n, \.menu-count, \.ear-tag-num, \.id-chip \{ white-space: nowrap;/);
   assert.doesNotMatch(css, /\.card \{[^}]*overflow-wrap: anywhere;/);
   assert.match(app, /class="v v-num">\$\{list\.length\}/);
@@ -1539,4 +1539,25 @@ test('محرر نصوص التطبيق: مفاتيح ثابتة وحفظ فور�
   assert.doesNotMatch(app, /الفحول = الذكور|لتحويل ذكر إلى فحل:/);
   assert.match(guide, /يصبح الذكر فحلاً بثلاث طرق/);
   assert.match(guide, /محرر نصوص التطبيق/);
+});
+
+test('صفوف التفاصيل لا تنضغط وشرح الاحتساب مختصر خارج بطاقة البهيمة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  // لقطة مالك تعارض 48: عنوان «الاحتساب في الحظيرة» حرفاً تحت حرف وقيمة طويلة
+  assert.match(css, /\.row \{ display: grid; grid-template-columns: minmax\(7\.5rem, 38%\) minmax\(0, 1fr\);/);
+  assert.match(css, /\.row \.k \{[^}]*overflow-wrap: break-word; word-break: normal;/);
+  assert.match(css, /\.row \.v \{[^}]*min-width: 0; overflow-wrap: break-word; word-break: normal;/);
+  assert.doesNotMatch(css, /\.row[^{]*\{[^}]*overflow-wrap:\s*anywhere/);
+  // مختصر في التعارض والتنبيهات، وكامل في بطاقة البهيمة وحدها
+  const ctx = { rule: { mode: 'age', age: 6, sex: 'both' }, matureAge: 6, ageMonths: () => 3, today: '2026-12-27' };
+  const bought48 = { status: 'present', source: 'purchased', sex: 'female', birth: null };
+  assert.equal(L.countedInfo(bought48, ctx).short, 'بالحظيرة (ليست مولودة بالمراح)');
+  assert.match(L.countedInfo(bought48, ctx).label, /أصبحت من الحظيرة: كل ما ينطبق/);
+  const young = { status: 'present', source: 'born', sex: 'male', birth: '2026-09-27' };
+  assert.equal(L.countedInfo(young, ctx).short, 'تابع لأمه (صغيرة)');
+  assert.match(app, /row\('المكان', countedShortLabel\(a\)\)/);
+  assert.match(app, /row\('الاحتساب في الحظيرة', countedLabel\(a\)\)/);
+  assert.doesNotMatch(app.slice(app.indexOf('function conflictCard'), app.indexOf('function sexTerm')), /countedLabel\(a\)/);
 });
