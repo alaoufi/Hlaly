@@ -361,14 +361,43 @@ function ownerMember() { return { id: 'owner', name: 'المالك', lang: appLa
 function currentMember() {
   let id = 'owner'; try { id = localStorage.getItem('mrahi_current_member') || 'owner'; } catch (e) {}
   if (id === 'owner') return ownerMember();
-  return loadMembers().find(m => m.id === id && m.is_active) || ownerMember();
+  return loadMembers().find(m => m.id === id && m.is_active) || { id, name: 'عضو معطّل', lang: 'ar', role: 'shepherd', is_active: true, perms: { view: true } };
 }
 function applyCurrentMember() {
   const m = currentMember();
   me = { user_id: m.id, full_name: m.name, role: m.role, is_active: m.is_active, is_sysadmin: m.role === 'owner' || m.role === 'admin', perms: m.perms, account_type: m.role === 'owner' ? 'owner' : 'member', lang: m.lang, member: m };
   return m;
 }
-function switchMember(id) {
+async function pinHash(pin, salt) {
+  salt = salt || Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join('');
+  let text = salt + ':' + String(pin || '');
+  for (let i = 0; i < 10000; i++) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    text = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  return salt + '$' + text;
+}
+async function pinMatches(pin, stored) {
+  if (!stored) return false;
+  if (stored.includes('$')) return await pinHash(pin, stored.split('$')[0]) === stored;
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hlaly-member:' + String(pin || '')));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('') === stored;
+}
+function pinPrompt(label) {
+  return new Promise(resolve => {
+    openModal(label, `<div class="field"><label>الرمز</label><input class="input" id="pin_input" type="password" inputmode="numeric" autocomplete="current-password"></div><button class="btn" id="pin_ok">دخول</button>`, () => {
+      document.getElementById('pin_ok').addEventListener('click', () => { const v = document.getElementById('pin_input').value; closeModal(); resolve(v); });
+      document.getElementById('pin_input').focus();
+    });
+  });
+}
+async function switchMember(id) {
+  const target = id === 'owner' ? null : loadMembers().find(m => m.id === id);
+  const needHash = id === 'owner' ? (localStorage.getItem('mrahi_owner_pin_hash') || '') : ((target && target.pin_hash) || '');
+  if (needHash) {
+    const pin = await pinPrompt('رمز ' + (id === 'owner' ? 'المالك' : target.name));
+    if (!pin || !await pinMatches(pin, needHash)) { toast('الرمز غير صحيح — لم يتغير العضو الحالي'); return; }
+  }
   try { localStorage.setItem('mrahi_current_member', id); } catch (e) {}
   const m = applyCurrentMember();
   setAppLang(m.lang, false);
@@ -567,7 +596,7 @@ const siresList = () => C.animals.filter(a => a.sex === 'male' && MrahiLogic.can
 // مع بيانات صاحبها اختيارياً (للتواصل)، وحقل «الأب» نصّ حرّ (بنفس نمط father_name في كل التطبيق) يُطابَق بالاسم/الرقم
 // مع فحول الحظيرة أو فحول خارجية أخرى — فيتكوّن تسلسل أب/جدّ عبر أجيال دون حاجة لأي ربط بمعرّفات ثابتة.
 function loadExternalSires() { try { return JSON.parse(localStorage.getItem('mrahi_external_sires') || '[]') || []; } catch (e) { return []; } }
-function saveExternalSires(a) { guardWrite('edit'); try { localStorage.setItem('mrahi_external_sires', JSON.stringify(a)); } catch (e) {} }
+function saveExternalSires(a) { guardWrite('admin'); try { localStorage.setItem('mrahi_external_sires', JSON.stringify(a)); } catch (e) {} }
 const externalSireText = (s) => (s.code ? String(s.code) + (s.name ? ' • ' + s.name : '') : String(s.name || '—'));
 const externalSireLabel = (s) => esc(externalSireText(s));
 // يبحث عن فحل (داخل الحظيرة أو خارجها) يطابق نصّاً معيّناً (رقم أو اسم) — نفس أسلوب مطابقة father_name القائم أصلاً
@@ -941,7 +970,7 @@ function animalAlertsModal(a, fromAlerts) {
     bind('alresume', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'active', paused_by_exit: false }) : null));
     bind('alend', id => upd(x => String(x.id) === String(id) ? Object.assign({}, x, { status: 'done', paused_by_exit: false, snoozed_until: '' }) : null));
     bind('aledit', id => { const x = byId(id); if (x) animalAlertFormModal(a, x, fromAlerts); });
-    bind('aldel', async id => { if (!await confirm2('حذف هذا التنبيه؟')) return; saveAnimalAlerts(loadAnimalAlerts().filter(x => String(x.id) !== String(id))); toast('حُذف'); animalAlertsModal(a, fromAlerts); if (fromAlerts) screenAlerts(); });
+    bind('aldel', async id => { guardWrite('delete'); if (!await confirm2('حذف هذا التنبيه؟')) return; saveAnimalAlerts(loadAnimalAlerts().filter(x => String(x.id) !== String(id))); toast('حُذف'); animalAlertsModal(a, fromAlerts); if (fromAlerts) screenAlerts(); });
     const add = document.getElementById('al_add'); if (add) add.addEventListener('click', () => animalAlertFormModal(a, null, fromAlerts));
   });
 }
@@ -1114,6 +1143,7 @@ async function autoSeedVaccines() {
 }
 // استيراد يدوي للمكتبة الموصى بها — يضيف الأنواع الناقصة فقط (للمستخدمين الذين بُذِروا سابقاً)
 async function importVaccineLib() {
+  guardWrite('admin');
   const have = new Set((C.vaccineTypes || []).map(v => (v.name || '').trim()));
   const toAdd = vaccineRowsFromLib().filter(r => !have.has(r.name.trim()));
   if (!toAdd.length) { toast('مكتبة التطعيمات محدّثة — لا جديد'); return; }
@@ -1164,6 +1194,7 @@ function dedupeLibrary(kind) {
   });
 }
 async function importTreatmentLib() {
+  guardWrite('admin');
   const have = new Set((C.treatmentTypes || []).map(t => (t.name || '').trim()));
   const rows = treatmentRowsFromLib().filter(r => !have.has(r.name.trim()));
   if (!rows.length) { toast('مكتبة العلاجات محدّثة — لا جديد'); return; }
@@ -1430,8 +1461,11 @@ async function dbInsert(key, obj) {
   guardWrite('add');
   if (!_internalWrite && currentMember().role === 'shepherd') {
     const fakeId = -Date.now() - Math.floor(Math.random() * 100000);
-    saveApprovals(loadApprovals().concat([{ id: 'ap' + Date.now().toString(36) + Math.floor(Math.random() * 9999), member_id: currentMember().id, member_name: currentMember().name, action: 'insert', key, rec_id: null, fake_id: fakeId, obj: Object.assign({}, obj), before: null, status: 'pending', at: new Date().toISOString() }]));
-    toast('أُرسل الطلب لاعتماد المشرف أو المالك — لا يدخل الأعداد قبل الاعتماد', 4500);
+    const pend = loadApprovals();
+    const dup = obj && obj.client_token ? pend.find(r => r.status === 'pending' && r.action === 'insert' && r.key === key && r.obj && r.obj.client_token === obj.client_token) : null;
+    if (dup) { dup.obj = Object.assign({}, obj); saveApprovals(pend); window._pendingApprovalAt = Date.now(); return Object.assign({ id: dup.fake_id, _pending: true }, obj); }
+    saveApprovals(pend.concat([{ id: 'ap' + Date.now().toString(36) + Math.floor(Math.random() * 9999), member_id: currentMember().id, member_name: currentMember().name, action: 'insert', key, rec_id: null, fake_id: fakeId, obj: Object.assign({}, obj), before: null, status: 'pending', at: new Date().toISOString() }]));
+    window._pendingApprovalAt = Date.now(); toast('أُرسل الطلب لاعتماد المشرف أو المالك — لا يدخل الأعداد قبل الاعتماد', 4500);
     return Object.assign({ id: fakeId, _pending: true }, obj);
   }
   if (key === 'animals') normalizeAnimalWrite(obj, null);
@@ -1455,7 +1489,7 @@ async function dbUpdate(key, id, obj, bypassLock) {
   if (!_internalWrite && currentMember().role === 'shepherd') {
     const before = (C[key] || []).find(x => MrahiLogic.sameAnimalId(x.id, id)) || null;
     saveApprovals(loadApprovals().concat([{ id: 'ap' + Date.now().toString(36) + Math.floor(Math.random() * 9999), member_id: currentMember().id, member_name: currentMember().name, action: 'update', key, rec_id: id, fake_id: null, obj: Object.assign({}, obj), before: before ? Object.assign({}, before) : null, status: 'pending', at: new Date().toISOString() }]));
-    toast('أُرسل التعديل لاعتماد المشرف أو المالك — لا يتغير شيء قبل الاعتماد', 4500);
+    window._pendingApprovalAt = Date.now(); toast('أُرسل التعديل لاعتماد المشرف أو المالك — لا يتغير شيء قبل الاعتماد', 4500);
     return;
   }
   if (!bypassLock && isEditLocked()) throw lockedError('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة');
@@ -1551,6 +1585,7 @@ function editLogEntityLink(tbl, recId) {
 // التراجع يعيد الحقل مباشرةً لقيمته القديمة ثم يحذف سطر السجل نفسه (لا يمرّ عبر dbUpdate/logFieldChanges) —
 // فلا يُضاف سطر جديد يوثّق التراجع، بل يختفي السطر المُتراجَع عنه كأن التعديل لم يكن.
 async function revertEditLogEntry(logId) {
+  guardWrite('admin');
   if (isEditLocked()) throw lockedError('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة');
   const { data } = await sb.from('mrahi_edit_log').select('*').eq('id', logId);
   const entry = (data && data[0]) || null;
@@ -1698,6 +1733,7 @@ async function guard(fn, opts = {}) {
 // وتحديث العرض بالخلفية. كان الترتيب القديم (رسالة ثم انتظار تحديث ثم خروج)
 // يجعل رسالة النجاح تنتهي أثناء الانتظار ويبدو أن الحفظ رجع لنفس الصفحة.
 function finishSave(message, exitFn, refreshFn) {
+  if (window._pendingApprovalAt && Date.now() - window._pendingApprovalAt < 10000) { message = 'أُرسل لاعتماد المشرف أو المالك — لا يدخل الأعداد قبل الاعتماد'; window._pendingApprovalAt = 0; }
   clearSaveBusy();
   try { if (exitFn) exitFn(); } catch (e) { try { setHash('#/animals'); } catch (x) {} }
   toast(message, 4500);
@@ -3436,6 +3472,7 @@ function compressImage(file) {
   });
 }
 async function mediaAddFiles(animalId, files, kind) {
+  guardWrite('edit');
   for (const file of Array.from(files)) {
     let blob = file;
     if (kind === 'photo') { try { blob = await compressImage(file); } catch (e) { blob = file; } }
@@ -3444,7 +3481,7 @@ async function mediaAddFiles(animalId, files, kind) {
 }
 async function mediaDeleteOne(id) {
   if (isEditLocked()) { toast('🔒 الحذف مقفول — افتحه من أيقونة ⋮ أعلى الشاشة'); return false; }
-  return await guard(async () => { await sb.from('mrahi_media').delete().eq('id', id); });
+  guardWrite('delete'); return await guard(async () => { await sb.from('mrahi_media').delete().eq('id', id); });
 }
 // تسجيل صوتي مباشر داخل التطبيق (بدل فتح تطبيق تسجيل خارجي) — يشارك _media لضمان إيقافه عند أي تنقّل
 async function startAudioRecording() {
@@ -3783,7 +3820,7 @@ function screenAnimalDetail(arg) {
       const blob = await stopAudioRecording();
       mrStop.classList.add('hidden'); mrStart.classList.remove('hidden');
       if (!blob || !blob.size) { toast('لم يُسجَّل شيء'); return; }
-      await guard(async () => { await sb.from('mrahi_media').insert({ animal_id: id, kind: 'audio', blob, mime: blob.type || 'audio/webm', created_at: new Date().toISOString() }); });
+      guardWrite('edit'); await guard(async () => { await sb.from('mrahi_media').insert({ animal_id: id, kind: 'audio', blob, mime: blob.type || 'audio/webm', created_at: new Date().toISOString() }); });
       toast('تم حفظ التسجيل'); refreshMediaList(id);
     });
   }
@@ -4136,10 +4173,10 @@ function startPregBulkModal() {
     const conception = addDays(date, -age); const exp = addDays(conception, g);
     const p = monOf(a.id);
     const ok = await guard(async () => {
-      if (p) { await dbUpdate('pregnancies', p.id, { mating_date: conception, gest: g, expected: exp, sonar_date: date, confirmed: true, notes: 'سونار — عمر الحمل ' + age + ' يوم' }, true); Object.assign(p, { mating_date: conception, gest: g, expected: exp, sonar_date: date, confirmed: true }); }   // تسجيل فحص سونار (إضافة) — لا يُقفل
-      else { const rec = await dbInsert('pregnancies', { animal_id: a.id, mating_date: conception, gest: g, expected: exp, status: 'monitoring', confirmed: true, sonar_date: date, notes: 'سونار — عمر الحمل ' + age + ' يوم' }); if (rec) C.pregnancies.push(rec); }
+      if (p) { await dbUpdate('pregnancies', p.id, { mating_date: conception, gest: g, expected: exp, sonar_date: date, confirmed: true, notes: 'سونار — عمر الحمل ' + age + ' يوم' }, true); if (currentMember().role !== 'shepherd') Object.assign(p, { mating_date: conception, gest: g, expected: exp, sonar_date: date, confirmed: true }); }   // تسجيل فحص سونار (إضافة) — لا يُقفل
+      else { const rec = await dbInsert('pregnancies', { animal_id: a.id, mating_date: conception, gest: g, expected: exp, status: 'monitoring', confirmed: true, sonar_date: date, notes: 'سونار — عمر الحمل ' + age + ' يوم' }); if (rec && !rec._pending) C.pregnancies.push(rec); }
     });
-    if (ok) { markSaved(a, exp); updCount(); }
+    if (ok && currentMember().role !== 'shepherd') { markSaved(a, exp); updCount(); } else if (ok) toast('أُرسل فحص السونار لاعتماد المشرف أو المالك');
   };
   const renderList = () => {
     const list = document.getElementById('pp_list'); if (!list) return;
@@ -4809,7 +4846,7 @@ const digitsOnly = (s) => String(s || '').replace(/[^\d+]/g, '');
 function waNumber(phone) { let d = String(phone || '').replace(/\D/g, ''); if (d.length === 10 && d.indexOf('05') === 0) d = '966' + d.slice(1); else if (d.length === 9 && d.indexOf('5') === 0) d = '966' + d; return d; }
 function screenContacts() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
-  const canEdit = can('animals', 'edit');
+  const canEdit = can('animals', 'admin');
   const contacts = loadContacts().slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ar'));
   const catAr = (k) => (CONTACT_CATS.find(c => c.k === k) || { ar: '👤 أخرى' }).ar;
   const groups = {}; contacts.forEach(c => { (groups[c.category || 'other'] = groups[c.category || 'other'] || []).push(c); });
@@ -4863,7 +4900,7 @@ function loadFestivals() { try { return JSON.parse(localStorage.getItem('mrahi_f
 function saveFestivals(a) { guardWrite('admin'); try { localStorage.setItem('mrahi_festivals', JSON.stringify(a)); } catch (e) {} }
 function screenFestivals() {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
-  const canEdit = can('animals', 'edit');
+  const canEdit = can('animals', 'admin');
   const list = loadFestivals();
   const today = todayStr();
   const upcoming = list.filter(f => !f.date || f.date >= today).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
@@ -5408,10 +5445,12 @@ function screenSettingsMenu() {
     <div class="btn-row" style="margin-top:8px">
       <button class="btn sm ${appLang() === 'ar' ? '' : 'outline'}" id="langAr">العربية</button>
       <button class="btn sm ${appLang() === 'bn' ? '' : 'outline'}" id="langBn">বাংলা</button>
+      ${currentMember().id !== 'owner' ? '<button class="btn sm outline" id="backOwner">الرجوع للمالك</button>' : ''}
     </div></div>`;
   renderMenuScreen('settings', cats, langCard + mapCard + topUpdate, allMenuCats());
   document.getElementById('langAr').addEventListener('click', () => setAppLang('ar'));
   document.getElementById('langBn').addEventListener('click', () => setAppLang('bn'));
+  { const bo = document.getElementById('backOwner'); if (bo) bo.addEventListener('click', () => switchMember('owner')); }
   view().insertAdjacentHTML('beforeend', footer);
 }
 
@@ -5463,7 +5502,7 @@ function screenGuide(arg) {
 }
 
 /* ===== النسخ الاحتياطي (تصدير) ===== */
-const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag', 'mrahi_text_overrides', 'mrahi_text_overrides_bn', 'mrahi_lang', 'mrahi_members_local', 'mrahi_current_member', 'mrahi_messages_local', 'mrahi_approval_requests', 'mrahi_edit_unlock_permanent'];
+const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag', 'mrahi_text_overrides', 'mrahi_text_overrides_bn', 'mrahi_lang', 'mrahi_members_local', 'mrahi_current_member', 'mrahi_messages_local', 'mrahi_approval_requests', 'mrahi_owner_pin_hash', 'mrahi_edit_unlock_permanent'];
 function snapshot(kind) {
   const settings = {};
   BACKUP_SETTING_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v != null) settings[k] = v; } catch (e) {} });
@@ -5652,7 +5691,7 @@ function showExternalFolderBanner() {
   });
 }
 function screenBackup() {
-  if (!can('backup', 'view')) { view().innerHTML = noPerm(); return; }
+  if (!can('backup', 'admin')) { view().innerHTML = noPerm(); return; }
   const counts = `${C.animals.length} بهيمة • ${C.births.length} ولادة • ${C.vaccinations.length} تطعيم • ${C.treatments.length} علاج`;
   const mine = C.backups.slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
   const hasFs = !!fsPlugin();
@@ -5880,6 +5919,8 @@ async function applyRestorePayload(p) {
       if (Array.isArray(p.tips)) { await delChecked('mrahi_tips'); for (const n of p.tips) { const { error } = await sb.from('mrahi_tips').insert(stripIds(n, ['id'])); if (error) throw new Error('تعذّرت استعادة نصيحة: ' + (error.message || error)); } }
       if (p.settings && typeof p.settings === 'object') {
         BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
+        // نسخة قديمة بلا لغة/أعضاء: عربية ومالك فقط، لا عضو أو لغة باقية من قبل الاستعادة
+        ['mrahi_lang','mrahi_text_overrides_bn','mrahi_members_local','mrahi_current_member','mrahi_messages_local','mrahi_approval_requests','mrahi_owner_pin_hash'].forEach(k => { if (typeof p.settings[k] !== 'string') { try { localStorage.removeItem(k); } catch (e) {} } });
         // حالة قفل التعديل من النسخة نفسها: فتح دائم إن وُجد، ونسخة قديمة بلا المفتاح تعود مقفولة
         try { if (p.settings.mrahi_edit_unlock_permanent !== '1') localStorage.removeItem('mrahi_edit_unlock_permanent'); localStorage.removeItem('mrahi_edit_unlock_until'); } catch (e) {}
         _terms = null;
@@ -5912,6 +5953,16 @@ async function applyRestorePayload(p) {
           if (seq <= maxPen) localStorage.setItem('mrahi_pen_id_seq', String(maxPen + 1));
         } catch (e) {}
       }
+      try {
+        const aps = loadApprovals().map(r => {
+          if (r.status !== 'pending') return r;
+          if (r.rec_id != null && Number(r.rec_id) > 0) { if (idMap[r.rec_id] == null) return Object.assign({}, r, { status: 'rejected', decided_by: 'الاستعادة', decided_at: new Date().toISOString() }); r = Object.assign({}, r, { rec_id: idMap[r.rec_id] }); }
+          const o = Object.assign({}, r.obj || {});
+          ['animal_id','mother_id','offspring_id','father_id','mating_id'].forEach(k => { if (o[k] != null && Number(o[k]) > 0 && idMap[o[k]] != null) o[k] = idMap[o[k]]; });
+          return Object.assign({}, r, { obj: o });
+        });
+        saveApprovals(aps);
+      } catch (e) {}
       // إعادة ربط وسائط الجهاز وسجل التعديلات بأرقام البهائم الجديدة، وحذف ما لا بهيمة له في النسخة
       for (const mr of mediaRows) {
         if (idMap[mr.animal_id]) await sb.from('mrahi_media').update({ animal_id: idMap[mr.animal_id] }).eq('id', mr.id);
@@ -6048,7 +6099,7 @@ async function refreshExchangePathInfo() {
   }
 }
 function screenExchange() {
-  if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
+  if (!can('animals', 'admin')) { view().innerHTML = noPerm(); return; }
   const contacts = loadContacts(), festivals = loadFestivals(), extSires = loadExternalSires();
   const hasFs = !!fsPlugin();
   const hasSf = !!sfPlugin();
@@ -6136,6 +6187,7 @@ function screenExchange() {
 // يولّد معرّفاً محلياً فريداً جديداً للعنصر المستورَد (بنفس تقليد id النصّي لهذه القوائم) — لا يُعاد استخدام معرّف المُصدِّر أبداً
 const newLocalId = (prefix) => prefix + Date.now() + Math.random().toString(36).slice(2, 7);
 async function importExchangePackage(pkg) {
+  guardWrite('admin');
   if (Array.isArray(pkg.contacts)) {
     const cur = loadContacts();
     const key = (c) => (c.name || '') + '|' + (c.phone || '');
@@ -6519,7 +6571,7 @@ async function financeExportCSV() {
   await shareOrDownload(filename, csv, 'text/csv');
 }
 function screenFinance() {
-  if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
+  if (!can('animals', 'admin')) { view().innerHTML = noPerm(); return; }
   const P = financePeriod;
   const periodAr = P === 'month' ? 'هذا الشهر' : P === 'year' ? 'هذه السنة' : 'الإجمالي';
   const entries = C.expenses || [];
@@ -7239,8 +7291,8 @@ async function screenNotes() {
   view().querySelectorAll('[data-nedit]').forEach(b => b.addEventListener('click', () => noteModal(list.find(x => String(x.id) === b.dataset.nedit))));
   view().querySelectorAll('[data-ndel]').forEach(b => b.addEventListener('click', async () => {
     if (!await confirm2('حذف هذه الملاحظة نهائياً؟')) return;
-    const ok = await guard(async () => { const { error } = await sb.from('mrahi_notes').delete().eq('id', parseInt(b.dataset.ndel, 10)); if (error) throw error; });
-    if (ok) { toast('تم الحذف'); screenNotes(); }
+    guardWrite('delete'); const ok = await guard(async () => { const { error } = await sb.from('mrahi_notes').delete().eq('id', parseInt(b.dataset.ndel, 10)); if (error) throw error; });
+    if (ok) { C.notes = (C.notes || []).filter(x => String(x.id) !== b.dataset.ndel); toast('تم الحذف'); screenNotes(); }
   }));
 }
 function noteModal(n) {
@@ -7254,7 +7306,7 @@ function noteModal(n) {
       const detail = val('nt_detail').trim();
       if (!title) { toast('أدخل العنوان'); return; }
       if (n && !await confirm2('حفظ التعديل على هذه الملاحظة؟')) return;
-      const ok = await guard(async () => {
+      guardWrite(n ? 'edit' : 'add'); const ok = await guard(async () => {
         if (n) { const { error } = await sb.from('mrahi_notes').update({ title, detail }).eq('id', n.id); if (error) throw error; }
         else { const { error } = await sb.from('mrahi_notes').insert({ title, detail }); if (error) throw error; }
       });
@@ -7329,20 +7381,37 @@ function screenMembers() {
         <button class="btn sm" id="m_add">➕ إضافة عضو</button>
         ${cur.id !== 'owner' ? '<button class="btn sm outline" id="m_owner">الرجوع للمالك</button>' : ''}
         <button class="btn sm outline" data-go="#/messages">💬 مراسلة الأعضاء</button>
+        ${cur.id === 'owner' ? '<button class="btn sm outline" id="m_owner_pin">🔐 رمز المالك</button>' : ''}
       </div></div>`
     + (list.length ? list.map(card).join('') : '<div class="center-empty">لا أعضاء بعد. أضف عضواً بلغته وصلاحياته.</div>');
-  document.getElementById('m_add').addEventListener('click', () => memberModal(null));
+  document.getElementById('m_add').addEventListener('click', () => {
+    if (!localStorage.getItem('mrahi_owner_pin_hash')) { toast('ضع رمز المالك أولًا حتى لا يرجع الراعي مالكًا ويعتمد نفسه'); return; }
+    memberModal(null);
+  });
+  const op = document.getElementById('m_owner_pin');
+  if (op) op.addEventListener('click', async () => {
+    const pin = await pinPrompt('رمز المالك الجديد (6 أرقام أو أكثر)');
+    if (!pin) return;
+    if (pin.trim().length < 6) { toast('رمز المالك 6 أرقام أو أكثر'); return; }
+    localStorage.setItem('mrahi_owner_pin_hash', await pinHash(pin.trim()));
+    if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup();
+    toast('تم حفظ رمز المالك');
+  });
   const ow = document.getElementById('m_owner'); if (ow) ow.addEventListener('click', () => switchMember('owner'));
   view().querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => setHash(b.dataset.go)));
   view().querySelectorAll('[data-mswitch]').forEach(b => b.addEventListener('click', () => switchMember(b.dataset.mswitch)));
   view().querySelectorAll('[data-medit]').forEach(b => b.addEventListener('click', () => memberModal(list.find(x => x.id === b.dataset.medit))));
   view().querySelectorAll('[data-mtoggle]').forEach(b => b.addEventListener('click', () => {
+    const tgt = loadMembers().find(x => x.id === b.dataset.mtoggle);
+    if (cur.role !== 'owner' && tgt && tgt.role === 'supervisor') { toast('تعطيل المشرف للمالك فقط'); return; }
     const next = loadMembers().map(m => m.id === b.dataset.mtoggle ? Object.assign({}, m, { is_active: !m.is_active }) : m);
     saveMembers(next);
     if (currentMember().id === b.dataset.mtoggle && !next.find(m => m.id === b.dataset.mtoggle).is_active) switchMember('owner');
     else screenMembers();
   }));
   view().querySelectorAll('[data-mdel]').forEach(b => b.addEventListener('click', async () => {
+    const tgt = loadMembers().find(x => x.id === b.dataset.mdel);
+    if (cur.role !== 'owner' && tgt && tgt.role === 'supervisor') { toast('حذف المشرف للمالك فقط'); return; }
     if (!await confirm2('حذف هذا العضو نهائياً؟')) return;
     saveMembers(loadMembers().filter(m => m.id !== b.dataset.mdel));
     if (currentMember().id === b.dataset.mdel) switchMember('owner'); else screenMembers();
@@ -7353,6 +7422,7 @@ function memberModal(m) {
   const chk = (k, label) => `<label style="display:block;margin:6px 0"><input type="checkbox" id="mb_p_${k}" ${perms[k] ? 'checked' : ''}> ${label}</label>`;
   openModal(m ? 'تعديل عضو' : 'إضافة عضو', `
     ${fInput('اسم العضو', 'mb_name', m && m.name)}
+    <div class="field"><label>رمز الدخول بهذا العضو ${m && m.pin_hash ? '(اتركه فارغًا للإبقاء على الحالي)' : '(6 أرقام أو أكثر)'}</label><input class="input" id="mb_pin" type="password" inputmode="numeric" autocomplete="new-password"></div>
     <div class="field"><label>لغة العضو</label><select id="mb_lang">
       <option value="ar" ${!m || m.lang !== 'bn' ? 'selected' : ''}>العربية</option>
       <option value="bn" ${m && m.lang === 'bn' ? 'selected' : ''}>বাংলা</option></select></div>
@@ -7362,18 +7432,26 @@ function memberModal(m) {
     <div class="li-sub">الصلاحيات</div>
     ${chk('view', 'عرض')}${chk('add', 'إضافة')}${chk('edit', 'تعديل')}${chk('delete', 'حذف')}${chk('admin', 'إدارة')}
     <button class="btn" id="mb_save" style="margin-top:8px">حفظ العضو</button>`, () => {
-    document.getElementById('mb_save').addEventListener('click', () => {
+    document.getElementById('mb_save').addEventListener('click', async () => {
       const name = val('mb_name').trim();
       if (!name) { toast('أدخل اسم العضو'); return; }
-      const role = document.getElementById('mb_role').value;
+      let role = document.getElementById('mb_role').value;
+      if (currentMember().role !== 'owner') {
+        if (m && m.role === 'supervisor') { toast('تعديل المشرف للمالك فقط'); return; }
+        role = 'shepherd';
+      }
       const nextPerms = {};
       ['view', 'add', 'edit', 'delete', 'admin'].forEach(k => { nextPerms[k] = document.getElementById('mb_p_' + k).checked; });
       if (role === 'shepherd') { nextPerms.view = nextPerms.add = nextPerms.edit = true; nextPerms.delete = nextPerms.admin = false; }
       if (role === 'supervisor') { nextPerms.view = nextPerms.add = nextPerms.edit = nextPerms.delete = nextPerms.admin = true; }
-      const member = { id: m ? m.id : ('m' + Date.now().toString(36)), name, lang: document.getElementById('mb_lang').value, role, is_active: m ? m.is_active : true, perms: nextPerms };
+      const pin = document.getElementById('mb_pin').value.trim();
+      if (pin && m && currentMember().role !== 'owner') { toast('تغيير رمز عضو موجود للمالك فقط'); return; }
+      if ((!m || !m.pin_hash) && pin.length < 6) { toast('ضع رمز دخول للعضو 6 أرقام أو أكثر حتى لا يدخل غيره باسمه'); return; }
+      if (pin && pin.length < 6) { toast('رمز العضو 6 أرقام أو أكثر'); return; }
+      const member = { id: m ? m.id : ('m' + Date.now().toString(36)), name, lang: document.getElementById('mb_lang').value, role, is_active: m ? m.is_active : true, perms: nextPerms, pin_hash: pin ? await pinHash(pin) : ((m && m.pin_hash) || '') };
       const list = loadMembers();
       saveMembers(m ? list.map(x => x.id === m.id ? member : x) : list.concat([member]));
-      closeModal(); toast('تم حفظ العضو'); screenMembers();
+      closeModal(); applyCurrentMember(); toast('تم حفظ العضو'); screenMembers();
     });
   });
 }
@@ -7452,11 +7530,26 @@ async function approveRequest(id) {
   if (!req) throw new Error('طلب الاعتماد غير موجود');
   const idMap = {};
   list.filter(r => r.status === 'approved' && r.fake_id != null && r.applied_id != null).forEach(r => { idMap[r.fake_id] = r.applied_id; });
+  const pendingFakes = new Set(list.filter(r => r.status === 'pending' && r.id !== id && r.fake_id != null).map(r => r.fake_id));
+  if (pendingFakes.has(req.rec_id) || Object.values(req.obj || {}).some(v => pendingFakes.has(v))) throw new Error('اعتمد الطلب الأصلي أولًا (بهيمة/سجل لم يُعتمد بعد) ثم هذا الطلب التابع له');
+  if (req.action === 'update' && req.before) {
+    const cur = (C[req.key] || []).find(x => MrahiLogic.sameAnimalId(x.id, idMap[req.rec_id] != null ? idMap[req.rec_id] : req.rec_id));
+    if (cur && Object.keys(req.obj || {}).some(k => String(cur[k] == null ? '' : cur[k]) !== String(req.before[k] == null ? '' : req.before[k]))) throw new Error('تغيّر السجل بعد طلب الراعي — راجع الفرق واطلب تعديلًا جديدًا حتى لا يطمس الاعتماد تعديلًا لاحقًا');
+  }
+  if (req.key === 'animals' && req.obj && String(req.obj.code || '').trim()) {
+    const cand = Object.assign({}, req.action === 'update' ? ((C.animals || []).find(x => MrahiLogic.sameAnimalId(x.id, req.rec_id)) || {}) : {}, req.obj);
+    if (codeColorBlocked([cand], req.action === 'update' ? req.rec_id : null)) throw new Error('تعارض رقم وشكل ولون عند الاعتماد — صحّح الترقيم أولًا');
+  }
   _internalWrite++;
   try {
     let appliedId = req.rec_id;
-    if (req.action === 'insert') { const row = await dbInsert(req.key, remapApprovalObj(req.obj, idMap)); appliedId = row.id; }
-    else await dbUpdate(req.key, idMap[req.rec_id] != null ? idMap[req.rec_id] : req.rec_id, remapApprovalObj(req.obj, idMap), true);
+    const reqObj = remapApprovalObj(req.obj, idMap);
+    if (req.key === 'animals' && req.action === 'insert') {
+      if (!('code_date' in reqObj) && String(reqObj.code || '').trim()) reqObj.code_date = String(req.at || '').slice(0, 10) || todayStr();
+      if (!('joined_date' in reqObj) && reqObj.status === 'present' && reqObj.source && reqObj.source !== 'born') reqObj.joined_date = reqObj.buy_date || reqObj.gift_date || String(req.at || '').slice(0, 10) || todayStr();
+    }
+    if (req.action === 'insert') { const row = await dbInsert(req.key, reqObj); appliedId = row.id; }
+    else await dbUpdate(req.key, idMap[req.rec_id] != null ? idMap[req.rec_id] : req.rec_id, reqObj, true);
     req.status = 'approved'; req.applied_id = appliedId; req.decided_by = currentMember().name; req.decided_at = new Date().toISOString();
     saveApprovals(list);
   } finally { _internalWrite--; }

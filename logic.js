@@ -583,7 +583,7 @@
     if (trimmed in map) return s.replace(trimmed, map[trimmed]);
     // ترجمة مقاطع واجهة كاملة بين فواصل فقط، لا استبدال جزئي داخل كلمة
     // أو اسم بهيمة أو ملاحظة مالك: المقطع كله يجب أن يطابق نص واجهة مسجلاً.
-    return s.split(/(\s*[•|:\n]\s*|\s+—\s+|\s+-\s+)/).map(function (seg) {
+    return s.split(/(\s*[•|:\n()]\s*|\s+—\s+|\s+-\s+|[0-9٠-٩০-৯]+(?:[.,/][0-9٠-٩০-৯]+)*)/).map(function (seg) {
       var t = seg.trim();
       return t in map ? seg.replace(t, map[t]) : seg;
     }).join('');
@@ -635,12 +635,14 @@
     if (typeof src === 'string') { try { src = JSON.parse(src || '[]'); } catch (e) { src = []; } }
     if (!Array.isArray(src)) return [];
     return src.filter(function (m) { return m && m.id && String(m.name || '').trim(); }).map(function (m) {
-      var perms = (m.perms && typeof m.perms === 'object') ? m.perms : {};
+      var role0 = ['supervisor','shepherd'].indexOf(m.role) >= 0 ? m.role : (m.role === 'admin' ? 'supervisor' : 'shepherd');
+      var perms = (m.perms && typeof m.perms === 'object') ? m.perms
+        : (role0 === 'supervisor' ? { view: true, add: true, edit: true, delete: true, admin: true } : { view: true, add: true, edit: true });
       return {
         id: String(m.id), name: String(m.name).trim().slice(0, 80),
         lang: m.lang === 'bn' ? 'bn' : 'ar',
         role: ['supervisor','shepherd'].indexOf(m.role) >= 0 ? m.role : (m.role === 'admin' ? 'supervisor' : 'shepherd'),
-        is_active: m.is_active !== false,
+        is_active: m.is_active !== false, pin_hash: String(m.pin_hash || '').slice(0,128),
         perms: {
           view: perms.view !== false, add: !!perms.add, edit: !!perms.edit,
           delete: !!perms.delete, admin: !!perms.admin
@@ -651,8 +653,8 @@
   function memberCan(member, act) {
     if (!member || member.is_active === false) return false;
     if (member.role === 'owner') return true;
-    if (member.role === 'supervisor') return act !== 'owner';
-    if (member.role === 'shepherd') return act === 'view' || act === 'add' || act === 'edit';
+    if (member.role === 'supervisor') return act !== 'owner' && !!(member.perms && member.perms[act]);
+    if (member.role === 'shepherd') return (act === 'view' || act === 'add' || act === 'edit') && !!(member.perms && member.perms[act]);
     if (act === 'view') return !member.perms || member.perms.view !== false;
     return !!(member.perms && member.perms[act]);
   }

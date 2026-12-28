@@ -1742,4 +1742,12 @@ test('বাংলা كاملة وأعضاء راعي/مشرف/المالك و�
   assert.match(app, /guardWrite\('delete'\)/);
   assert.match(app, /mrahi_approval_requests/);
   assert.match(app, /mrahi_messages_local/);
+  assert.match(app, /mrahi_owner_pin_hash/);
+  assert.match(app, /mb_pin/);
+  assert.equal(L.normalizeMembers([{ id: '3', name: 'راعٍ', role: 'shepherd', pin_hash: 'abc' }])[0].pin_hash, 'abc');
+  assert.equal(L.memberCan({ role: 'shepherd', is_active: true, perms: { view: true, add: false, edit: true, delete: true, admin: true } }, 'add'), false);
+  assert.equal(L.memberCan({ role: 'shepherd', is_active: true, perms: { view: true, add: true, edit: true, delete: true, admin: true } }, 'delete'), false);
+  assert.equal(L.memberCan({ role: 'supervisor', is_active: true, perms: { view: true, add: true, edit: true, delete: false, admin: true } }, 'delete'), false);
+  assert.match(app, /pendingFakes/);
+  assert.match(app, /نسخة قديمة بلا لغة\/أعضاء/);
 });
