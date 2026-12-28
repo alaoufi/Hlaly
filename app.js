@@ -7742,9 +7742,12 @@ async function httpJson(method, url, body, headers) {
   const P = window.Capacitor && window.Capacitor.Plugins;
   const hdrs = Object.assign({ 'Content-Type': 'application/json' }, headers || {});
   if (P && P.CapacitorHttp) {
+    // جسم JSON نصي صريح: لا تحويل كائنات متداخلة في الجسر الأصلي يغيّر
+    // الأنواع (بوليان/مصفوفات العمليات) فيرفض الخادم أول تحديث يدوي
+    const payload = body ? JSON.stringify(body) : undefined;
     const r = method === 'GET' ? await P.CapacitorHttp.get({ url, headers: hdrs })
-      : method === 'PATCH' ? await P.CapacitorHttp.patch({ url, headers: hdrs, data: body })
-      : await P.CapacitorHttp.post({ url, headers: hdrs, data: body });
+      : method === 'PATCH' ? await P.CapacitorHttp.patch({ url, headers: hdrs, data: payload, dataType: 'json' })
+      : await P.CapacitorHttp.post({ url, headers: hdrs, data: payload, dataType: 'json' });
     const data = typeof r.data === 'string' ? JSON.parse(r.data || '{}') : (r.data || {});
     if (r.status >= 400) { const e = new Error(data.message || data.error || ('رد الخادم ' + r.status)); e.status = r.status; e.data = data; throw e; }
     return { data, headers: r.headers || {} };
@@ -8000,20 +8003,35 @@ async function runManualSync() {
       cursor: settings.lastCursor,
     });
     const ops = built.operations;
-    for (let i = 0; i < ops.length; i += 200) {
-      const chunk = ops.slice(i, i + 200);
-      const r = await hlalyApi.request(settings, 'POST', '/sync/manual-update', {
-        manual: true, batch_id: randomUuid(), device_id: liveDeviceUuid(), operations: chunk,
-        device_update_ids: loadSyncApplied().filter(id => id.startsWith('uploaded:')).map(id => id.slice(9)),
-      });
-      uploaded += r.uploaded || 0; duplicates += r.duplicates || 0;
-    }
-    if (!ops.length) {
-      const r = await hlalyApi.request(settings, 'POST', '/sync/manual-update', {
-        manual: true, batch_id: randomUuid(), device_id: liveDeviceUuid(), operations: [],
-        device_update_ids: loadSyncApplied().filter(id => id.startsWith('uploaded:')).map(id => id.slice(9)),
-      });
-      uploaded += r.uploaded || 0; duplicates += r.duplicates || 0;
+    // دفعات بعدد وحجم معاً وتقدم ظاهر ١/عدد؛ إعادة محاولة بنفس batch_id
+    // والعمليات نفسها فلا تكرار، والمؤشر لا يتقدم إلا بعد نجاح الكل
+    const chunks = ops.length ? MrahiLogic.chunkLiveOperations(ops, 100, 120000) : [[]];
+    for (let ci = 0; ci < chunks.length; ci++) {
+      toast('انتظر لحظات… جارٍ رفع التغييرات ' + (ci + 1) + '/' + chunks.length
+        + ' (' + ops.length + ' تغييراً)');
+      const batchId = randomUuid();
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await hlalyApi.request(settings, 'POST', '/sync/manual-update', {
+            manual: true, batch_id: batchId, device_id: liveDeviceUuid(), operations: chunks[ci],
+            device_update_ids: ci === chunks.length - 1
+              ? loadSyncApplied().filter(id => id.startsWith('uploaded:')).map(id => id.slice(9)) : [],
+          });
+          uploaded += r.uploaded || 0; duplicates += r.duplicates || 0;
+          lastErr = null; break;
+        } catch (e) {
+          lastErr = e;
+          // خطأ بيانات ٤٠٠ لا يُعاد؛ انقطاع/خدمة مشغولة يُعاد بنفس الدفعة
+          if (/غير صالحة|ممنوع|مغلق|سجّل الدخول/.test(String(e && e.message || ''))) break;
+          if (attempt < 2) await new Promise(res => setTimeout(res, 1500));
+        }
+      }
+      if (lastErr) {
+        throw new Error('توقف التحديث عند الدفعة ' + (ci + 1) + '/' + chunks.length
+          + ' — رُفع قبلها ' + uploaded + ' تغييراً، والمؤشر لم يتقدم فإعادة الضغط آمنة بلا تكرار. السبب: '
+          + ((lastErr && lastErr.message) || lastErr));
+      }
     }
     settings.lastCursor = built.nextCursor;
     settings.lastSyncAt = new Date().toISOString();
@@ -8338,8 +8356,23 @@ function screenSync() {
   if (recSaved) recSaved.addEventListener('click', () => { _recoveryCodeOnce = ''; screenSync(); });
   const signout = $('live_signout');
   if (signout) signout.addEventListener('click', () => { hlalyApi.signOut(); screenSync(); });
+  const syncSave = $('sync_save');
+  const applySyncCheckbox = () => {
+    const box = $('sync_enabled');
+    const cur = loadSyncSettings();
+    saveSyncSettings(Object.assign({}, cur, { enabled: !!(box && box.checked) }));
+    return loadSyncSettings();
+  };
+  if (syncSave) syncSave.addEventListener('click', () => {
+    const saved = applySyncCheckbox();
+    toast(saved.enabled
+      ? 'فُعّل خيار الإنترنت — لن يُرفع شيء إلا بزر «تحديث بيانات الإنترنت» اليدوي'
+      : 'أُغلق خيار الإنترنت — التطبيق يعمل كاملاً دون نت وبيانات جهازك كما هي');
+    screenSync();
+  });
   const syncRun = $('sync_run');
   if (syncRun) syncRun.addEventListener('click', async () => {
+    applySyncCheckbox(); // علامة التفعيل الظاهرة تُحفظ قبل الرفع، لا زر حفظ ميت
     toast('انتظر لحظات… جارٍ تحديث بيانات الإنترنت (دلتا فقط)');
     try {
       const r = await runManualSync();
