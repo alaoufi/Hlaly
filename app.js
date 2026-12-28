@@ -2570,7 +2570,7 @@ function screenAnimals() {
   const RQ = animalReq;
   const F = RQ ? RQ.state : { type: animalFilter, sourceSel: animalSourceSel, sexSel: animalSexSel, saleOnly: animalSaleOnly, noPenOnly, productionOnly, penId: animalPenFilter, unnumberedOnly, codeSearch: animalCodeSearch };
   const onlyRealNewborn = RQ ? RQ.onlyRealNewborn : false, onlyCounted = RQ ? RQ.onlyCounted : false;
-  const reqBar = RQ ? `<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--green-l)"><span class="li-title" style="margin:0">📌 عرض: ${RQ.label}</span><button class="btn sm outline" id="reqClear">✕ عرض الكل</button></div>` : '';
+  // لا شريط «عرض» أخضر: القائمة للموجود فقط والمباع/النافق في الأرشيف، والأعداد والفلاتر ظاهرة تحت.
   const pens = allPens();
   const baseOpts = { pens: loadPens(), type: F.type, sourceSel: F.sourceSel, sexSel: F.sexSel, saleOnly: !!F.saleOnly, noPenOnly: F.noPenOnly, productionOnly: F.productionOnly,
     penId: F.penId, penIds: F.penId && parsePenFilter(F.penId).pen !== 'none' ? MrahiLogic.penDescendantIds(pens, parsePenFilter(F.penId).pen) : null,
@@ -2652,7 +2652,7 @@ function screenAnimals() {
   const savedTypeForPen = animalFilter, savedPenForHtml = animalPenFilter;
   animalFilter = F.type || ''; animalPenFilter = F.penId || '';
   const penHtml = penFilterHtml(a => MrahiLogic.animalMatchesFilters(a, Object.assign({}, baseOpts, { penId: '', penIds: null, noPenOnly: false }), inHerdCount)); animalFilter = savedTypeForPen; animalPenFilter = savedPenForHtml;
-  view().innerHTML = reqBar + chips + codeSearchBox + penHtml + filtersToggle + filtersBody + countRow + countedAlertsHtmlForList(list) + sortBarHtml(list, F.unnumberedOnly) + filterPrintHtml(list) + (list.length ? listHtml : empty);
+  view().innerHTML = chips + codeSearchBox + penHtml + filtersToggle + filtersBody + countRow + countedAlertsHtmlForList(list) + sortBarHtml(list, F.unnumberedOnly) + filterPrintHtml(list) + (list.length ? listHtml : empty);
   bindSortBar(screenAnimals);
   const descParts = [RQ ? RQ.label : (F.type ? arOf(TYPES, F.type) : 'كل الأنواع')];
   if (!RQ) {
@@ -2676,7 +2676,6 @@ function screenAnimals() {
     animalCodeSearch = st.codeSearch || ''; animalPenFilter = st.penId || '';
     animalShowUncountedOverride = true; animalReq = null;
   };
-  { const rc = document.getElementById('reqClear'); if (rc) rc.addEventListener('click', () => { resetAnimalSecondaryFilters(); animalFilter = ''; screenAnimals(); }); }
   view().querySelectorAll('[data-f]').forEach(c => c.addEventListener('click', () => {
     resetAnimalSecondaryFilters(); animalFilter = c.dataset.f; screenAnimals();
   }));

@@ -1459,6 +1459,10 @@ test('إحصائيات لقطة المالك: فرق 27/37 إعادة تصنيف
   assert.match(app, /activeFilterNames[\s\S]*غير المحتسَبة مخفية بالإعدادات/);
   assert.match(app, /العدد الظاهر: \$\{list\.length\} من موجود كله \$\{presentAll\.length\}[\s\S]*مخفي بالفلاتر/);
   assert.match(app, /مسح الفلاتر النشطة وإظهار موجود كله/);
+  // شريط «عرض: موجود كله / عرض الكل» الأخضر محذوف بقرار المالك، ومنطق العرض والأعداد والفلاتر باقية
+  assert.doesNotMatch(app, /reqBar|reqClear|📌 عرض:/);
+  assert.match(app, /applyPendingAnimalRequest/);
+  assert.match(app, /view\(\)\.innerHTML = chips \+ codeSearchBox/);
 });
 
 
