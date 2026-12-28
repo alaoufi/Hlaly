@@ -1652,6 +1652,166 @@
     return 'مرة واحدة';
   }
 
+  /* ===== تحديث بيانات الإنترنت (دلتا يدوية فقط) — قرار مالك 2026-12-28 =====
+     قاعدة الجهاز هي الأصل، والإنترنت ناقل نسخة لا سيد عليها:
+     - الخيار مغلق افتراضياً، ولا أي نداء شبكة إلا بزر يدوي صريح.
+     - لا مفتاح قاعدة بيانات في التطبيق أبداً؛ العنوان المنشور لاحقاً
+       يقدّم واجهة API خاصة به، والإعدادات لا تحمل أي سر.
+     - الدلتا: ما تغيّر بعد المؤشر فقط (updated_at/at)، لا نسخة كاملة.
+     - الوارد يُرحَّل للمعاينة برسالة عربية بالفرق، ولا يُطبَّق إلا
+       باعتماد المالك/المشرف، ومرة واحدة فقط (سجل المطبَّق + هوية ثابتة).
+     - تعارض (المحلي أحدث أو مساوٍ) لا يُطمس: يُتخطى ويُبلَّغ بالعربية.
+     هوية السجل عبر الأجهزة: client_token إن وجد، وإلا الرقم المحلي
+     مع تاريخ الإنشاء — لأن أرقام IndexedDB محلية وتتصادم بين جهازين. */
+  var SYNC_ENTITIES = ['animals', 'matings', 'pregnancies', 'births', 'vaccineTypes',
+    'vaccinations', 'treatments', 'treatmentTypes', 'expenses', 'medstock', 'types', 'notes', 'tips'];
+  var SYNC_ENTITY_AR = { animals: 'بهائم', matings: 'تلقيحات', pregnancies: 'حمل', births: 'ولادات',
+    vaccineTypes: 'أنواع تطعيم', vaccinations: 'تطعيمات', treatments: 'علاجات',
+    treatmentTypes: 'أنواع علاج', expenses: 'مصروفات/إيرادات', medstock: 'مخزون أدوية',
+    types: 'أنواع حلال', notes: 'ملاحظات', tips: 'نصائح', messages: 'رسائل', approvals: 'طلبات اعتماد' };
+  function isValidSyncBaseUrl(url) {
+    var u = String(url || '').trim();
+    if (!u) return false;
+    if (/^https:\/\/[^\s/$.?#].[^\s]*$/i.test(u)) return true;
+    return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/i.test(u); // تطوير محلي فقط
+  }
+  function normalizeSyncSettings(raw) {
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '{}'); } catch (e) { src = {}; } }
+    if (!src || typeof src !== 'object' || Array.isArray(src)) src = {};
+    var baseUrl = String(src.baseUrl || '').trim().replace(/\/+$/, '');
+    if (!isValidSyncBaseUrl(baseUrl)) baseUrl = '';
+    return {
+      // مغلق افتراضياً: لا يفتح إلا باختيار صريح وعنوان صالح معاً
+      enabled: src.enabled === true && !!baseUrl,
+      baseUrl: baseUrl,
+      deviceId: String(src.deviceId || '').slice(0, 64),
+      lastCursor: String(src.lastCursor || ''),
+      lastSyncAt: String(src.lastSyncAt || ''),
+      // أي حقل سر/مفتاح وارد يُسقَط هنا قصداً: لا مفتاح قاعدة في التطبيق
+    };
+  }
+  function syncRowTime(row) {
+    return String((row && (row.updated_at || row.at || row.created_at)) || '');
+  }
+  function syncIdentity(entity, row) {
+    if (!row) return '';
+    if (entity === 'messages' || entity === 'approvals') return entity + ':' + String(row.id || '');
+    if (row.client_token) return entity + ':tok:' + String(row.client_token);
+    return entity + ':id:' + String(row.id == null ? '' : row.id) + ':' + String(row.created_at || '');
+  }
+  function buildSyncDelta(collections, cursor, opts) {
+    opts = opts || {};
+    var since = String(cursor || '');
+    var upserts = {}, counts = {}, total = 0, maxTime = since;
+    SYNC_ENTITIES.concat(['messages', 'approvals']).forEach(function (entity) {
+      var rows = (collections && collections[entity]) || [];
+      var changed = rows.filter(function (r) {
+        if (!r) return false;
+        if (entity === 'approvals' && r.status !== 'pending') return false; // المعلّق فقط يسافر للاعتماد
+        var t = syncRowTime(r);
+        return t && t > since;
+      }).map(function (r) {
+        var copy = {};
+        Object.keys(r).forEach(function (k) { copy[k] = r[k]; });
+        copy._sync_id = syncIdentity(entity, r);
+        // طلب مولود الراعي: هوية الأم الثابتة تسافر معه، لأن رقمها المحلي
+        // على جهاز الراعي قد يشير لبهيمة أخرى على جهاز المالك
+        if (entity === 'approvals' && r.obj && r.obj.mother_id != null) {
+          var mother = ((collections && collections.animals) || []).filter(function (a) {
+            return String(a.id) === String(r.obj.mother_id);
+          })[0];
+          if (mother) copy._mother_sync_id = syncIdentity('animals', mother);
+        }
+        return copy;
+      });
+      if (changed.length) { upserts[entity] = changed; counts[entity] = changed.length; total += changed.length; }
+      changed.forEach(function (r) { var t = syncRowTime(r); if (t > maxTime) maxTime = t; });
+    });
+    return {
+      protocol: 'hlaly-delta/1',
+      deviceId: String(opts.deviceId || ''),
+      cursor: since,
+      nextCursor: maxTime,
+      generated_at: String(opts.now || new Date().toISOString()),
+      upserts: upserts, counts: counts, total: total,
+    };
+  }
+  // خطة تطبيق الوارد على المحلي — نقية، بلا كتابة. المحلي أصل:
+  // جديد يُدرج، مطابق أحدث وارداً يُحدَّث، محلي أحدث/مساوٍ أو مطبَّق
+  // سابقاً يُتخطى ويُحصى تعارضاً/مكرراً ليظهر في رسالة الفرق.
+  function planSyncApply(local, delta, appliedIds) {
+    var applied = {};
+    (appliedIds || []).forEach(function (id) { applied[String(id)] = true; });
+    var plan = { insert: {}, update: {}, messages: [], approvals: [],
+      skippedDuplicate: 0, skippedConflict: 0, counts: {}, total: 0 };
+    var upserts = (delta && delta.upserts) || {};
+    SYNC_ENTITIES.forEach(function (entity) {
+      var localRows = (local && local[entity]) || [];
+      var byIdentity = {};
+      localRows.forEach(function (r) { byIdentity[syncIdentity(entity, r)] = r; });
+      (upserts[entity] || []).forEach(function (row) {
+        var sid = String(row._sync_id || syncIdentity(entity, row));
+        if (applied[sid]) { plan.skippedDuplicate++; return; }
+        var cur = byIdentity[sid];
+        if (!cur) {
+          (plan.insert[entity] = plan.insert[entity] || []).push(row);
+        } else if (syncRowTime(row) > syncRowTime(cur)) {
+          (plan.update[entity] = plan.update[entity] || []).push({ id: cur.id, row: row });
+        } else { plan.skippedConflict++; return; }
+        plan.counts[entity] = (plan.counts[entity] || 0) + 1; plan.total++;
+      });
+    });
+    ['messages', 'approvals'].forEach(function (entity) {
+      var localIds = {};
+      ((local && local[entity]) || []).forEach(function (r) { localIds[String(r.id)] = true; });
+      (upserts[entity] || []).forEach(function (row) {
+        var sid = String(row._sync_id || syncIdentity(entity, row));
+        if (applied[sid] || localIds[String(row.id)]) { plan.skippedDuplicate++; return; }
+        if (entity === 'approvals' && row._mother_sync_id && row.obj) {
+          var localMother = ((local && local.animals) || []).filter(function (a) {
+            return syncIdentity('animals', a) === row._mother_sync_id;
+          })[0];
+          if (!localMother) { plan.skippedConflict++; return; } // أم غير معروفة هنا: لا اعتماد على رقم غريب
+          row = Object.assign({}, row, { obj: Object.assign({}, row.obj, { mother_id: localMother.id }) });
+        }
+        plan[entity].push(row);
+        plan.counts[entity] = (plan.counts[entity] || 0) + 1; plan.total++;
+      });
+    });
+    return plan;
+  }
+
+  // رسالة عربية بالفرق لطلب اعتماد مولود الراعي — تظهر قبل الاعتماد
+  // وتُرسل له بعده (مترجمة لবাংলা في طبقة الرسائل)، بلا أرقام داخلية
+  function approvalDiffAr(req, motherLabel) {
+    var o = (req && req.obj) || {};
+    var sexAr = o.sex === 'female' ? 'أنثى' : o.sex === 'male' ? 'ذكر' : '—';
+    var lines = ['طلب إضافة مولود' + (req && req.member_name ? ' من ' + req.member_name : '') + ':'];
+    lines.push('الأم: ' + (motherLabel || '—') + ' • الجنس: ' + sexAr + ' • تاريخ الميلاد: ' + (o.birth || '—'));
+    if (String(o.code || '').trim()) lines.push('الرقم/الوسم: ' + o.code);
+    if (String(o.name || '').trim()) lines.push('الاسم: ' + o.name);
+    if (String(o.father_name || '').trim()) lines.push('الفحل: ' + o.father_name);
+    lines.push('قبل الاعتماد لا يدخل الأعداد والفلاتر، وبعده يُطبَّق محلياً مرة واحدة فقط.');
+    return lines.join('\n');
+  }
+
+  // رسالة عربية بالفرق تُعرض قبل الاعتماد — أعداد فقط، بلا بيانات حساسة
+  function syncDiffSummaryAr(plan, delta) {
+    var parts = [];
+    Object.keys((plan && plan.counts) || {}).forEach(function (entity) {
+      parts.push((SYNC_ENTITY_AR[entity] || entity) + ' ' + plan.counts[entity]);
+    });
+    var lines = ['وصل تحديث بيانات من الإنترنت (دلتا فقط، قاعدة جهازك هي الأصل).'];
+    lines.push(parts.length ? 'الجديد/المحدَّث الجاهز للتطبيق: ' + parts.join(' • ') + '.'
+      : 'لا جديد جاهز للتطبيق في هذا التحديث.');
+    if (plan && plan.skippedConflict) lines.push('تُرك ' + plan.skippedConflict + ' سجلاً لأن نسخة جهازك أحدث أو مساوية — لن تُطمس.');
+    if (plan && plan.skippedDuplicate) lines.push('تُرك ' + plan.skippedDuplicate + ' مكرراً سبق تطبيقه — التطبيق مرة واحدة فقط.');
+    if (plan && plan.approvals && plan.approvals.length) lines.push('فيه ' + plan.approvals.length + ' طلب اعتماد (مولود) يدخل قائمة الاعتماد ولا يدخل الأعداد قبل قبولك.');
+    lines.push('لن يُطبَّق شيء إلا بضغطك «اعتماد وتطبيق مرة واحدة».');
+    return lines.join('\n');
+  }
+
 
   return {
     normalizeAnimalAlert: normalizeAnimalAlert,
@@ -1771,5 +1931,14 @@
     searchMenuItems: searchMenuItems,
     compareVersions: compareVersions,
     isNewerVersion: isNewerVersion,
+    SYNC_ENTITIES: SYNC_ENTITIES,
+    SYNC_ENTITY_AR: SYNC_ENTITY_AR,
+    isValidSyncBaseUrl: isValidSyncBaseUrl,
+    normalizeSyncSettings: normalizeSyncSettings,
+    syncIdentity: syncIdentity,
+    buildSyncDelta: buildSyncDelta,
+    planSyncApply: planSyncApply,
+    syncDiffSummaryAr: syncDiffSummaryAr,
+    approvalDiffAr: approvalDiffAr,
   };
 });

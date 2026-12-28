@@ -1912,6 +1912,7 @@ const ROUTES = {
   members: { t: 'الأعضاء والصلاحيات', back: true, fn: screenMembers },
   messages: { t: 'مراسلة الأعضاء', back: true, fn: screenMessages },
   approvals: { t: 'طلبات الاعتماد', back: true, fn: screenApprovals },
+  sync: { t: 'تحديث بيانات الإنترنت', back: true, fn: screenSync },
   sitemap: { t: 'خريطة التطبيق', back: true, fn: screenSiteMap },
 };
 function parseHash() { const raw = (location.hash || '#/home').replace(/^#\//, ''); const p = raw.split('/'); let arg = p[1]; try { arg = arg == null ? arg : decodeURIComponent(arg); } catch (e) {} return { name: p[0] || 'home', arg }; }
@@ -5435,8 +5436,9 @@ function settingsMenuCats() {
       I(can('animals', 'admin'), '👥 الأعضاء والصلاحيات', '#/members', 'عضو راعي مشرف صلاحيات'),
       I(true, '💬 مراسلة الأعضاء', '#/messages', 'رسائل ملاحظات ترجمة'),
       I(isAdmin(), '✅ طلبات الاعتماد', '#/approvals', 'اعتماد راعي قبول رفض'),
+      I(isAdmin(), '🌐 تحديث بيانات الإنترنت (دلتا يدوية)', '#/sync', 'انترنت مزامنة دلتا راعي تحديث بيانات'),
       I(can('animals', 'admin'), '✏️ محرر نصوص التطبيق', '#/texts', 'نصوص عناوين ازرار بطاقات فلاتر رسائل تعديل'),
-      I(window.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
+      I(window.MRAH_APK && !window.MRAH_TRIAL, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
       I(true, '📧 ملاحظات ومقترحات', '__feedback', 'تواصل اقتراح مشكلة'),
     ].filter(Boolean) },
   ];
@@ -5480,11 +5482,12 @@ function screenSettingsMenu() {
   const footer = `<div class="muted" style="text-align:center;margin-top:18px;font-size:.85rem">
     <div style="font-weight:700;color:var(--green)">✨ التسهيل · الحفظ · التخطيط</div>
     حلالي — تطبيق محلّي • بياناتك على جهازك${ver}</div>`;
+  const trialCard = window.MRAH_TRIAL ? `<div class="card" data-no-texts="1" style="background:#fff8e1;border:1px solid #e0a800"><div class="li-title">🧪 نسخة تجريبية بجانب الحالية</div><div class="li-sub">معرّف مستقل وبيانات مستقلة — لا تمس التطبيق الحالي. استورد نسختك الاحتياطية الحقيقية من «النسخ الاحتياطي»، وخيار الإنترنت مغلق افتراضياً.</div></div>` : '';
   const langCard = `<div class="card" data-no-texts="1"><div class="li-title">👤 العضو الحالي: ${esc(currentMember().name)}</div>
     <div class="li-sub">الإدارة عربي فقط. বাংলা للراعي وحده في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله.</div>
     ${currentMember().id !== 'owner' ? '<div class="btn-row" style="margin-top:8px"><button class="btn sm outline" id="backOwner">الرجوع للمالك</button></div>' : ''}
     </div>`;
-  renderMenuScreen('settings', cats, langCard + mapCard + topUpdate, allMenuCats());
+  renderMenuScreen('settings', cats, trialCard + langCard + mapCard + topUpdate, allMenuCats());
   { const bo = document.getElementById('backOwner'); if (bo) bo.addEventListener('click', () => switchMember('owner')); }
   view().insertAdjacentHTML('beforeend', footer);
 }
@@ -7550,7 +7553,8 @@ function screenApprovals() {
       <div class="muted">طلبات الراعي مواليد فقط، ولا تدخل الأعداد والفلاتر قبل اعتماد المشرف أو المالك. أي طلب قديم ليس مولودًا لا يُعتمد.</div></div>`
     + (list.length ? list.map(r => `<div class="card" style="margin:8px 0">
         <div class="li-title">${MrahiLogic.isNewbornInsert(r.key, r.obj) && r.action === 'insert' ? 'إضافة مولود' : 'طلب قديم غير مسموح — ارفضه'} • من ${esc(r.member_name || '')}</div>
-        <div class="li-sub">${esc(String(r.at || '').slice(0, 16).replace('T', ' '))}</div>${diff(r)}
+        <div class="li-sub">${esc(String(r.at || '').slice(0, 16).replace('T', ' '))}</div>
+        <div style="white-space:pre-wrap;margin:6px 0">${esc(MrahiLogic.approvalDiffAr(r, (() => { const m = (C.animals || []).find(x => MrahiLogic.sameAnimalId(x.id, r.obj && r.obj.mother_id)); return m ? displayText(m) : '—'; })()))}</div>${diff(r)}
         <div class="btn-row" style="margin-top:6px">
           ${MrahiLogic.isNewbornInsert(r.key, r.obj) && r.action === 'insert' ? `<button class="btn sm" data-approve="${esc(r.id)}">قبول واعتماد</button>` : ''}
           <button class="btn sm danger" data-reject="${esc(r.id)}">رفض</button>
@@ -7600,8 +7604,27 @@ async function approveRequest(id) {
     await closeMotherMonitoringPregnancy(reqObj.mother_id);
     req.status = 'approved'; req.applied_id = appliedId; req.decided_by = currentMember().name; req.decided_at = new Date().toISOString();
     saveApprovals(list);
+    notifyApprovalDecision(req, true); // رسالة عربية بالفرق للراعي، والتطبيق مرة واحدة (الحالة approved تمنع الإعادة)
   } finally { _internalWrite--; }
 }
+function notifyApprovalDecision(req, approved) {
+  if (!req || !req.member_id || req.member_id === currentMember().id) return;
+  const mother = (C.animals || []).find(x => MrahiLogic.sameAnimalId(x.id, req.obj && req.obj.mother_id));
+  const text = (approved ? '✅ اعتُمد طلبك وطُبّق محلياً مرة واحدة.\n' : '❌ رُفض طلبك ولم يُطبَّق.\n')
+    + MrahiLogic.approvalDiffAr(req, mother ? displayText(mother) : '—');
+  const to = loadMembers().find(m => m.id === req.member_id);
+  const toLang = to ? MrahiLogic.memberLang(to) : 'bn';
+  const tr = MrahiLogic.translateUiText(text, TEXT_REGISTRY(), 'ar', toLang, loadTextOverrides(), loadBnTextOverrides());
+  _internalWrite++;
+  try {
+    saveMessages(loadMessages().concat([{
+      id: 'msg' + Date.now().toString(36) + Math.floor(Math.random() * 999), from_id: currentMember().id, to_id: req.member_id,
+      text, translated: tr.translated ? tr.text : '', from_lang: 'ar', to_lang: toLang,
+      was_translated: tr.translated, at: new Date().toISOString()
+    }]));
+  } finally { _internalWrite--; }
+}
+
 function rejectRequest(id) {
   const list = loadApprovals();
   const req = list.find(r => r.id === id);
@@ -7612,6 +7635,176 @@ function rejectRequest(id) {
     if (r.id === id || refsFake) { r.status = 'rejected'; r.decided_by = currentMember().name; r.decided_at = new Date().toISOString(); }
   });
   saveApprovals(list);
+  if (req) notifyApprovalDecision(req, false);
+}
+
+/* ===== تحديث بيانات الإنترنت — دلتا يدوية فقط (قرار مالك 2026-12-28) =====
+   قاعدة الجهاز هي الأصل. الخيار مغلق افتراضياً، ولا نداء شبكة إلا
+   بضغط «تحديث بيانات الإنترنت» يدوياً. لا مفتاح قاعدة بيانات في
+   التطبيق: العنوان المنشور لاحقاً يقدّم واجهة API خاصة به:
+     POST {العنوان}/v1/hlaly/delta        جسمه دلتا hlaly-delta/1
+     GET  {العنوان}/v1/hlaly/delta?since=<مؤشر>&device=<جهاز>
+   المصادقة عند النشر تكون جلسة خادم (دخول مالك) لا مفتاح قاعدة
+   مخزناً هنا. إعدادات النت والمؤشر وسجل المطبَّق خاصة بالجهاز،
+   لا تدخل النسخ الاحتياطية حتى لا يرجع المؤشر للخلف عند الاستعادة
+   فيتكرر التطبيق؛ استعادة نسخة حقيقية تبقي النت مغلقاً كما هو. */
+const SYNC_TABLES = Object.assign({}, TABLES, { notes: 'mrahi_notes', tips: 'mrahi_tips' });
+function loadSyncSettings() {
+  try { return MrahiLogic.normalizeSyncSettings(localStorage.getItem('mrahi_sync_settings') || '{}'); }
+  catch (e) { return MrahiLogic.normalizeSyncSettings(null); }
+}
+function saveSyncSettings(next) {
+  guardWrite('admin');
+  const norm = MrahiLogic.normalizeSyncSettings(next);
+  if (!norm.deviceId) norm.deviceId = 'dev-' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+  try { localStorage.setItem('mrahi_sync_settings', JSON.stringify(norm)); } catch (e) {}
+  return norm;
+}
+function loadSyncApplied() {
+  try { const a = JSON.parse(localStorage.getItem('mrahi_sync_applied') || '[]'); return Array.isArray(a) ? a.slice(-5000) : []; }
+  catch (e) { return []; }
+}
+function saveSyncApplied(list) {
+  try { localStorage.setItem('mrahi_sync_applied', JSON.stringify(list.slice(-5000))); } catch (e) {}
+}
+function syncCollections() {
+  const cols = {};
+  MrahiLogic.SYNC_ENTITIES.forEach(k => { cols[k] = C[k] || []; });
+  cols.messages = loadMessages();
+  cols.approvals = loadApprovals();
+  return cols;
+}
+// واجهة API قابلة لعنوان منشور لاحقاً — بلا أي مفتاح قاعدة
+const hlalyApi = {
+  async request(settings, method, path, body) {
+    if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله أولاً من شاشة تحديث بيانات الإنترنت');
+    const url = settings.baseUrl + path;
+    const headers = { 'Content-Type': 'application/json', 'X-Hlaly-Device': settings.deviceId || '', 'X-Hlaly-Protocol': 'hlaly-delta/1' };
+    const P = window.Capacitor && window.Capacitor.Plugins;
+    if (P && P.CapacitorHttp) {
+      const r = method === 'GET'
+        ? await P.CapacitorHttp.get({ url, headers })
+        : await P.CapacitorHttp.post({ url, headers, data: body });
+      if (r.status >= 400) throw new Error('رد الخادم ' + r.status);
+      return typeof r.data === 'string' ? JSON.parse(r.data || '{}') : (r.data || {});
+    }
+    const resp = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    if (!resp.ok) throw new Error('رد الخادم ' + resp.status);
+    return resp.json();
+  },
+  pushDelta(settings, delta) { return this.request(settings, 'POST', '/v1/hlaly/delta', delta); },
+  pullDelta(settings, since) {
+    return this.request(settings, 'GET', '/v1/hlaly/delta?since=' + encodeURIComponent(since || '') + '&device=' + encodeURIComponent(settings.deviceId || ''));
+  },
+};
+let _stagedSync = null; // {delta, plan} بانتظار اعتماد المالك — لا تطبيق صامت
+async function runManualSync() {
+  const settings = loadSyncSettings();
+  if (!settings.enabled) throw new Error('خيار الإنترنت مغلق افتراضياً — فعّله واكتب عنوان الخدمة المنشور أولاً، ولن يُرسل شيء قبل ذلك');
+  // ١) إرسال دلتا الجهاز فقط (ما تغيّر بعد المؤشر)
+  const outgoing = MrahiLogic.buildSyncDelta(syncCollections(), settings.lastCursor, { deviceId: settings.deviceId });
+  if (outgoing.total) await hlalyApi.pushDelta(settings, outgoing);
+  // ٢) جلب دلتا الوارد وترحيلها للمعاينة فقط
+  const incoming = await hlalyApi.pullDelta(settings, settings.lastCursor);
+  if (!incoming || incoming.protocol !== 'hlaly-delta/1') throw new Error('رد غير مفهوم من عنوان الخدمة — لم يُطبَّق شيء');
+  const plan = MrahiLogic.planSyncApply(syncCollections(), incoming, loadSyncApplied());
+  _stagedSync = { delta: incoming, plan, outgoingTotal: outgoing.total };
+  return _stagedSync;
+}
+async function applyStagedSync() {
+  if (!_stagedSync) throw new Error('لا تحديث مرحَّل للاعتماد — اضغط «تحديث بيانات الإنترنت» أولاً');
+  const { delta, plan } = _stagedSync;
+  const applied = loadSyncApplied();
+  const idMap = {}; // رقم المرسل ← رقم هذا الجهاز، لإصلاح المراجع
+  const refFields = ['mother_id', 'animal_id', 'offspring_id', 'mating_id', 'type_id'];
+  const clean = (row) => {
+    const out = Object.assign({}, row);
+    delete out.id; delete out._sync_id; delete out._mother_sync_id;
+    refFields.forEach(f => { if (out[f] != null && idMap[out[f]] != null) out[f] = idMap[out[f]]; });
+    return out;
+  };
+  _internalWrite++;
+  try {
+    for (const entity of MrahiLogic.SYNC_ENTITIES) {
+      for (const row of (plan.insert[entity] || [])) {
+        const { data, error } = await sb.from(SYNC_TABLES[entity]).insert(clean(row)).select().single();
+        if (error) throw error;
+        if (row.id != null && data && data.id != null) idMap[row.id] = data.id;
+        applied.push(String(row._sync_id || MrahiLogic.syncIdentity(entity, row)));
+      }
+      for (const u of (plan.update[entity] || [])) {
+        const { error } = await sb.from(SYNC_TABLES[entity]).update(clean(u.row)).eq('id', u.id);
+        if (error) throw error;
+        if (u.row.id != null) idMap[u.row.id] = u.id;
+        applied.push(String(u.row._sync_id || MrahiLogic.syncIdentity(entity, u.row)));
+      }
+    }
+    if (plan.messages.length) {
+      saveMessages(loadMessages().concat(plan.messages.map(m => { const c = Object.assign({}, m); delete c._sync_id; return c; })));
+      plan.messages.forEach(m => applied.push(String(m._sync_id || ('messages:' + m.id))));
+    }
+    if (plan.approvals.length) {
+      // طلبات مولود الراعي تدخل قائمة الاعتماد فقط — لا الأعداد قبل القبول
+      saveApprovals(loadApprovals().concat(plan.approvals.map(r => {
+        const c = Object.assign({}, r); delete c._sync_id; delete c._mother_sync_id; c.status = 'pending'; return c;
+      })));
+      plan.approvals.forEach(r => applied.push(String(r._sync_id || ('approvals:' + r.id))));
+    }
+  } finally { _internalWrite--; }
+  saveSyncApplied(applied);
+  const settings = loadSyncSettings();
+  settings.lastCursor = String(delta.nextCursor || settings.lastCursor || '');
+  settings.lastSyncAt = new Date().toISOString();
+  saveSyncSettings(settings);
+  _stagedSync = null;
+  markDataChanged();
+}
+function screenSync() {
+  const cur = currentMember();
+  if (cur.role !== 'owner' && cur.role !== 'supervisor') { view().innerHTML = noPerm(); return; }
+  const s = loadSyncSettings();
+  const staged = _stagedSync;
+  view().innerHTML = `
+    <div class="card"><h3>🌐 تحديث بيانات الإنترنت</h3>
+      <div class="muted">قاعدة جهازك هي الأصل، والإنترنت ناقل نسخة لا سيد عليها. الخيار <b>مغلق افتراضياً</b>، ولا يُرسل ولا يُجلب شيء إلا بضغطك الزر يدوياً، ودلتا فقط (ما تغيّر) لا نسخة كاملة. لا مفتاح قاعدة بيانات في التطبيق؛ العنوان المنشور لاحقاً يقدّم واجهة API خاصة به.</div>
+      <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="sync_enabled" ${s.enabled ? 'checked' : ''}> تفعيل خيار الإنترنت</label>
+      <div class="field"><label>عنوان خدمة الإنترنت (يُنشر لاحقاً — اتركه فارغاً الآن فيبقى مغلقاً)</label>
+      <input class="input" id="sync_url" dir="ltr" placeholder="https://…" value="${esc(s.baseUrl)}"></div>
+      <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
+        <button class="btn sm outline" id="sync_save">حفظ الإعداد</button>
+        <button class="btn sm" id="sync_run">تحديث بيانات الإنترنت</button>
+      </div>
+      <div class="muted" style="font-size:.82rem;margin-top:6px">${s.lastSyncAt ? 'آخر تطبيق معتمد: ' + esc(s.lastSyncAt.slice(0, 16).replace('T', ' ')) : 'لم يُطبَّق أي تحديث إنترنت بعد.'}</div>
+    </div>
+    ${staged ? `<div class="card"><h3>📩 فرق التحديث الوارد — بانتظار اعتمادك</h3>
+      <div style="white-space:pre-wrap">${esc(MrahiLogic.syncDiffSummaryAr(staged.plan, staged.delta))}</div>
+      <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
+        <button class="btn sm" id="sync_apply">اعتماد وتطبيق مرة واحدة</button>
+        <button class="btn sm danger" id="sync_discard">تجاهل هذا التحديث</button>
+      </div></div>` : ''}
+    <div class="card"><h3>كيف يعمل؟</h3>
+      <div class="muted">١) الراعي يطّلع على الحظيرة ويرسل ملاحظاته ورسائله ويضيف مولوداً طلباً معلّقاً. ٢) عند ضغط الزر يدوياً تُرسل الدلتا وتُجلب دلتا الطرف الآخر. ٣) يظهر لك الفرق بالعربية، ولا يُطبَّق إلا باعتمادك ومرة واحدة، وطلب المولود ينتظر قبولك في «طلبات الاعتماد» قبل دخول الأعداد. نسختك الاحتياطية الحقيقية تُستعاد من «النسخ الاحتياطي» كالمعتاد، والنت يبقى مغلقاً بعدها.</div>
+    </div>`;
+  document.getElementById('sync_save').addEventListener('click', () => {
+    const enabled = document.getElementById('sync_enabled').checked;
+    const baseUrl = document.getElementById('sync_url').value.trim();
+    if (enabled && !MrahiLogic.isValidSyncBaseUrl(baseUrl)) { toast('اكتب عنوان خدمة صحيحاً يبدأ بـ https — بقي الخيار مغلقاً'); return; }
+    const next = saveSyncSettings(Object.assign({}, loadSyncSettings(), { enabled, baseUrl }));
+    toast(next.enabled ? 'فُعّل خيار الإنترنت — لن يعمل إلا بزر التحديث اليدوي' : 'خيار الإنترنت مغلق');
+    screenSync();
+  });
+  document.getElementById('sync_run').addEventListener('click', async () => {
+    toast('انتظر لحظات… جارٍ تحديث بيانات الإنترنت (دلتا فقط)');
+    try { await runManualSync(); toast('وصل الفرق — راجعه واعتمده قبل أي تطبيق'); screenSync(); }
+    catch (e) { toast((e && e.message) || 'تعذّر تحديث بيانات الإنترنت — لم يُطبَّق شيء', 6500); }
+  });
+  const applyBtn = document.getElementById('sync_apply');
+  if (applyBtn) applyBtn.addEventListener('click', async () => {
+    try { await applyStagedSync(); toast('تم الاعتماد والتطبيق مرة واحدة ✅'); await loadAll(); screenSync(); }
+    catch (e) { toast('تعذّر التطبيق: ' + ((e && e.message) || e), 6500); }
+  });
+  const discardBtn = document.getElementById('sync_discard');
+  if (discardBtn) discardBtn.addEventListener('click', () => { _stagedSync = null; toast('تُجاهل التحديث — لم يُطبَّق شيء'); screenSync(); });
 }
 
 /* ===== المودال ===== */

@@ -4,6 +4,7 @@ import { mkdirSync, rmSync, copyFileSync, writeFileSync, readFileSync } from 'no
 
 const WWW = 'www';
 const VERSION = process.env.APP_VERSION || 'dev';
+const TRIAL = process.env.APP_TRIAL === '1';
 rmSync(WWW, { recursive: true, force: true });
 mkdirSync(WWW, { recursive: true });
 
@@ -15,5 +16,5 @@ for (const f of ['logic.js', 'texts.js', 'app.js', 'app.css', 'guide.js', 'local
   copyFileSync(f, `${WWW}/${f}`);
 }
 // رقم النسخة (يُحقَن في البناء) — يظهر في التطبيق ويُستخدم للتحديث التلقائي
-writeFileSync(`${WWW}/version.js`, `window.MRAH_VERSION = ${JSON.stringify(VERSION)};\n`);
-console.log(`✓ www/ جاهز للتغليف بـ Capacitor (النسخة ${VERSION})`);
+writeFileSync(`${WWW}/version.js`, `window.MRAH_VERSION = ${JSON.stringify(VERSION)};\nwindow.MRAH_TRIAL = ${TRIAL ? 'true' : 'false'};\n`);
+console.log(`✓ www/ جاهز للتغليف بـ Capacitor (النسخة ${VERSION}${TRIAL ? ' — تجريبية بجانب الحالية' : ''})`);

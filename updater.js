@@ -178,6 +178,7 @@
 
   // زر «تحقق من وجود تحديث» اليدوي (موجود في القوائم) — نفس بوّابة الفحص التلقائي عند وجود تحديث
   async function manualCheck() {
+    if (window.MRAH_TRIAL) { say('نسخة تجريبية بجانب الحالية — لا تحديث إنتاجي منها'); return; }
     if (!window.MRAH_APK) { say('التحديث متاح في تطبيق الجوال'); return; }
     if (navigator.onLine === false) { say('لا يوجد اتصال بالإنترنت'); return; }
     say('جارٍ البحث عن تحديث…');
@@ -194,7 +195,14 @@
   window.mrahiCheckUpdate = manualCheck;
 
   // فحص صامت: عند الإقلاع وعند عودة التطبيق للواجهة — يُنبّه فقط ولا يحجب التطبيق أبداً
+  // خيار الإنترنت مغلق افتراضياً (2026-12-28): لا فحص تلقائي إلا إن فعّله المالك،
+  // والفحص اليدوي بزرّه يبقى بيد المستخدم. التجريبية لا تفحص تحديث الإنتاج أبداً.
+  function internetEnabled() {
+    try { var s = JSON.parse(localStorage.getItem('mrahi_sync_settings') || '{}'); return s.enabled === true; }
+    catch (e) { return false; }
+  }
   async function forceCheck() {
+    if (window.MRAH_TRIAL || !internetEnabled()) return;
     if (!window.MRAH_APK || navigator.onLine === false) return;
     await syncNativeVersion();
     try {

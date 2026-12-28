@@ -1770,3 +1770,66 @@ test('الإدارة عربي فقط وبنغالية الراعي في صلاح
   assert.match(app, /mb_pin/);
   assert.equal(L.normalizeMembers([{ id: '3', name: 'راعٍ', role: 'shepherd', pin_hash: 'abc' }])[0].pin_hash, 'abc');
 });
+
+test('تجريبية بجانب الحالية ونت مغلق افتراضياً ودلتا يدوية واعتماد مرة واحدة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const upd = fs.readFileSync(__dirname + '/../updater.js', 'utf8');
+  const build = fs.readFileSync(__dirname + '/../scripts/build-www.mjs', 'utf8');
+  // مغلق افتراضياً، ولا مفتاح قاعدة يبقى في الإعدادات مهما ورد
+  assert.deepEqual(L.normalizeSyncSettings(null),
+    { enabled: false, baseUrl: '', deviceId: '', lastCursor: '', lastSyncAt: '' });
+  const s = L.normalizeSyncSettings({ enabled: true, baseUrl: 'https://sync.example/api/', apiKey: 'x', token: 'y' });
+  assert.equal(s.enabled, true);
+  assert.equal(s.baseUrl, 'https://sync.example/api');
+  assert.equal('apiKey' in s || 'token' in s, false);
+  assert.equal(L.normalizeSyncSettings({ enabled: true, baseUrl: 'http://evil.example' }).enabled, false);
+  assert.equal(L.isValidSyncBaseUrl('http://localhost:8787'), true);
+  // دلتا فقط: ما بعد المؤشر، والمعلّق وحده من الطلبات، وهوية أم ثابتة
+  const mother = { id: 7, client_token: 'mom1', status: 'present', sex: 'female', updated_at: '2026-12-01T00:00:00Z' };
+  const delta = L.buildSyncDelta({
+    animals: [mother,
+      { id: 8, client_token: 'new1', updated_at: '2026-12-28T10:00:00Z' },
+      { id: 9, client_token: 'old1', updated_at: '2026-12-02T00:00:00Z' }],
+    approvals: [
+      { id: 'ap1', status: 'pending', at: '2026-12-28T11:00:00Z', obj: { mother_id: 7, sex: 'female', birth: '2026-12-28' } },
+      { id: 'ap2', status: 'approved', at: '2026-12-28T11:30:00Z', obj: {} }],
+    messages: [{ id: 'm1', from_id: 'a', to_id: 'owner', text: 'x', at: '2026-12-28T12:00:00Z' }],
+  }, '2026-12-20T00:00:00Z', { deviceId: 'dev-1' });
+  assert.equal(delta.protocol, 'hlaly-delta/1');
+  assert.equal(delta.total, 3);
+  assert.equal(delta.upserts.animals.length, 1);
+  assert.equal(delta.upserts.approvals[0]._mother_sync_id, 'animals:tok:mom1');
+  // المحلي أصل: تعارض أحدث محلياً يُتخطى، وأم الطلب تُعاد لرقم هذا الجهاز
+  const localMother = Object.assign({}, mother, { id: 42 });
+  const plan = L.planSyncApply({
+    animals: [localMother, { id: 50, client_token: 'new1', updated_at: '2026-12-28T13:00:00Z' }],
+    approvals: [], messages: [],
+  }, delta, []);
+  assert.equal(plan.skippedConflict, 1);
+  assert.equal(plan.approvals.length, 1);
+  assert.equal(plan.approvals[0].obj.mother_id, 42);
+  assert.match(L.syncDiffSummaryAr(plan, delta), /قاعدة جهازك هي الأصل/);
+  assert.match(L.syncDiffSummaryAr(plan, delta), /اعتماد وتطبيق مرة واحدة/);
+  // مرة واحدة: المطبَّق سابقاً مكرر لا يُعاد
+  const again = L.planSyncApply({ animals: [localMother], approvals: [], messages: [] }, delta,
+    ['animals:tok:new1', 'approvals:ap1', 'messages:m1']);
+  assert.equal(again.total, 0);
+  assert.equal(again.skippedDuplicate, 3);
+  // أم غير معروفة هنا: لا اعتماد على رقم غريب
+  const orphan = L.planSyncApply({ animals: [], approvals: [], messages: [] }, delta, []);
+  assert.equal(orphan.approvals.length, 0);
+  // رسالة عربية بالفرق
+  assert.match(L.approvalDiffAr({ member_name: 'راعٍ', obj: { sex: 'female', birth: '2026-12-28' } }, '34'),
+    /طلب إضافة مولود من راعٍ[\s\S]*الأم: 34[\s\S]*مرة واحدة فقط/);
+  // واجهة API بلا مفتاح، وزر يدوي، ولا تطبيق صامت، وتجريبية معزولة عن تحديث الإنتاج
+  assert.match(app, /\/v1\/hlaly\/delta/);
+  assert.match(app, /تحديث بيانات الإنترنت/);
+  assert.match(app, /اعتماد وتطبيق مرة واحدة/);
+  assert.match(app, /notifyApprovalDecision\(req, true\)/);
+  assert.doesNotMatch(app, /mrahi_sync_settings'.*BACKUP|BACKUP_SETTING_KEYS = \[[^\]]*mrahi_sync/);
+  assert.match(upd, /MRAH_TRIAL/);
+  assert.match(upd, /internetEnabled\(\)/);
+  assert.match(build, /APP_TRIAL/);
+  assert.match(build, /MRAH_TRIAL/);
+});
