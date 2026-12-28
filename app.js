@@ -7774,7 +7774,18 @@ let _recoveryCodeOnce = '';
 let _lastInviteCode = '';
 function storedLiveMember() {
   try { const m = JSON.parse(localStorage.getItem('mrahi_live_member') || 'null');
-    return (m && m.client_number) ? m : null; } catch (e) { return null; }
+    if (!m) return null;
+    // ترحيل 1.0.371: نسخ سابقة حفظت المعرف الداخلي HL-... كرقم اشتراك.
+    // يُحذف من العرض فوراً ويبقى الجوال لتسجيل دخول واحد يعرض الرقم
+    // البسيط (101 للمالك الأول) من الخادم؛ الحساب والبيانات لا يُمسان.
+    if (!/^[0-9]+$/.test(String(m.client_number || '')) || Number(m.client_number) < 101) {
+      try { localStorage.setItem('mrahi_live_member', JSON.stringify({ phone: m.phone || '', role: m.role || '' })); } catch (e) {}
+      return null;
+    }
+    return m; } catch (e) { return null; }
+}
+function storedLivePhone() {
+  try { return (JSON.parse(localStorage.getItem('mrahi_live_member') || 'null') || {}).phone || ''; } catch (e) { return ''; }
 }
 function storeLiveMember(member, phone) {
   if (!member || !member.client_number) return;
@@ -8113,17 +8124,17 @@ function screenSync() {
         <div class="li-sub">الدور: ${esc(roleAr(_liveMe.role))} — حسابك جاهز ✅</div>
         <button class="btn sm outline" id="live_signout" style="margin-top:6px">تسجيل الخروج</button>
       </div>
-      ${_recoveryCodeOnce ? `<div style="border:2px solid #e0a800;background:#fff8e1;border-radius:10px;padding:12px;text-align:center;margin:8px 0">
-        <div class="li-title">⚠️ رمز استرجاع كلمة المرور — يظهر مرة واحدة فقط</div>
-        <div dir="ltr" style="font-size:1.5rem;font-weight:800;letter-spacing:2px;margin:6px 0">${esc(_recoveryCodeOnce)}</div>
-        <div class="muted">احفظه في مكان آمن خارج الجوال. به تسترجع كلمة مرورك إن نسيتها، وبدونه لا استرجاع. لن يظهر مرة أخرى.</div>
+      ${_recoveryCodeOnce ? `<div style="border:1px solid #e0a800;background:#fff8e1;border-radius:8px;padding:8px 10px;text-align:center;margin:8px 0">
+        <div class="li-sub">🔑 رقمك الاحتياطي لاسترجاع كلمة المرور — احفظه، يظهر مرة واحدة فقط</div>
+        <div dir="ltr" style="font-size:1.6rem;font-weight:800;letter-spacing:2px;margin:4px 0">${esc(_recoveryCodeOnce)}</div>
+        <div class="muted" style="font-size:.8rem">هو رقم اشتراكك + رقمين. احفظه خارج الجوال؛ به تسترجع كلمة مرورك إن نسيتها، وبدونه لا استرجاع.</div>
         <div class="btn-row" style="justify-content:center;margin-top:8px;flex-wrap:wrap">
-          <button class="btn sm outline" id="recovery_copy">نسخ الرمز</button>
+          <button class="btn sm outline" id="recovery_copy">نسخ الرقم الاحتياطي</button>
           <button class="btn sm" id="recovery_saved">حفظته — إخفاؤه</button>
         </div></div>` : ''}`
     : `
       <div class="muted">رقم جوالك وكلمة مرور ٤ أرقام فقط — أيّ أربع خانات تقبلها. بلا بريد وبلا رقم تحقق وبلا أي حقل آخر. ينشأ رقم اشتراكك (يبدأ بـ101) تلقائياً ويظهر أعلى الرئيسية والقائمة.</div>
-      <div class="field"><label>رقم الجوال</label><input class="input" id="live_phone" dir="ltr" type="tel" autocomplete="username" placeholder="05xxxxxxxx"></div>
+      <div class="field"><label>رقم الجوال</label><input class="input" id="live_phone" dir="ltr" type="tel" autocomplete="username" placeholder="05xxxxxxxx" value="${esc(storedLivePhone())}"></div>
       <div class="field"><label>كلمة المرور (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password">إظهار</button></div></div>
       <div class="btn-row" style="flex-wrap:wrap">
         <button class="btn sm" id="live_register">إنشاء حساب مالك جديد</button>
@@ -8141,8 +8152,8 @@ function screenSync() {
       </div>
       <div id="live_recover_box" hidden style="border-top:1px solid #ddd;padding-top:10px;margin-top:12px">
         <div class="li-title">نسيت كلمة المرور؟</div>
-        <div class="muted">برمز الاسترجاع الذي ظهر لك مرة واحدة عند التسجيل. اكتب جوالك فوق، ثم:</div>
-        <div class="field"><label>رمز الاسترجاع</label><input class="input" id="live_recovery_code" dir="ltr" autocomplete="off"></div>
+        <div class="muted">بالرقم الاحتياطي الذي حفظته (رقم اشتراكك + رقمين، مثل 10141). اكتب جوالك فوق، ثم:</div>
+        <div class="field"><label>الرقم الاحتياطي</label><input class="input" id="live_recovery_code" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="10141"></div>
         <div class="field"><label>كلمة مرور جديدة (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_new_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_new_password">إظهار</button></div></div>
         <button class="btn sm outline" id="live_recover">استرجاع كلمة المرور</button>
       </div>`;
@@ -8176,7 +8187,7 @@ function screenSync() {
       ${(_liveInbox.messages || []).slice(0, 20).map(m => `<div class="li-sub">رسالة: ${esc(m.translated_text || m.original_text || '')}</div>`).join('')}
     </div>` : ''}
     <div class="card"><h3>كيف يعمل؟</h3>
-      <div class="muted">١) أنشئ حسابك بجوالك وكلمة مرور ٤ أرقام فقط وبلا رقم تحقق، فينشأ رقم اشتراكك (يبدأ بـ101) ودورك مالكاً تلقائياً، ويظهر لك رمز استرجاع مرة واحدة احفظه خارج الجوال. ٢) لا ترى إلا حلالك ودخولك؛ الدعوة والإعلانات ليست في واجهتك أو إعداداتك. ٣) زر التحديث يدوياً يرفع دلتا ما تغيّر من جهازك فقط، وطلب الراعي ينتظر اعتمادك بتأكيدين، وكل إضافة وحدها بتأكيدين قبل تطبيقها محلياً مرة واحدة — لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.</div>
+      <div class="muted">١) أنشئ حسابك بجوالك وكلمة مرور ٤ أرقام فقط وبلا رقم تحقق، فينشأ رقم اشتراكك (يبدأ بـ101) ودورك مالكاً تلقائياً، ويظهر لك رقم احتياطي (رقم اشتراكك + رقمين) مرة واحدة احفظه خارج الجوال. ٢) لا ترى إلا حلالك ودخولك؛ الدعوة والإعلانات ليست في واجهتك أو إعداداتك. ٣) زر التحديث يدوياً يرفع دلتا ما تغيّر من جهازك فقط، وطلب الراعي ينتظر اعتمادك بتأكيدين، وكل إضافة وحدها بتأكيدين قبل تطبيقها محلياً مرة واحدة — لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.</div>
     </div>`;
   const $ = id => document.getElementById(id);
   const val = id => ($(id) ? $(id).value.trim() : '');
@@ -8229,7 +8240,7 @@ function screenSync() {
   if (recover) recover.addEventListener('click', async () => {
     const phone = val('live_phone');
     if (!MrahiLogic.isValidPhone(phone)) { toast('اكتب رقم جوالك فوق أولاً'); return; }
-    if (!val('live_recovery_code')) { toast('اكتب رمز الاسترجاع الذي حفظته عند التسجيل'); return; }
+    if (!val('live_recovery_code')) { toast('اكتب الرقم الاحتياطي الذي حفظته عند التسجيل'); return; }
     if (!validPin4($('live_new_password').value)) { toast('كلمة المرور الجديدة ٤ أرقام فقط'); return; }
     toast('انتظر لحظات… جارٍ استرجاع كلمة المرور');
     try { doneAccount(await hlalyApi.recover(phone, val('live_recovery_code'), $('live_new_password').value)); }
@@ -8237,8 +8248,8 @@ function screenSync() {
   });
   const recCopy = $('recovery_copy');
   if (recCopy) recCopy.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(_recoveryCodeOnce); toast('نُسخ رمز الاسترجاع — احفظه خارج الجوال'); }
-    catch (e) { toast('الرمز: ' + _recoveryCodeOnce, 6500); }
+    try { await navigator.clipboard.writeText(_recoveryCodeOnce); toast('نُسخ الرقم الاحتياطي — احفظه خارج الجوال'); }
+    catch (e) { toast('الرقم الاحتياطي: ' + _recoveryCodeOnce, 6500); }
   });
   const recSaved = $('recovery_saved');
   if (recSaved) recSaved.addEventListener('click', () => { _recoveryCodeOnce = ''; screenSync(); });
