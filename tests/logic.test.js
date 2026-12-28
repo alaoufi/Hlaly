@@ -1940,6 +1940,11 @@ test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتر�
   assert.equal(L.normalizeLiveMember({ subscription_number: '102', role: 'shepherd' }).client_number, '102');
   assert.match(app, /ترحيل 1\.0\.371/);
   assert.match(app, /رقمك الاحتياطي لاسترجاع كلمة المرور/);
+  assert.match(app, /مربوط بالنت/);
+  assert.match(app, /وارد الراعي/);
+  assert.match(app, /beepAlert/);
+  assert.match(app, /mrahi_seen_inbox/);
+  assert.equal(L.authErrorAr(400, { error: 'manual delta update confirmation and operations required' }, 'manual delta'), 'تعذّر إتمام الطلب — راجع البيانات وحاول مرة أخرى');
   assert.equal(L.extractRecoveryCode({ backup_number: '10141' }), '10141');
   assert.equal(L.normalizeLiveMember({}), null);
   assert.equal(L.normalizeInviteCode({ invite: { code: 'ABC123' } }), 'ABC123');
