@@ -7729,7 +7729,7 @@ let _liveDeviceUpdates = [];
 let _liveAdsConfig = null;
 function liveDeviceUuid() {
   const s = loadSyncSettings();
-  if (/^[0-9a-f-]{36}$/i.test(s.deviceId)) return s.deviceId;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.deviceId)) return s.deviceId;
   const id = MrahiLogic.deterministicUuid('device:' + (s.deviceId || 'hlaly') + ':' + Date.now());
   saveSyncSettings(Object.assign({}, s, { deviceId: id }));
   return id;
@@ -7793,11 +7793,93 @@ function storeLiveMember(member, phone) {
     client_number: String(member.client_number), role: String(member.role || ''),
     phone: phone || (storedLiveMember() || {}).phone || '' })); } catch (e) {}
 }
+function pendingSyncCount() {
+  try {
+    const settings = loadSyncSettings();
+    return MrahiLogic.buildLiveOperations({ animals: C.animals || [], pens: allPens(),
+      pensUpdatedAt: settings.lastCursor || new Date().toISOString(), cursor: settings.lastCursor }).operations.length;
+  } catch (e) { return 0; }
+}
+function inboxCount() {
+  const notes = (_liveInbox && _liveInbox.notes || []).length;
+  const msgs = (_liveInbox && _liveInbox.messages || []).length;
+  return _liveApprovals.length + _liveDeviceUpdates.length + notes + msgs;
+}
+// مؤشر حالة النت (قرار مالك 2026-12-29): يعرف من نظرة واحدة أنه مربوط،
+// ورقم اشتراكه، وآخر تحديث يدوي، والمعلّق، ووارد الراعي بعدده.
 function subscriptionBannerHtml() {
   const m = _liveMe && _liveMe.client_number ? _liveMe : storedLiveMember();
-  if (!m) return '';
-  return `<div class="card click" data-go="#/sync" data-no-texts="1" style="background:#e8f5e9;border:1px solid var(--green);padding:10px 14px">
-    <div class="li-title">رقم الاشتراك: <span dir="ltr">${esc(m.client_number)}</span> • ${esc(MrahiLogic.liveRoleAr(m.role))}</div></div>`;
+  const settings = loadSyncSettings();
+  if (!m && !settings.enabled) return '';
+  const online = navigator.onLine !== false;
+  const linked = !!(settings.enabled && _liveJwt && online);
+  const last = settings.lastSyncAt ? settings.lastSyncAt.slice(0, 16).replace('T', ' ') : 'لا يوجد بعد';
+  const inbox = inboxCount();
+  return `<div class="card click" data-go="#/sync" data-no-texts="1" style="background:${linked ? '#e8f5e9' : '#fff8e1'};border:1px solid ${linked ? 'var(--green)' : '#e0a800'};padding:10px 14px">
+    <div class="li-title">${linked ? '🟢 مربوط بالنت' : '🟡 غير مربوط بالنت'}${m ? ` • رقم الاشتراك: <span dir="ltr">${esc(m.client_number)}</span> • ${esc(MrahiLogic.liveRoleAr(m.role))}` : ' • سجّل الدخول بجوالك'}</div>
+    <div class="li-sub">آخر تحديث يدوي: ${esc(last)} • تغييرات معلّقة: ${pendingSyncCount()} • وارد الراعي: ${inbox}${inbox ? ' 🔔' : ''}</div></div>`;
+}
+// إشعار صوتي لوارد الراعي: فحص كل دقيقة والتطبيق مفتوح ومربوط، بلا تكرار
+// (معرّفات مرئية محفوظة)، وصوت داخل التطبيق + إشعار جهاز. إشعار والتطبيق
+// مغلق تماماً يحتاج خدمة دفع (FCM) لم تُفعَّل بعد — لا ادعاء بغير ذلك.
+let _inboxTimer = null;
+function beepAlert() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const ctx = beepAlert._ctx || (beepAlert._ctx = new AC());
+    if (ctx.state === 'suspended') ctx.resume();
+    [880, 1174].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = f; o.type = 'sine';
+      g.gain.setValueAtTime(0.18, ctx.currentTime + i * 0.22);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.22 + 0.2);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.22); o.stop(ctx.currentTime + i * 0.22 + 0.22);
+    });
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+  } catch (e) {}
+}
+async function deviceNotify(title, body) {
+  try {
+    const P = notifPlugin(); if (!P || !(await notifPermissionGranted())) return;
+    await P.schedule({ notifications: [{ id: 900000001 + Math.floor(Math.random() * 900000),
+      title, body, schedule: { at: new Date(Date.now() + 1000) } }] });
+  } catch (e) {}
+}
+async function checkInboxAlerts() {
+  const settings = loadSyncSettings();
+  if (!settings.enabled || !_liveJwt) return;
+  try {
+    const [approvals, updates, inbox] = await Promise.all([
+      hlalyApi.request(settings, 'GET', '/approvals').catch(() => null),
+      hlalyApi.request(settings, 'GET', '/device-updates').catch(() => null),
+      hlalyApi.request(settings, 'GET', '/inbox').catch(() => null),
+    ]);
+    const items = [];
+    if (approvals) { _liveApprovals = (approvals.approvals || []).filter(a => a.status === 'pending');
+      _liveApprovals.forEach(a => items.push(['approval:' + a.id, 'طلب إضافة من الراعي بانتظار اعتمادك'])); }
+    if (updates) { _liveDeviceUpdates = updates.device_updates || [];
+      _liveDeviceUpdates.forEach(u => items.push(['update:' + u.id, 'إضافة معتمدة بانتظار تأكيدك'])); }
+    if (inbox) { _liveInbox = inbox;
+      (inbox.notes || []).forEach(n => items.push(['note:' + n.id, 'ملاحظة جديدة من الراعي']));
+      (inbox.messages || []).forEach(m => items.push(['msg:' + m.id, 'رسالة جديدة من الراعي'])); }
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem('mrahi_seen_inbox') || '[]'); } catch (e) {}
+    const fresh = items.filter(([id]) => !seen.includes(id));
+    if (fresh.length) {
+      beepAlert();
+      toast('🔔 ' + fresh[0][1] + (fresh.length > 1 ? ' (+' + (fresh.length - 1) + ' أخرى)' : ''), 7000);
+      deviceNotify('حلالي — وارد الراعي', fresh[0][1]);
+      try { localStorage.setItem('mrahi_seen_inbox', JSON.stringify(seen.concat(fresh.map(f => f[0])).slice(-500))); } catch (e) {}
+      const route = parseHash().name;
+      if (route === 'home' || route === 'sync') render();
+    }
+  } catch (e) { /* فحص خلفي صامت؛ الخطأ يظهر عند ضغط التحديث اليدوي */ }
+}
+function startInboxWatch() {
+  if (_inboxTimer) return;
+  _inboxTimer = setInterval(checkInboxAlerts, 60000);
+  checkInboxAlerts();
 }
 function enableInternetForAccount() {
   // ضغط زر حساب صريح = تفعيل محلي للاتصال بالخدمة المضمّنة فقط؛
@@ -7849,6 +7931,7 @@ const hlalyApi = {
     storeLiveMember(_liveMe, MrahiLogic.normalizePhone(phone));
     if (typeof syncLocalMemberFromLive === 'function') syncLocalMemberFromLive(_liveMe);
     if (typeof refreshHeaderMenus === 'function') refreshHeaderMenus();
+    startInboxWatch();
     const rc = MrahiLogic.extractRecoveryCode(data);
     if (rc) _recoveryCodeOnce = rc; // يُعرض مرة واحدة ولا يُحفظ
     return _liveMe;
