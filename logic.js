@@ -1884,7 +1884,13 @@
     if (status === 401) return 'رقم الجوال أو كلمة المرور غير صحيحة';
     if (status === 409) return 'هذا الجوال مسجّل من قبل — سجّل الدخول أو استرجع كلمة المرور بالرقم الاحتياطي';
     if (status === 403) return 'غير مصرّح — تأكد من رمز الدعوة أو الرقم الاحتياطي';
-    return d.message_ar || fallback || d.message || d.error || 'تعذّر إتمام الطلب — حاول مرة أخرى';
+    if (d.message_ar) return d.message_ar;
+    if (d.code === 'internet_disabled') return 'خيار الإنترنت مغلق — فعّله أولاً';
+    if (status === 400) return 'تعذّر إتمام الطلب — راجع البيانات وحاول مرة أخرى';
+    if (status >= 500) return 'الخدمة مشغولة الآن — حاول بعد قليل، ولم يُطبَّق شيء';
+    // لا رسالة إنجليزية للمالك أبداً: أي نص خادم غير عربي يُستبدل بعربي واضح
+    if (fallback && /[\u0600-\u06FF]/.test(String(fallback))) return String(fallback);
+    return 'تعذّر إتمام الطلب — حاول مرة أخرى، ولم يُطبَّق شيء';
   }
   function syncRowTime(row) {
     return String((row && (row.updated_at || row.at || row.created_at)) || '');
