@@ -1840,3 +1840,26 @@ test('تجريبية بجانب الحالية ونت مغلق افتراضيا�
   assert.match(build, /APP_TRIAL/);
   assert.match(build, /MRAH_TRIAL/);
 });
+
+test('إعلانات محاكاة فقط: باتصال النت والموافقة، بلا مخزّن ولا شبكة حقيقية', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const base = { route: 'home', role: 'owner', simulation: true, consent: true, internetEnabled: true, online: true };
+  assert.equal(L.adsDecision(base).show, true);
+  assert.equal(L.adsDecision(Object.assign({}, base, { online: false })).show, false); // ما دخل النت: لا إعلان
+  assert.match(L.adsDecision(Object.assign({}, base, { online: false })).reasonAr, /لا إعلان مخزّن/);
+  assert.equal(L.adsDecision(Object.assign({}, base, { consent: false })).show, false);
+  assert.equal(L.adsDecision(Object.assign({}, base, { internetEnabled: false })).show, false);
+  assert.equal(L.adsDecision(Object.assign({}, base, { simulation: false })).show, false);
+  for (const route of ['animals', 'animal', 'animal-edit', 'newborns', 'notes', 'messages', 'backup']) {
+    assert.equal(L.adsDecision(Object.assign({}, base, { route })).show, false, route); // لا تعيق الحظيرة أو الحفظ
+  }
+  assert.equal(L.adsDecision(Object.assign({}, base, { role: 'shepherd' })).show, false);
+  assert.equal(L.adsDecision(Object.assign({}, base, { ownerPaidNoAds: true })).show, false); // إيقاف المالك/المدفوع
+  assert.deepEqual(L.normalizeAdsSettings({ simulation: true, adContent: 'x', accountId: 'y' }),
+    { simulation: true, consent: false, ownerPaidNoAds: false }); // لا محتوى ولا حساب يُحفظ
+  assert.match(app, /موضع إعلان — محاكاة فقط/);
+  assert.match(app, /addEventListener\('offline'/);
+  assert.doesNotMatch(app, /adsbygoogle|admob|googlesyndication|doubleclick/i); // لا شبكة إعلانات حقيقية
+  assert.doesNotMatch(app, /BACKUP_SETTING_KEYS = \[[^\]]*mrahi_ads/);
+});

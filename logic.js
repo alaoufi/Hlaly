@@ -1797,6 +1797,38 @@
   }
 
 
+
+  /* هدف مالك 2026-12-28 — إعلانات مستقبلية: تظهر فقط إذا شبك الجهاز
+     بالنت، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن. بالتجريبية
+     مواضع/محاكاة واضحة فقط، بلا تفعيل إعلانات حقيقية وبلا حساب وبلا
+     أي نداء شبكة إعلاني، والخصوصية والموافقة قبل أي شبكة حقيقية
+     لاحقاً بقرار مالك. المواضع لا تعيق الحظيرة ولا الحفظ: أسفل
+     الرئيسية والإعدادات فقط، لا قوائم ولا نماذج ولا طبقة فوق المحتوى. */
+  var AD_ROUTES = ['home', 'settings'];
+  function normalizeAdsSettings(raw) {
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '{}'); } catch (e) { src = {}; } }
+    if (!src || typeof src !== 'object' || Array.isArray(src)) src = {};
+    return {
+      simulation: src.simulation === true,       // محاكاة موضع فقط، افتراضياً مغلقة
+      consent: src.consent === true,             // موافقة خصوصية قبل أي شبكة حقيقية لاحقاً
+      ownerPaidNoAds: src.ownerPaidNoAds === true, // إيقاف للمالك/المدفوع إن قرر لاحقاً
+      // لا محتوى إعلان ولا معرّف حساب ولا مفتاح يُحفظ هنا أبداً
+    };
+  }
+  function adsDecision(opts) {
+    opts = opts || {};
+    var no = function (reasonAr) { return { show: false, reasonAr: reasonAr }; };
+    if (AD_ROUTES.indexOf(opts.route) < 0) return no('لا إعلان في الحظيرة أو الحفظ أو القوائم');
+    if (opts.role === 'shepherd') return no('لا إعلان في واجهة الراعي');
+    if (opts.ownerPaidNoAds && (opts.role === 'owner' || opts.paid)) return no('الإعلانات موقوفة للمالك/المدفوع');
+    if (!opts.simulation) return no('محاكاة مواضع الإعلان مغلقة');
+    if (!opts.consent) return no('لا موافقة خصوصية بعد');
+    if (!opts.internetEnabled) return no('خيار الإنترنت مغلق');
+    if (opts.online !== true) return no('غير متصل بالنت — لا إعلان ولا إعلان مخزّن');
+    return { show: true, reasonAr: 'موضع محاكاة ظاهر لاتصال النت والموافقة — ليست إعلاناً حقيقياً' };
+  }
+
   // قيد مالك 2026-12-28: لا تحديث للجهاز من النت إلا إضافة معتمدة
   // وحدها، برسالة عربية بالفرق وتأكيدين: أول لعرض الفرق وثانٍ صريح
   // قبل التطبيق. لا تلقائي ولا جماعي صامت، والرفض/الإلغاء يبقي
@@ -2007,6 +2039,9 @@
     syncDiffSummaryAr: syncDiffSummaryAr,
     approvalDiffAr: approvalDiffAr,
     syncPlanItems: syncPlanItems,
+    AD_ROUTES: AD_ROUTES,
+    normalizeAdsSettings: normalizeAdsSettings,
+    adsDecision: adsDecision,
     syncItemDiffAr: syncItemDiffAr,
   };
 });

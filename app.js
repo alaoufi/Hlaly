@@ -2041,7 +2041,7 @@ function screenHome() {
     ${hasHerd && recent.total ? `<div class="card"><button type="button" class="births-head" id="birthsToggle" aria-expanded="false" aria-controls="birthsBody"><h3>👶 الولادات الجديدة (${recent.total})</h3><span class="births-arrow" id="birthsArrow">▾</span></button><div class="muted" style="margin-bottom:6px">👦 ذكور ${recent.male} • 👧 إناث ${recent.female}${recent.total - recent.male - recent.female > 0 ? ' • غير محدّد الجنس ' + (recent.total - recent.male - recent.female) : ''}</div><div class="births-body" id="birthsBody" hidden>${recent.total > recent.items.length ? `<div class="muted" style="margin-bottom:6px">أحدث ${recent.items.length} ظاهرة</div>` : ''}${recent.items.map(a => { const mom = motherAnimalOf(a); return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + animalLink(mom) : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('') + (recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : '')}</div></div>` : ''}
     ${can('breeding', 'view') && births.length ? `<div class="card"><h3>الولادات القادمة (٧ أيام)</h3>${births.map(p => row(animalLink(animalById(p.animal_id)), `${fmtDate(p.expected)} (بعد ${daysUntil(p.expected)} يوم)`)).join('')}</div>` : ''}
     ${can('treatments', 'view') && treats.length ? `<div class="card"><h3>العلاجات الحالية (تحت التحريم)</h3>${treats.map(t => row(animalLink(animalById(t.animal_id)), `${esc(t.med_name)} • ينتهي ${fmtDate(t.withdrawal_end)}`)).join('')}</div>` : ''}
-    ${tipsHomeCards()}`;
+    ${tipsHomeCards()}${adSlotHtml('home')}`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
   view().querySelectorAll('[data-sfilter]').forEach(c => c.addEventListener('click', () => {
     const s = c.dataset.sfilter;
@@ -5489,7 +5489,7 @@ function screenSettingsMenu() {
     </div>`;
   renderMenuScreen('settings', cats, trialCard + langCard + mapCard + topUpdate, allMenuCats());
   { const bo = document.getElementById('backOwner'); if (bo) bo.addEventListener('click', () => switchMember('owner')); }
-  view().insertAdjacentHTML('beforeend', footer);
+  view().insertAdjacentHTML('beforeend', footer + adSlotHtml('settings'));
 }
 
 /* ===== خريطة التطبيق — دليل مرئي لكل شيء، مبنية من نفس تعريفات القوائم الفعلية فلا تنحرف عنها ===== */
@@ -7801,6 +7801,49 @@ async function confirmAndApplySyncItem(item) {
   decideSyncItem(item, true);
   return true;
 }
+
+/* مواضع إعلان محاكاة فقط (هدف مالك 2026-12-28): تظهر إذا شبك الجهاز
+   بالنت فقط، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن — المحتوى
+   يُبنى في الذاكرة لحظة العرض ويُزال عند الانقطاع. لا إعلانات حقيقية
+   ولا حساب ولا أي نداء شبكة إعلاني بالتجريبية؛ أي شبكة حقيقية لاحقاً
+   بقرار مالك وحساب وموافقة خصوصية قبلها. المواضع أسفل الرئيسية
+   والإعدادات فقط فلا تعيق الحظيرة ولا الحفظ ولا القوائم والنماذج.
+   إعداداتها خاصة بالجهاز ولا تدخل النسخ، ولا يُحفظ فيها محتوى إعلان. */
+function loadAdsSettings() {
+  try { return MrahiLogic.normalizeAdsSettings(localStorage.getItem('mrahi_ads_settings') || '{}'); }
+  catch (e) { return MrahiLogic.normalizeAdsSettings(null); }
+}
+function saveAdsSettings(next) {
+  guardWrite('admin');
+  const norm = MrahiLogic.normalizeAdsSettings(next);
+  try { localStorage.setItem('mrahi_ads_settings', JSON.stringify(norm)); } catch (e) {}
+  return norm;
+}
+function adSlotHtml(route) {
+  const ads = loadAdsSettings();
+  const decision = MrahiLogic.adsDecision({
+    route, role: currentMember().role, online: navigator.onLine === true,
+    internetEnabled: loadSyncSettings().enabled,
+    simulation: ads.simulation, consent: ads.consent, ownerPaidNoAds: ads.ownerPaidNoAds,
+  });
+  if (!decision.show) return '';
+  return `<div class="card" data-ad-slot="simulation" style="border:1px dashed #999;text-align:center">
+    <div class="li-title">📣 موضع إعلان — محاكاة فقط</div>
+    <div class="li-sub">ليست إعلاناً حقيقياً، ولا تُحمَّل من شبكة إعلانات. تظهر لأن الجهاز متصل بالنت وبموافقتك، وتختفي فور انقطاعه بلا إعلان مخزّن.</div>
+  </div>`;
+}
+let _adsListenersBound = false;
+function bindAdsConnectionListeners() {
+  if (_adsListenersBound) return;
+  _adsListenersBound = true;
+  const refresh = () => {
+    const route = parseHash().name;
+    if (route === 'home' || route === 'settings') render();
+    else document.querySelectorAll('[data-ad-slot]').forEach(el => el.remove());
+  };
+  window.addEventListener('online', refresh);   // التحميل/الظهور عند الاتصال فقط
+  window.addEventListener('offline', refresh);  // الانقطاع يزيله فوراً، لا مخزّن
+}
 function screenSync() {
   const cur = currentMember();
   if (cur.role !== 'owner' && cur.role !== 'supervisor') { view().innerHTML = noPerm(); return; }
@@ -7827,6 +7870,14 @@ function screenSync() {
           <button class="btn sm" data-sync-item="${i}">عرض الفرق — التأكيد الأول</button>
           <button class="btn sm danger" data-sync-reject="${i}">رفض هذه الإضافة</button>
         </div></div>`).join('') : '<div class="center-empty">لا إضافات بانتظار الحسم.</div>'}` : ''}
+    <div class="card"><h3>📣 مواضع الإعلان — محاكاة فقط بالتجريبية</h3>
+      <div class="muted">لا إعلانات حقيقية ولا حساب إعلانات ولا أي نداء شبكة إعلاني في هذه التجريبية. المحاكاة تظهر فقط إذا شبك الجهاز بالنت وبموافقتك، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن. مواضعها أسفل الرئيسية والإعدادات فقط فلا تعيق الحظيرة ولا الحفظ. أي شبكة إعلانات حقيقية لاحقاً تحتاج حساباً وقرار مالك وموافقة خصوصية قبلها.</div>
+      <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_simulation" ${loadAdsSettings().simulation ? 'checked' : ''}> إظهار مواضع المحاكاة عند الاتصال بالنت فقط</label>
+      <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_consent" ${loadAdsSettings().consent ? 'checked' : ''}> موافقة الخصوصية (شرط قبل أي شبكة إعلانات حقيقية لاحقاً)</label>
+      <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_owner_paid_off" ${loadAdsSettings().ownerPaidNoAds ? 'checked' : ''}> إيقاف الإعلانات للمالك/المدفوع (إن قررت لاحقاً)</label>
+      <button class="btn sm outline" id="ads_save">حفظ إعداد الإعلانات</button>
+      <div class="muted" style="font-size:.82rem;margin-top:6px">حالة الاتصال الآن: ${navigator.onLine ? 'متصل بالنت' : 'غير متصل — لا يظهر أي إعلان ولا مخزّن'}.</div>
+    </div>
     <div class="card"><h3>كيف يعمل؟</h3>
       <div class="muted">١) الراعي يطّلع على الحظيرة ويرسل ملاحظاته ورسائله ويضيف مولوداً طلباً معلّقاً. ٢) عند ضغط الزر يدوياً تُرسل الدلتا وتُجلب دلتا الطرف الآخر. ٣) كل إضافة وحدها برسالة عربية بالفرق: تأكيد أول لعرض الفرق وتأكيد ثانٍ صريح قبل تطبيقها، لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو. وطلب المولود ينتظر قبولك في «طلبات الاعتماد» قبل دخول الأعداد. نسختك الاحتياطية الحقيقية تُستعاد من «النسخ الاحتياطي» كالمعتاد، والنت يبقى مغلقاً بعدها.</div>
     </div>`;
@@ -7836,6 +7887,15 @@ function screenSync() {
     if (enabled && !MrahiLogic.isValidSyncBaseUrl(baseUrl)) { toast('اكتب عنوان خدمة صحيحاً يبدأ بـ https — بقي الخيار مغلقاً'); return; }
     const next = saveSyncSettings(Object.assign({}, loadSyncSettings(), { enabled, baseUrl }));
     toast(next.enabled ? 'فُعّل خيار الإنترنت — لن يعمل إلا بزر التحديث اليدوي' : 'خيار الإنترنت مغلق');
+    screenSync();
+  });
+  document.getElementById('ads_save').addEventListener('click', () => {
+    saveAdsSettings({
+      simulation: document.getElementById('ads_simulation').checked,
+      consent: document.getElementById('ads_consent').checked,
+      ownerPaidNoAds: document.getElementById('ads_owner_paid_off').checked,
+    });
+    toast('حُفظ إعداد مواضع الإعلان — محاكاة فقط، بلا إعلانات حقيقية');
     screenSync();
   });
   document.getElementById('sync_run').addEventListener('click', async () => {
@@ -7912,6 +7972,7 @@ function refreshSettingsBadge() {
 // الوضع المحلي: قاعدة بيانات محلية، مستخدم واحد، بلا تسجيل دخول
 async function startLocalMode() {
   window.MRAH_LOCAL = true;
+  bindAdsConnectionListeners();
   sb = window.createMrahLocalClient();
   const _m = applyCurrentMember();
   setRouteLang(MrahiLogic.routeLang(_m, parseHash().name));
