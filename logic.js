@@ -788,6 +788,10 @@
       };
     });
   }
+  function menuVisibility(localRole, liveRole) {
+    var manager = localRole === 'owner' || localRole === 'supervisor' || liveRole === 'owner' || liveRole === 'supervisor';
+    return { manager: manager, quick: manager, settings: manager, homeServices: manager, shepherdLimited: !manager };
+  }
   function memberCan(member, act) {
     if (!member || member.is_active === false) return false;
     if (member.role === 'owner') return true;
@@ -1177,11 +1181,11 @@
   function searchMenuItems(cats, query) {
     var words = normalizeSearch(query).split(' ').filter(Boolean);
     if (!words.length) return [];
-    var out = [];
+    var out = [], seen = {};
     (cats || []).forEach(function (c) {
       (c.items || []).forEach(function (it) {
         var hay = normalizeSearch(it[0] + ' ' + c.title + ' ' + (it[2] || ''));
-        if (words.every(function (w) { return hay.indexOf(w) >= 0; })) out.push([it[0], it[1], c.title]);
+        if (words.every(function (w) { return hay.indexOf(w) >= 0; }) && !seen[it[1]]) { seen[it[1]] = 1; out.push([it[0], it[1], c.title]); }
       });
     });
     return out;
@@ -1813,6 +1817,73 @@
       // أي حقل سر/مفتاح وارد يُسقَط هنا قصداً: لا مفتاح قاعدة في التطبيق
     };
   }
+
+  // تسجيل سهل (1.0.365): تطبيع ردود API الحي بأشكالها المحتملة، بلا شبكة.
+  // افتراض العقد: {member:{client_number,role}} أو الحقول مباشرة أو تحت data.
+  function normalizeLiveMember(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    var m = d.member || (d.data && d.data.member) || d.data || d;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    var cn = m.client_number || m.clientNumber || m.subscription_number || d.client_number || d.subscription_number || '';
+    var role = m.role || d.role || '';
+    if (!cn && !role) return null;
+    var out = {};
+    Object.keys(m).forEach(function (k) { out[k] = m[k]; });
+    out.client_number = String(cn);
+    out.role = String(role);
+    return out;
+  }
+  // افتراض العقد: {invite:{code}} أو {code} أو {invite_code}
+  function normalizeInviteCode(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    var inv = d.invite || (d.data && d.data.invite) || {};
+    return String(inv.code || d.code || d.invite_code || (d.data && d.data.code) || '').trim();
+  }
+  function liveRoleAr(role) {
+    return { owner: 'المالك', supervisor: 'مشرف', shepherd: 'راعي' }[role] || String(role || '');
+  }
+  // جوال فقط بلا بريد (1.0.365): تطبيع سعودي 05/5/+966 إلى +9665…، ودولي +… كما هو
+  function normalizePhone(phone) {
+    var v = String(phone || '').replace(/[\s\-()]/g, '');
+    if (/^05\d{8}$/.test(v)) return '+966' + v.slice(1);
+    if (/^5\d{8}$/.test(v)) return '+966' + v;
+    if (/^9665\d{8}$/.test(v)) return '+' + v;
+    if (/^00966\d{9}$/.test(v)) return '+' + v.slice(2);
+    return v;
+  }
+  function isValidPhone(phone) {
+    return /^\+\d{8,15}$/.test(normalizePhone(phone));
+  }
+  // كلمة مرور الحساب ٤ أرقام فقط (1.0.368): لا 1234 ولا تسلسل واضح ولا رقم مكرر
+  function isValidPin4(pin) {
+    var v = String(pin || '');
+    if (!/^[0-9]{4}$/.test(v)) return false;
+    if (/^(\d)\1{3}$/.test(v) || /^(\d\d)\1$/.test(v) || /^(\d)\1(\d)\2$/.test(v)) return false;
+    var d = v.split('').map(Number);
+    var diffs = [d[1]-d[0], d[2]-d[1], d[3]-d[2]];
+    if (diffs.every(function (x) { return x === diffs[0] && x !== 0; })) return false;
+    return ['2580','0852','0850','2581'].indexOf(v) === -1;
+  }
+  function extractAuthToken(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    return String(d.token || d.access_token || d.jwt || (d.data && (d.data.token || d.data.access_token)) || '');
+  }
+  function extractRecoveryCode(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    return String(d.recovery_code || (d.data && d.data.recovery_code) || '').trim();
+  }
+  // رسائل عربية واضحة لحماية المحاولات: الخادم هو السلطة (429 + retry_after)
+  function authErrorAr(status, data, fallback) {
+    var d = (data && typeof data === 'object') ? data : {};
+    if (status === 429) {
+      var secs = Number(d.retry_after || d.retryAfter || 0);
+      return 'محاولات كثيرة — توقّف مؤقتاً لحماية حسابك' + (secs > 0 ? '، حاول بعد ' + (secs >= 60 ? Math.ceil(secs / 60) + ' دقيقة' : secs + ' ثانية') : ' وحاول لاحقاً');
+    }
+    if (status === 401) return 'رقم الجوال أو كلمة المرور غير صحيحة';
+    if (status === 409) return 'هذا الجوال مسجّل من قبل — سجّل الدخول أو استرجع كلمة المرور برمز الاسترجاع';
+    if (status === 403) return 'غير مصرّح — تأكد من رمز الدعوة أو رمز الاسترجاع';
+    return d.message_ar || fallback || d.message || d.error || 'تعذّر إتمام الطلب — حاول مرة أخرى';
+  }
   function syncRowTime(row) {
     return String((row && (row.updated_at || row.at || row.created_at)) || '');
   }
@@ -2208,6 +2279,7 @@
     translateUiText: translateUiText,
     normalizeMembers: normalizeMembers,
     memberCan: memberCan,
+    menuVisibility: menuVisibility,
     memberLang: memberLang,
     SHEPHERD_LANGS: SHEPHERD_LANGS,
     isShepherdLang: isShepherdLang,
@@ -2249,6 +2321,15 @@
     SYNC_ENTITY_AR: SYNC_ENTITY_AR,
     isValidSyncBaseUrl: isValidSyncBaseUrl,
     normalizeSyncSettings: normalizeSyncSettings,
+    normalizeLiveMember: normalizeLiveMember,
+    normalizeInviteCode: normalizeInviteCode,
+    liveRoleAr: liveRoleAr,
+    normalizePhone: normalizePhone,
+    isValidPhone: isValidPhone,
+    isValidPin4: isValidPin4,
+    extractAuthToken: extractAuthToken,
+    extractRecoveryCode: extractRecoveryCode,
+    authErrorAr: authErrorAr,
     syncIdentity: syncIdentity,
     buildSyncDelta: buildSyncDelta,
     planSyncApply: planSyncApply,

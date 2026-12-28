@@ -1922,7 +1922,8 @@ function render() {
   if (!me) return;
   const { name, arg } = parseHash();
   const cur = currentMember();
-  if (cur.role === 'shepherd' && !MrahiLogic.shepherdRouteAllowed(name)) {
+  refreshHeaderMenus();
+  if (cur.role === 'shepherd' && !menuVisibilityNow().manager && !MrahiLogic.shepherdRouteAllowed(name)) {
     setRouteLang(MrahiLogic.memberLang(cur));
     if (location.hash !== '#/home') { setHash('#/home'); }
     toast(MrahiLogic.translateUiText('مشكلة', TEXT_REGISTRY(), 'ar', MrahiLogic.memberLang(cur)).text);
@@ -1981,7 +1982,7 @@ function screenHome() {
   if (isShepherd()) {
     const pres = MrahiLogic.presentAnimals(C.animals);
     const born = pres.filter(a => isNewborn(a));
-    view().innerHTML = `<div class="title-lg">حلالي</div>
+    view().innerHTML = subscriptionBannerHtml() + `<div class="title-lg">حلالي</div>
       <div class="muted">أهلاً ${esc(me.full_name || '')} • راعي</div>
       <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="stat green" data-go="#/animals" style="cursor:pointer"><div class="n">${pres.length}</div><div class="l">موجود كله</div></div>
@@ -1997,7 +1998,7 @@ function screenHome() {
       ${window.MRAH_TRIAL && loadSyncSettings().enabled ? `<div class="card"><h3>🌐 إرسال للمالك عبر النت</h3>
         <div class="muted">يرسل طلبات المولود المعلقة وملاحظاتك فقط، ولا يغيّر بيانات المالك. المولود ينتظر اعتماد المشرف أو المالك.</div>
         ${_liveMe ? `<div class="muted">مسجّل الدخول: ${esc(_liveMe.client_number || '')}</div>`
-          : `<div class="field"><label>البريد</label><input class="input" id="sh_email" dir="ltr" type="email"></div>
+          : `<div class="field"><label>رقم الجوال</label><input class="input" id="sh_phone" dir="ltr" type="tel" autocomplete="username"></div>
         <div class="field"><label>কلمة المرور / পাসওয়ার্ড</label><input class="input" id="sh_password" dir="ltr" type="password"></div>
         <button class="btn sm outline" id="sh_signin">تسجيل الدخول</button>`}
         <button class="btn sm" id="sh_send" style="margin-top:8px">إرسال للمالك</button>
@@ -2007,8 +2008,8 @@ function screenHome() {
     document.getElementById('shepherdBackOwner').addEventListener('click', () => switchMember('owner'));
     { const si = document.getElementById('sh_signin');
       if (si) si.addEventListener('click', async () => {
-        try { const me = await hlalyApi.signIn(document.getElementById('sh_email').value.trim(),
-          document.getElementById('sh_password').value); _liveMe = me.member; toast('সাইন ইন হয়েছে ✅'); screenHome(); }
+        try { await hlalyApi.login(document.getElementById('sh_phone').value.trim(),
+          document.getElementById('sh_password').value); toast('সাইন ইন হয়েছে ✅'); screenHome(); }
         catch (e) { toast('تعذّر تسجيل الدخول: ' + ((e && e.message) || e), 6500); }
       });
       const send = document.getElementById('sh_send');
@@ -2038,9 +2039,10 @@ function screenHome() {
   // الشكل الأول كاملاً كما لقطة المالك: بطاقات ملوّنة ٢×٢ فوق بألوانها، مواليد، بيع، بحث، ثم الولادات تحت
   const statRow = (cols, cards) => `<div class="stats" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cards.join('')}</div>`;
   const stat = (attrs, n, label, cls = '') => `<div class="stat ${cls}" ${attrs} style="cursor:pointer"><div class="n">${n}</div><div class="l">${label}</div></div>`;
-  view().innerHTML = `
+  view().innerHTML = subscriptionBannerHtml() + `
     <div class="title-lg">حلالي</div>
     <div class="muted">أهلاً ${esc(me.full_name || '')} • ${roleLabel}</div>
+    <div class="card click hl" data-go="#/quick" style="background:#e3f2fd;border:1px solid var(--green)"><div class="li-title">⋮ الخدمات والعمليات</div><div class="li-sub">الحظائر والحلال والمواليد والفحول والإناث والأرشيف والصحة والمال</div></div>
     ${hasHerd ? `<div class="muted" style="font-size:.8rem;margin:2px 0 4px">اضغط أي بطاقة لعرض محتواها</div>
     ${statRow(2, [
       stat('data-sfilter="present"', pres.length, 'موجود كله' + (speciesCountText(pres) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres) + '</span>' : '') + '<br><span style="font-size:.72rem">بالحظيرة ' + hs.counted.length + ' • تابع لأمه ' + hs.following.length + (hs.other.length ? ' • غير محتسَب أخرى ' + hs.other.length : '') + '</span>', 'green'),
@@ -5360,7 +5362,7 @@ async function bulkApply() {
   if (ok) { bulkSel.clear(); finishSave(`تم الحفظ ✅ طُبّقت العملية على ${ids.length} بهيمة`, () => setHash('#/animals'), () => refreshKeys(['animals', 'matings', 'pregnancies', 'vaccinations', 'treatments'])); }
 }
 
-/* ===== قائمتا الهيدر: ⋮ الخدمات والعمليات · ☰ الإعدادات والإدارة ===== */
+/* ===== قائمتا الهيدر: ⋮ إدارة الحلال · ☰ الإدارة البحتة ===== */
 const menuSearch = { quick: '', settings: '' };   // نص البحث الحالي لكل قائمة (يُمسح عند مغادرة الشاشة)
 const MENU_BG = { breeding: '#e8f5e9', health: '#e3f2fd', tools: '#fff8e1', herd: '#e8f5e9', security: '#ffebee', data: '#f3e5f5', app: '#eceff1' };
 // وجهات القوائم الخاصة (__checkupdate/__feedback) — مصدر وحيد يستخدمه ⋮/☰ وشاشة خريطة التطبيق معاً
@@ -5372,7 +5374,7 @@ function menuGoHandler(h) {
 // عارض عام لقائمة مسطّحة مفتوحة دائماً (بلا طيّ ولا تداخل) مع بحث نصّي فوري — يشترك بينه ⋮ و☰
 function renderMenuScreen(menuKey, cats, extraHtml, searchCats) {
   extraHtml = extraHtml || '';
-  view().innerHTML = extraHtml
+  view().innerHTML = subscriptionBannerHtml() + extraHtml
     + `<div class="field" style="margin-bottom:10px"><input id="menuSearchInput" placeholder="🔍 ابحث عن أي خدمة في التطبيق..." value="${esc(menuSearch[menuKey] || '')}"></div>`
     + `<div id="menuBody"></div>`;
   const renderBody = () => {
@@ -5401,17 +5403,25 @@ function renderMenuScreen(menuKey, cats, extraHtml, searchCats) {
   view().querySelectorAll('[data-go]').forEach(c => { if (!c.closest('#menuBody')) c.addEventListener('click', () => menuGoHandler(c.dataset.go)); });
   renderBody();
 }
-// ⋮ الخدمات والعمليات — كل ما يُستخدم يومياً (الحلال/التكاثر/الصحة/أدوات)
-// تعريف أقسام ⋮ الأدوات — مصدر وحيد يستخدمه كل من القائمة نفسها وشاشة «خريطة التطبيق» (لتفادي أي تعارض بينهما مستقبلاً)
+// ⋮ إدارة الحلال — حظائر وحلال ومواليد وفحول وإناث وأرشيف وخدمات وعمليات الحلال فقط
+// (قرار مالك 2026-12-29: ☰ إدارية بحتة، و⋮ إدارة الحلال؛ لا تكرار ولا خلط)
 function quickMenuCats() {
   const I = (cond, label, hash, kw) => cond ? [label, hash, kw || ''] : null;
   const anyView = can('animals', 'view') || can('breeding', 'view') || can('vaccines', 'view') || can('treatments', 'view');
   return [
-    { key: 'breeding', title: '🐑 الحلال والتكاثر', items: [
+    { key: 'breeding', title: '🐑 إدارة الحلال', items: [
+      I(can('animals', 'view'), '🐑 الحلال', '#/animals', 'حلال موجود حظيرة قائمة'),
+      I(can('animals', 'view'), '♀️ الإناث', '#/females', 'اناث بالغات'),
+      I(can('animals', 'view'), '🐏 الفحول', '#/sires', 'فحول ذكور نسب'),
+      I(can('animals', 'view'), '👶 المواليد', '#/newborns', 'مواليد صغار تابع'),
+      I(can('animals', 'admin'), '🏠 الحظائر', '#/pens', 'حظيرة فرعية نقل'),
+      I(can('animals', 'admin'), '⚙️ إعدادات الحظيرة', '#/herdsettings', 'انواع الحلال حظائر ترقيم تنبيهات ضبط اعداد'),
       I(can('animals', 'view'), '🔍 تفقد الحلال وإحصائيات', '#/inspect', 'احصائيات اعداد فهرس تكرار ارقام انتاج انساب نواقص'),
       I(can('breeding', 'view'), '🤰 الحمل والمتابعة', '#/pregnancies', 'تلقيح ولادة متوقعة'),
       I(can('animals', 'add') || can('animals', 'edit') || can('vaccines', 'edit') || can('treatments', 'edit') || can('breeding', 'edit'), '⚙️ عمليات جماعية (تطعيم/علاج/بيع…)', '#/bulk', 'جماعي دفعة بيع تلقيح'),
       I(can('animals', 'view'), '🗄️ المباع/النافق — الأرشيف (مُهداة/مفقودة/مذبوحة)', '#/archive', 'مباع نافق خرج بيع نفوق اهداء فقد ذبح أرشيف'),
+      I(isAdmin(), '🗑️ سلة المحذوفات', '#/trash', 'استعادة محذوف حلال'),
+      I(can('animals', 'view'), '🧪 اختبار وفحص التعارضات (رقم + شكل + لون)', '#/conflicts', 'تعارض تكرار رقم شكل لون طوق أذن فحص اختبار'),
     ].filter(Boolean) },
     { key: 'health', title: '💉 الصحة (تطعيم وعلاج)', items: [
       I(can('vaccines', 'edit'), '💉 إعطاء تطعيم', '#/vaccinate/0', 'لقاح تحصين'),
@@ -5429,40 +5439,32 @@ function quickMenuCats() {
     { key: 'money', title: '💰 المال', items: [
       I(can('animals', 'view'), '💰 الميزانية (مصروفات وإيرادات)', '#/finance', 'مصروف دخل علف بيع شراء حساب'),
     ].filter(Boolean) },
-    { key: 'data', title: '💾 بياناتي وحفظها', items: [
-      I(can('backup', 'view'), '💾 النسخ الاحتياطي (تصدير/استيراد)', '#/backup', 'حفظ استعادة نقل جهاز json'),
+    { key: 'tools', title: '🗂️ خدمات وعمليات الحلال', items: [
       I(can('animals', 'view'), '🔄 تبادل المعلومات (تصدير/استيراد مع مربّين آخرين)', '#/exchange', 'مشاركة ارسال استقبال'),
-    ].filter(Boolean) },
-    { key: 'tools', title: '🗂️ أدوات أخرى', items: [
       I(can('animals', 'view'), '📇 دليل التواصل (زبائن/بيطري…)', '#/contacts', 'ارقام جوال زبون بيطري'),
       I(can('animals', 'view'), '🎪 دليل المهرجانات (سباقات/مزايدات/معارض)', '#/festivals', 'سباق مزاد معرض'),
     ].filter(Boolean) },
   ];
 }
 function screenQuickMenu() { renderMenuScreen('quick', quickMenuCats(), '', allMenuCats()); }
-// تعريف أقسام ☰ الإعدادات — مصدر وحيد (نفس فكرة quickMenuCats أعلاه)
+// ☰ إدارية بحتة — حساب/أعضاء/صلاحيات/نسخ/نصوص/إعدادات تطبيق/دليل فقط
 function settingsMenuCats() {
   const I = (cond, label, hash, kw) => cond ? [label, hash, kw || ''] : null;
   return [
-    { key: 'herd', title: '⚙️ إعدادات الحظيرة', items: [
-      I(can('animals', 'edit'), '⚙️ أنواع الحلال، الحظائر، الترقيم، التنبيهات…', '#/herdsettings', 'ضبط اعداد'),
-    ].filter(Boolean) },
-    { key: 'security', title: '🔐 الأمان', items: [
-      I(true, '🔐 التحكّم والإدارة (قفل التعديل)', '#/control', 'قفل حماية حذف'),
-      I(can('animals', 'view'), '🧪 اختبار وفحص التعارضات (رقم + شكل + لون)', '#/conflicts', 'تعارض تكرار رقم شكل لون طوق أذن فحص اختبار'),
-    ].filter(Boolean) },
-    { key: 'data', title: '🗂️ البيانات والمحتوى', items: [
-      I(isAdmin(), '🗑️ سلة المحذوفات', '#/trash', 'استعادة محذوف'),
-      I(isSys(), '💡 النصائح والمعلومات', '#/tips', 'نصيحة'),
-    ].filter(Boolean) },
-    { key: 'app', title: '📱 التطبيق والمساعدة', items: [
-      I(true, '🗺️ خريطة التطبيق (كل الخدمات في صفحة واحدة)', '#/sitemap', 'دليل اماكن خدمات'),
-      I(true, '📘 دليل الاستخدام', '#/guide', 'شرح مساعدة كيف'),
+    { key: 'security', title: '👤 الحساب والأعضاء والصلاحيات', items: [
+      I(true, '🌐 حساب الإنترنت والتسجيل وتحديث البيانات', '#/sync', 'انترنت تسجيل حساب عميل تحديث حلال مزامنة دلتا'),
       I(can('animals', 'admin'), '👥 الأعضاء والصلاحيات', '#/members', 'عضو راعي مشرف صلاحيات'),
       I(true, '💬 مراسلة الأعضاء', '#/messages', 'رسائل ملاحظات ترجمة'),
       I(isAdmin(), '✅ طلبات الاعتماد', '#/approvals', 'اعتماد راعي قبول رفض'),
-      I(isAdmin(), '🌐 تحديث بيانات الإنترنت (دلتا يدوية)', '#/sync', 'انترنت مزامنة دلتا راعي تحديث بيانات'),
+      I(true, '🔐 التحكّم والإدارة (قفل التعديل)', '#/control', 'قفل حماية حذف'),
+    ].filter(Boolean) },
+    { key: 'data', title: '💾 النسخ والنصوص', items: [
+      I(can('backup', 'admin'), '💾 النسخ الاحتياطي (تصدير/استيراد)', '#/backup', 'حفظ استعادة نقل جهاز json'),
       I(can('animals', 'admin'), '✏️ محرر نصوص التطبيق', '#/texts', 'نصوص عناوين ازرار بطاقات فلاتر رسائل تعديل'),
+      I(isSys(), '💡 النصائح والمعلومات', '#/tips', 'نصيحة'),
+    ].filter(Boolean) },
+    { key: 'app', title: '📱 إعدادات التطبيق والدليل', items: [
+      I(true, '📘 دليل الاستخدام', '#/guide', 'شرح مساعدة كيف'),
       I(window.MRAH_APK && !window.MRAH_TRIAL, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
       I(true, '📧 ملاحظات ومقترحات', '__feedback', 'تواصل اقتراح مشكلة'),
     ].filter(Boolean) },
@@ -5493,7 +5495,7 @@ function herdSettingsCats() {
 }
 // كل خدمات التطبيق في قائمة بحث واحدة (⋮ الخدمات + ☰ الإعدادات + بنود الحظيرة الفرعية)
 function allMenuCats() { return quickMenuCats().concat(settingsMenuCats(), herdSettingsCats()); }
-// ☰ الإعدادات والإدارة — كل ما يُضبط مرّة ونادراً ما يتغيّر
+// ☰ الإدارة البحتة — حساب وأعضاء ونسخ ونصوص وإعدادات تطبيق ودليل فقط
 function screenSettingsMenu() {
   const cats = settingsMenuCats();
   // خريطة التطبيق: بطاقة بارزة أول شيء يظهر — دليل مرئي لكل شيء، لا تختبئ داخل قسم فرعي
@@ -5536,9 +5538,8 @@ function screenSiteMap() {
       ${navStep('👶', 'المواليد', 'الصغار غير المحتسَبين بعد — إحصائيات وفلتر جنس/عمر', '#/newborns')}
       <div class="muted" style="font-size:.8rem;margin-top:8px">📷 كل بهيمة لها تبويب «الوسائط» في سجلّها (صور/فيديو/صوت). شارتا 💉 التطعيم و⛔ التحريم تظهران على كل بطاقة بهيمة.</div>
     </div>
-    <div class="card"><h3>⋮ الخدمات والعمليات</h3>${catBlock(quickMenuCats(), '#e3f2fd')}</div>
-    <div class="card"><h3>☰ الإعدادات والإدارة</h3>${catBlock(settingsMenuCats(), '#e8f5e9')}</div>
-    <div class="card"><h3>⚙️ إعدادات الحظيرة — بنودها الفرعية</h3>${catBlock(herdSettingsCats(), '#fff8e1')}</div>
+    <div class="card"><h3>⋮ إدارة الحلال</h3>${catBlock(quickMenuCats().concat(herdSettingsCats()), '#e3f2fd')}</div>
+    <div class="card"><h3>☰ الإدارة</h3>${catBlock(settingsMenuCats(), '#e8f5e9')}</div>
     <div class="muted" style="text-align:center;margin-top:14px;font-size:.82rem">🔍 البحث أعلى أيٍّ من القائمتين ☰/⋮ يغطي كل هذه الخدمات، بما فيها بنود إعدادات الحظيرة الفرعية.</div>`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => menuGoHandler(c.dataset.go)));
 }
@@ -7693,7 +7694,8 @@ function loadSyncSettings() {
   let norm;
   try { norm = MrahiLogic.normalizeSyncSettings(localStorage.getItem('mrahi_sync_settings') || '{}'); }
   catch (e) { norm = MrahiLogic.normalizeSyncSettings(null); }
-  if (!norm.baseUrl && window.MRAH_TRIAL && window.MRAH_API_BASE) norm.baseUrl = window.MRAH_API_BASE;
+  // العنوان مضمّن في بناء التجريبية (1.0.365): لا حقل يدوي، وأي عنوان مخزن قديم يُتجاهل
+  if (window.MRAH_TRIAL && window.MRAH_API_BASE) norm.baseUrl = window.MRAH_API_BASE;
   return norm;
 }
 function saveSyncSettings(next) {
@@ -7744,49 +7746,154 @@ async function httpJson(method, url, body, headers) {
       : method === 'PATCH' ? await P.CapacitorHttp.patch({ url, headers: hdrs, data: body })
       : await P.CapacitorHttp.post({ url, headers: hdrs, data: body });
     const data = typeof r.data === 'string' ? JSON.parse(r.data || '{}') : (r.data || {});
-    if (r.status >= 400) throw new Error(data.error || ('رد الخادم ' + r.status));
+    if (r.status >= 400) { const e = new Error(data.message || data.error || ('رد الخادم ' + r.status)); e.status = r.status; e.data = data; throw e; }
     return { data, headers: r.headers || {} };
   }
   const resp = await fetch(url, { method, headers: hdrs, credentials: 'include',
     body: body ? JSON.stringify(body) : undefined });
   const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(data.error || ('رد الخادم ' + resp.status));
+  if (!resp.ok) { const e = new Error(data.message || data.error || ('رد الخادم ' + resp.status)); e.status = resp.status; e.data = data; throw e; }
   return { data, headers: {} };
 }
+/* تسجيل سهل بجوال وكلمة مرور فقط — بلا بريد وبلا رمز بريد (1.0.365).
+   افتراضات العقود المتوقعة من API (موثقة في DEVELOPER.md، لا live-api هنا):
+   POST /register/owner {phone,password,name?}
+     -> {token, member:{client_number:'101…',role:'owner'}, recovery_code}
+   POST /auth/login {phone,password} -> {token, member}
+   POST /auth/recover {phone,recovery_code,new_password}
+     -> {token, member, recovery_code:<جديد يُعرض مرة واحدة>}
+   POST /invites {role:'supervisor'|'shepherd', phone?} (Bearer مالك)
+     -> {invite:{code,role}}
+   POST /invites/accept {code,phone,password,name?}
+     -> {token, member:{client_number,role}, recovery_code}
+   GET /me (Bearer) -> {member}
+   حماية المحاولات خادمية: 429 مع retry_after؛ والواجهة تعرضها عربياً
+   وتضيف تهدئة محلية بعد تكرار الفشل. التوكن ورمز الاسترجاع بالذاكرة
+   فقط؛ يُحفظ محلياً رقم الاشتراك والدور والجوال للعرض أعلى الشاشة. */
+let _recoveryCodeOnce = '';
+let _lastInviteCode = '';
+function storedLiveMember() {
+  try { const m = JSON.parse(localStorage.getItem('mrahi_live_member') || 'null');
+    return (m && m.client_number) ? m : null; } catch (e) { return null; }
+}
+function storeLiveMember(member, phone) {
+  if (!member || !member.client_number) return;
+  try { localStorage.setItem('mrahi_live_member', JSON.stringify({
+    client_number: String(member.client_number), role: String(member.role || ''),
+    phone: phone || (storedLiveMember() || {}).phone || '' })); } catch (e) {}
+}
+function subscriptionBannerHtml() {
+  const m = _liveMe && _liveMe.client_number ? _liveMe : storedLiveMember();
+  if (!m) return '';
+  return `<div class="card click" data-go="#/sync" data-no-texts="1" style="background:#e8f5e9;border:1px solid var(--green);padding:10px 14px">
+    <div class="li-title">رقم الاشتراك: <span dir="ltr">${esc(m.client_number)}</span> • ${esc(MrahiLogic.liveRoleAr(m.role))}</div></div>`;
+}
+function enableInternetForAccount() {
+  // ضغط زر حساب صريح = تفعيل محلي للاتصال بالخدمة المضمّنة فقط؛
+  // لا يرفع أي بيانات حلال — الرفع يبقى بزر التحديث اليدوي وحده.
+  const cur = loadSyncSettings();
+  _internalWrite++;
+  try { return saveSyncSettings(Object.assign({}, cur, { enabled: true, baseUrl: window.MRAH_API_BASE || cur.baseUrl })); }
+  finally { _internalWrite--; }
+}
+// تهدئة محلية بعد فشل متكرر (الخادم يبقى السلطة بـ429)
+function authGuardCheck() {
+  try {
+    const g = JSON.parse(localStorage.getItem('mrahi_auth_guard') || '{}');
+    if (g.until && Date.now() < g.until) {
+      throw new Error('محاولات فاشلة متكررة — انتظر ' + Math.ceil((g.until - Date.now()) / 1000) + ' ثانية ثم حاول');
+    }
+  } catch (e) { if (e && /انتظر/.test(e.message)) throw e; }
+}
+function authGuardFail() {
+  try {
+    const g = JSON.parse(localStorage.getItem('mrahi_auth_guard') || '{}');
+    const count = (g.count || 0) + 1;
+    const until = count >= 5 ? Date.now() + 60000 : 0;
+    localStorage.setItem('mrahi_auth_guard', JSON.stringify({ count: until ? 0 : count, until }));
+  } catch (e) {}
+}
+function authGuardOk() { try { localStorage.removeItem('mrahi_auth_guard'); } catch (e) {} }
+function authFailAr(e) {
+  return MrahiLogic.authErrorAr(e && e.status, e && e.data, e && e.message);
+}
 const hlalyApi = {
-  base(settings) { return (settings && settings.baseUrl) || window.MRAH_API_BASE || ''; },
-  authBase() { return window.MRAH_AUTH_BASE || ''; },
-  async signIn(email, password) {
-    const auth = this.authBase();
-    if (!auth) throw new Error('عنوان الدخول غير مضبوط في هذه النسخة');
-    const origin = auth.replace(/\/neondb\/auth$/, '');
-    const first = await httpJson('POST', auth + '/sign-in/email',
-      { email, password }, { Origin: origin });
-    const cookie = first.headers['set-cookie'] || first.headers['Set-Cookie'] || '';
-    const tok = await httpJson('GET', auth + '/token', null,
-      Object.assign({ Origin: origin }, cookie ? { Cookie: Array.isArray(cookie) ? cookie.join('; ') : cookie } : {}));
-    if (!tok.data.token) throw new Error('تعذّر الحصول على جلسة الدخول');
-    _liveJwt = tok.data.token;
-    return this.request(loadSyncSettings(), 'GET', '/me');
+  base(settings) { return (window.MRAH_TRIAL && window.MRAH_API_BASE) || (settings && settings.baseUrl) || window.MRAH_API_BASE || ''; },
+  async accountCall(path, body) {
+    authGuardCheck();
+    enableInternetForAccount();
+    const base = this.base(loadSyncSettings());
+    if (!base) throw new Error('خدمة الإنترنت غير مضمّنة في هذه النسخة');
+    try {
+      const r = await httpJson('POST', base + path, body, {});
+      authGuardOk();
+      return r.data;
+    } catch (e) { authGuardFail(); throw new Error(authFailAr(e)); }
   },
-  signOut() { _liveJwt = ''; _liveMe = null; },
+  adoptAccount(data, phone) {
+    const token = MrahiLogic.extractAuthToken(data);
+    if (token) _liveJwt = token;
+    _liveMe = MrahiLogic.normalizeLiveMember(data);
+    if (!_liveMe || !_liveMe.client_number) throw new Error('تم الطلب لكن لم يصل رقم الاشتراك — سجّل الدخول بجوالك');
+    storeLiveMember(_liveMe, MrahiLogic.normalizePhone(phone));
+    if (typeof syncLocalMemberFromLive === 'function') syncLocalMemberFromLive(_liveMe);
+    if (typeof refreshHeaderMenus === 'function') refreshHeaderMenus();
+    const rc = MrahiLogic.extractRecoveryCode(data);
+    if (rc) _recoveryCodeOnce = rc; // يُعرض مرة واحدة ولا يُحفظ
+    return _liveMe;
+  },
+  async registerOwner(name, phone, password) {
+    const data = await this.accountCall('/register/owner',
+      { phone: MrahiLogic.normalizePhone(phone), password, name: name || undefined });
+    return this.adoptAccount(data, phone);
+  },
+  async login(phone, password) {
+    const data = await this.accountCall('/auth/login',
+      { phone: MrahiLogic.normalizePhone(phone), password });
+    return this.adoptAccount(data, phone);
+  },
+  async recover(phone, recoveryCode, newPassword) {
+    const data = await this.accountCall('/auth/recover',
+      { phone: MrahiLogic.normalizePhone(phone), recovery_code: String(recoveryCode).trim(), new_password: newPassword });
+    return this.adoptAccount(data, phone);
+  },
+  async acceptInvite(code, name, phone, password) {
+    const data = await this.accountCall('/invites/accept',
+      { code: String(code).trim(), phone: MrahiLogic.normalizePhone(phone), password, name: name || undefined });
+    return this.adoptAccount(data, phone);
+  },
+  signOut() {
+    _liveJwt = ''; _liveMe = null; _lastInviteCode = ''; _recoveryCodeOnce = '';
+    try { localStorage.removeItem('mrahi_live_member'); } catch (e) {}
+  },
   async request(settings, method, path, body) {
     if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله أولاً، ولن يُرسل شيء قبل ذلك');
-    if (!_liveJwt) throw new Error('سجّل الدخول أولاً ببريدك وكلمة مرورك');
+    if (!_liveJwt) throw new Error('سجّل الدخول أولاً بجوالك وكلمة مرورك');
     const base = this.base(settings);
-    if (!base) throw new Error('عنوان خدمة الإنترنت غير مضبوط');
-    const r = await httpJson(method, base + path, body, { Authorization: 'Bearer ' + _liveJwt });
-    return r.data;
+    if (!base) throw new Error('خدمة الإنترنت غير مضمّنة في هذه النسخة');
+    try {
+      const r = await httpJson(method, base + path, body, { Authorization: 'Bearer ' + _liveJwt });
+      return r.data;
+    } catch (e) { throw new Error(authFailAr(e)); }
+  },
+  async createInvite(role, phone) {
+    const settings = enableInternetForAccount();
+    const body = { role };
+    if (phone) body.phone = MrahiLogic.normalizePhone(phone);
+    const data = await this.request(settings, 'POST', '/invites', body);
+    _lastInviteCode = MrahiLogic.normalizeInviteCode(data);
+    if (!_lastInviteCode) throw new Error('أُنشئت الدعوة لكن لم يصل رمزها');
+    return _lastInviteCode;
   },
 };
 let _stagedSync = null;
 async function runManualSync() {
   const settings = loadSyncSettings();
   if (!settings.enabled) throw new Error('خيار الإنترنت مغلق افتراضياً — فعّله أولاً، ولن يُرسل شيء قبل ذلك');
-  if (!_liveJwt) throw new Error('سجّل الدخول أولاً ببريدك وكلمة مرورك');
+  if (!_liveJwt) throw new Error('سجّل الدخول أولاً بجوالك وكلمة مرورك');
   // المالك وحده يشغّل خيار النت خادمياً؛ التشغيل وحده لا يرفع شيئاً
   const me = await hlalyApi.request(settings, 'GET', '/me');
-  _liveMe = me.member;
+  _liveMe = MrahiLogic.normalizeLiveMember(me) || me.member; storeLiveMember(_liveMe);
   if (_liveMe.role === 'owner' && !_liveMe.internet_enabled) {
     await hlalyApi.request(settings, 'PATCH', '/settings/internet', { internet_enabled: true });
   }
@@ -7834,7 +7941,7 @@ async function shepherdSendToOwner() {
   if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله المالك أولاً');
   if (!_liveJwt) throw new Error('سجّل الدخول أولاً');
   const me = await hlalyApi.request(settings, 'GET', '/me');
-  _liveMe = me.member;
+  _liveMe = MrahiLogic.normalizeLiveMember(me) || me.member; storeLiveMember(_liveMe);
   let sent = 0;
   for (const req of loadApprovals().filter(r => r.status === 'pending')) {
     const mother = (C.animals || []).find(a => MrahiLogic.sameAnimalId(a.id, req.obj && req.obj.mother_id));
@@ -7996,23 +8103,57 @@ function bindAdsConnectionListeners() {
 }
 function screenSync() {
   const cur = currentMember();
-  if (cur.role !== 'owner' && cur.role !== 'supervisor') { view().innerHTML = noPerm(); return; }
+  const isMgr = cur.role === 'owner' || cur.role === 'supervisor';
   const s = loadSyncSettings();
-  view().innerHTML = `
-    <div class="card"><h3>🌐 تحديث بيانات الإنترنت</h3>
-      <div class="muted">قاعدة جهازك هي الأصل، والإنترنت ناقل نسخة لا سيد عليها. الخيار <b>مغلق افتراضياً</b>، ولا يُرسل ولا يُجلب شيء إلا بضغطك الزر يدوياً، ودلتا فقط (ما تغيّر) لا نسخة كاملة ولا تنزيل بهائم أو حظائر. الدخول ببريدك وكلمة مرورك (جلسة فقط، بلا مفتاح قاعدة بيانات في التطبيق).</div>
-      <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="sync_enabled" ${s.enabled ? 'checked' : ''}> تفعيل خيار الإنترنت</label>
-      <div class="field"><label>عنوان خدمة الإنترنت المنشور</label>
-      <input class="input" id="sync_url" dir="ltr" placeholder="https://…" value="${esc(s.baseUrl)}"></div>
-      ${_liveMe ? `<div class="muted" style="margin:6px 0">مسجّل الدخول: ${esc(_liveMe.client_number || '')} — الدور ${esc(_liveMe.role || '')} <button class="btn sm outline" id="live_signout">خروج</button></div>`
-        : `<div class="field"><label>البريد</label><input class="input" id="live_email" dir="ltr" type="email" autocomplete="username"></div>
-      <div class="field"><label>كلمة المرور</label><input class="input" id="live_password" dir="ltr" type="password" autocomplete="current-password"></div>
-      <button class="btn sm outline" id="live_signin">تسجيل الدخول</button>`}
-      <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
-        <button class="btn sm outline" id="sync_save">حفظ الإعداد</button>
-        <button class="btn sm" id="sync_run">تحديث بيانات الإنترنت</button>
+  const roleAr = r => MrahiLogic.liveRoleAr(r);
+  const accountCard = _liveMe ? `
+      <div style="text-align:center;margin:10px 0">
+        <div class="muted">رقم الاشتراك</div>
+        <div dir="ltr" style="font-size:1.9rem;font-weight:800;letter-spacing:1px">${esc(_liveMe.client_number || '')}</div>
+        <div class="li-sub">الدور: ${esc(roleAr(_liveMe.role))} — حسابك جاهز ✅</div>
+        <button class="btn sm outline" id="live_signout" style="margin-top:6px">تسجيل الخروج</button>
       </div>
-      <div class="muted" style="font-size:.82rem;margin-top:6px">${s.lastSyncAt ? 'آخر رفع يدوي: ' + esc(s.lastSyncAt.slice(0, 16).replace('T', ' ')) : 'لم يُرفع أي تحديث إنترنت بعد.'}</div>
+      ${_recoveryCodeOnce ? `<div style="border:2px solid #e0a800;background:#fff8e1;border-radius:10px;padding:12px;text-align:center;margin:8px 0">
+        <div class="li-title">⚠️ رمز استرجاع كلمة المرور — يظهر مرة واحدة فقط</div>
+        <div dir="ltr" style="font-size:1.5rem;font-weight:800;letter-spacing:2px;margin:6px 0">${esc(_recoveryCodeOnce)}</div>
+        <div class="muted">احفظه في مكان آمن خارج الجوال. به تسترجع كلمة مرورك إن نسيتها، وبدونه لا استرجاع. لن يظهر مرة أخرى.</div>
+        <div class="btn-row" style="justify-content:center;margin-top:8px;flex-wrap:wrap">
+          <button class="btn sm outline" id="recovery_copy">نسخ الرمز</button>
+          <button class="btn sm" id="recovery_saved">حفظته — إخفاؤه</button>
+        </div></div>` : ''}`
+    : `
+      <div class="muted">بجوالك وكلمة مرور ٤ أرقام فقط — بلا بريد وبلا رقم تحقق. لا تختر 1234 أو رقمًا مكررًا مثل 1111. ينشأ رقم اشتراكك (يبدأ بـ101) ودورك تلقائياً ويظهر أعلى الرئيسية والقائمة. خدمة الإنترنت مضمّنة في هذه النسخة التجريبية — لا تكتب أي عنوان.</div>
+      <div class="field"><label>الاسم (للحساب الجديد)</label><input class="input" id="live_name" autocomplete="name"></div>
+      <div class="field"><label>رقم الجوال</label><input class="input" id="live_phone" dir="ltr" type="tel" autocomplete="username" placeholder="05xxxxxxxx"></div>
+      <div class="field"><label>كلمة المرور (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password">إظهار</button></div><div class="muted">٤ أرقام فقط، ولا 1234 ولا مكررة مثل 1111.</div></div>
+      <div class="field"><label>تأكيد كلمة المرور (للحساب الجديد والدعوة)</label><div style="display:flex;gap:6px"><input class="input" id="live_password_confirm" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password_confirm">إظهار</button></div></div>
+      <div class="btn-row" style="flex-wrap:wrap">
+        <button class="btn sm" id="live_register">إنشاء حساب مالك جديد</button>
+        <button class="btn sm outline" id="live_login">عندي حساب — تسجيل الدخول</button>
+      </div>
+      <div style="border-top:1px solid #ddd;padding-top:10px;margin-top:12px">
+        <div class="li-title">عندي رمز دعوة من المالك (مشرف/راعٍ)</div>
+        <div class="muted">اكتب جوالك وكلمة مرور ٤ أرقام وتأكيدها فوق، ثم رمز الدعوة هنا:</div>
+        <div class="field"><label>رمز الدعوة</label><input class="input" id="live_invite_code" dir="ltr" autocomplete="off"></div>
+        <button class="btn sm outline" id="live_accept_invite">قبول الدعوة وإنشاء حسابي</button>
+      </div>
+      <div style="border-top:1px solid #ddd;padding-top:10px;margin-top:12px">
+        <div class="li-title">نسيت كلمة المرور؟</div>
+        <div class="muted">برمز الاسترجاع الذي ظهر لك مرة واحدة عند التسجيل. اكتب جوالك فوق، ثم:</div>
+        <div class="field"><label>رمز الاسترجاع</label><input class="input" id="live_recovery_code" dir="ltr" autocomplete="off"></div>
+        <div class="field"><label>كلمة مرور جديدة (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_new_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_new_password">إظهار</button></div></div>
+        <div class="field"><label>تأكيد كلمة المرور الجديدة</label><div style="display:flex;gap:6px"><input class="input" id="live_new_password_confirm" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_new_password_confirm">إظهار</button></div></div>
+        <button class="btn sm outline" id="live_recover">استرجاع كلمة المرور</button>
+      </div>`;
+  view().innerHTML = `
+    <div class="card"><h3>🌐 حسابك على الإنترنت — تسجيل سهل</h3>
+      ${accountCard}
+      <label style="display:flex;gap:8px;align-items:center;margin:12px 0 4px"><input type="checkbox" id="sync_enabled" ${s.enabled ? 'checked' : ''}> تفعيل خيار الإنترنت (مغلق افتراضياً، ولا يُرفع شيء إلا بزر التحديث اليدوي)</label>
+      <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+        <button class="btn sm outline" id="sync_save">حفظ الإعداد</button>
+        ${isMgr ? '<button class="btn sm" id="sync_run">تحديث بيانات الإنترنت</button>' : ''}
+      </div>
+      <div class="muted" style="font-size:.82rem;margin-top:6px">قاعدة جهازك هي الأصل، والإنترنت ناقل نسخة لا سيد عليها؛ الرفع دلتا فقط (ما تغيّر) لا نسخة كاملة ولا تنزيل بهائم أو حظائر، وبجلستك فقط بلا مفتاح قاعدة بيانات في التطبيق. ${s.lastSyncAt ? 'آخر رفع يدوي: ' + esc(s.lastSyncAt.slice(0, 16).replace('T', ' ')) : 'لم يُرفع أي تحديث إنترنت بعد.'}</div>
     </div>
     ${_liveApprovals.length ? `<div class="card"><h3>🧑‍🌾 طلبات راعٍ بانتظار الاعتماد</h3>
       ${_liveApprovals.map((a, i) => `<div class="card" style="margin:8px 0">
@@ -8033,63 +8174,76 @@ function screenSync() {
       ${(_liveInbox.notes || []).slice(0, 20).map(n => `<div class="li-sub">ملاحظة: ${esc(n.translated_text || n.original_text || '')}</div>`).join('')}
       ${(_liveInbox.messages || []).slice(0, 20).map(m => `<div class="li-sub">رسالة: ${esc(m.translated_text || m.original_text || '')}</div>`).join('')}
     </div>` : ''}
-    <div class="card"><h3>📣 مواضع الإعلان — محاكاة فقط بالتجريبية</h3>
-      <div class="muted">لا إعلانات حقيقية ولا حساب إعلانات ولا أي نداء شبكة إعلاني في هذه التجريبية${_liveAdsConfig ? ' — الخادم يؤكد show_ads=false' : ''}. المحاكاة تظهر فقط إذا شبك الجهاز بالنت وبموافقتك، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن. مواضعها أسفل الرئيسية والإعدادات فقط فلا تعيق الحظيرة ولا الحفظ. أي شبكة إعلانات حقيقية لاحقاً تحتاج حساباً وقرار مالك وموافقة خصوصية قبلها.</div>
-      <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_simulation" ${loadAdsSettings().simulation ? 'checked' : ''}> إظهار مواضع المحاكاة عند الاتصال بالنت فقط</label>
-      <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_consent" ${loadAdsSettings().consent ? 'checked' : ''}> موافقة الخصوصية (شرط قبل أي شبكة إعلانات حقيقية لاحقاً)</label>
-      <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_owner_paid_off" ${loadAdsSettings().ownerPaidNoAds ? 'checked' : ''}> إيقاف الإعلانات للمالك/المدفوع (إن قررت لاحقاً)</label>
-      <button class="btn sm outline" id="ads_save">حفظ إعداد الإعلانات</button>
-      <div class="muted" style="font-size:.82rem;margin-top:6px">حالة الاتصال الآن: ${navigator.onLine ? 'متصل بالنت' : 'غير متصل — لا يظهر أي إعلان ولا مخزّن'}.</div>
-    </div>
     <div class="card"><h3>كيف يعمل؟</h3>
-      <div class="muted">١) الراعي يطّلع على المرآة ويرسل ملاحظاته ورسائله ويضيف مولوداً طلباً معلّقاً. ٢) ضغط الزر يدوياً يرفع دلتا ما تغيّر من جهازك فقط. ٣) طلب الراعي ينتظر اعتمادك بتأكيدين، فينشأ تحديث جهاز برسالة عربية بالفرق. ٤) كل إضافة وحدها: تأكيد أول لعرض الفرق وتأكيد ثانٍ صريح قبل تطبيقها محلياً مرة واحدة، لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو. نسختك الاحتياطية الحقيقية تُستعاد من «النسخ الاحتياطي» كالمعتاد، والنت يبقى مغلقاً بعدها.</div>
+      <div class="muted">١) أنشئ حسابك بجوالك وكلمة مرور ٤ أرقام فقط وبلا رقم تحقق، فينشأ رقم اشتراكك (يبدأ بـ101) ودورك مالكاً تلقائياً، ويظهر لك رمز استرجاع مرة واحدة احفظه خارج الجوال. ٢) لا ترى إلا حلالك ودخولك؛ الدعوة والإعلانات ليست في واجهتك أو إعداداتك. ٣) زر التحديث يدوياً يرفع دلتا ما تغيّر من جهازك فقط، وطلب الراعي ينتظر اعتمادك بتأكيدين، وكل إضافة وحدها بتأكيدين قبل تطبيقها محلياً مرة واحدة — لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.</div>
     </div>`;
-  document.getElementById('sync_save').addEventListener('click', () => {
-    const enabled = document.getElementById('sync_enabled').checked;
-    const baseUrl = document.getElementById('sync_url').value.trim();
-    if (enabled && !MrahiLogic.isValidSyncBaseUrl(baseUrl)) { toast('اكتب عنوان خدمة صحيحاً يبدأ بـ https — بقي الخيار مغلقاً'); return; }
-    const next = saveSyncSettings(Object.assign({}, loadSyncSettings(), { enabled, baseUrl }));
-    toast(next.enabled ? 'فُعّل خيار الإنترنت — لن يعمل إلا بزر التحديث اليدوي' : 'خيار الإنترنت مغلق');
+  const $ = id => document.getElementById(id);
+  const val = id => ($(id) ? $(id).value.trim() : '');
+  const doneAccount = member => {
+    toast('تم ✅ رقم الاشتراك ' + member.client_number + ' — الدور: ' + roleAr(member.role), 6500);
     screenSync();
+  };
+  const validPin4 = pin => MrahiLogic.isValidPin4(pin);
+  document.querySelectorAll('[data-toggle-pass]').forEach(btn => btn.addEventListener('click', () => {
+    const input = $(btn.getAttribute('data-toggle-pass')); if (!input) return;
+    input.type = input.type === 'password' ? 'text' : 'password';
+    btn.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; input.focus();
+  }));
+  ['live_password','live_password_confirm','live_new_password','live_new_password_confirm'].forEach(id => {
+    const input = $(id); if (input) input.addEventListener('input', () => { input.value = input.value.replace(/[^0-9]/g, '').slice(0, 4); });
   });
-  const signin = document.getElementById('live_signin');
-  if (signin) signin.addEventListener('click', async () => {
-    const enabled = document.getElementById('sync_enabled').checked;
-    const baseUrl = document.getElementById('sync_url').value.trim();
-    if (!enabled || !MrahiLogic.isValidSyncBaseUrl(baseUrl)) { toast('فعّل خيار الإنترنت أولاً واحفظه'); return; }
-    saveSyncSettings(Object.assign({}, loadSyncSettings(), { enabled, baseUrl }));
+  const needPhonePass = (minPass) => {
+    const phone = val('live_phone');
+    if (!MrahiLogic.isValidPhone(phone)) { toast('اكتب رقم جوال صحيحاً مثل 05xxxxxxxx'); return null; }
+    const password = $('live_password').value;
+    if (!validPin4(password)) { toast('كلمة المرور ٤ أرقام فقط، ولا 1234 ولا مكررة مثل 1111'); return null; }
+    if (minPass && $('live_password_confirm').value !== password) { toast('تأكيد كلمة المرور غير مطابق'); return null; }
+    return { phone, password };
+  };
+  const register = $('live_register');
+  if (register) register.addEventListener('click', async () => {
+    const c = needPhonePass(true); if (!c) return;
+    toast('انتظر لحظات… جارٍ إنشاء حسابك');
+    try { doneAccount(await hlalyApi.registerOwner(val('live_name'), c.phone, c.password)); }
+    catch (e) { toast('تعذّر إنشاء الحساب: ' + ((e && e.message) || e), 6500); }
+  });
+  const login = $('live_login');
+  if (login) login.addEventListener('click', async () => {
+    const c = needPhonePass(false); if (!c) return;
     toast('انتظر لحظات… جارٍ تسجيل الدخول');
-    try {
-      const me = await hlalyApi.signIn(document.getElementById('live_email').value.trim(),
-        document.getElementById('live_password').value);
-      _liveMe = me.member;
-      toast('سُجّل الدخول ✅ ' + (_liveMe.client_number || ''));
-      screenSync();
-    } catch (e) { toast('تعذّر تسجيل الدخول: ' + ((e && e.message) || e), 6500); }
+    try { doneAccount(await hlalyApi.login(c.phone, c.password)); }
+    catch (e) { toast('تعذّر تسجيل الدخول: ' + ((e && e.message) || e), 6500); }
   });
-  const signout = document.getElementById('live_signout');
+  const accept = $('live_accept_invite');
+  if (accept) accept.addEventListener('click', async () => {
+    const c = needPhonePass(true); if (!c) return;
+    if (!val('live_invite_code')) { toast('اكتب رمز الدعوة الذي وصلك من المالك'); return; }
+    toast('انتظر لحظات… جارٍ قبول الدعوة');
+    try { doneAccount(await hlalyApi.acceptInvite(val('live_invite_code'), val('live_name'), c.phone, c.password)); }
+    catch (e) { toast('تعذّر قبول الدعوة: ' + ((e && e.message) || e), 6500); }
+  });
+  const recover = $('live_recover');
+  if (recover) recover.addEventListener('click', async () => {
+    const phone = val('live_phone');
+    if (!MrahiLogic.isValidPhone(phone)) { toast('اكتب رقم جوالك فوق أولاً'); return; }
+    if (!val('live_recovery_code')) { toast('اكتب رمز الاسترجاع الذي حفظته عند التسجيل'); return; }
+    if (!validPin4($('live_new_password').value)) { toast('كلمة المرور الجديدة ٤ أرقام فقط، ولا 1234 ولا مكررة مثل 1111'); return; }
+    if ($('live_new_password_confirm').value !== $('live_new_password').value) { toast('تأكيد كلمة المرور الجديدة غير مطابق'); return; }
+    toast('انتظر لحظات… جارٍ استرجاع كلمة المرور');
+    try { doneAccount(await hlalyApi.recover(phone, val('live_recovery_code'), $('live_new_password').value)); }
+    catch (e) { toast('تعذّر الاسترجاع: ' + ((e && e.message) || e), 6500); }
+  });
+  const recCopy = $('recovery_copy');
+  if (recCopy) recCopy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(_recoveryCodeOnce); toast('نُسخ رمز الاسترجاع — احفظه خارج الجوال'); }
+    catch (e) { toast('الرمز: ' + _recoveryCodeOnce, 6500); }
+  });
+  const recSaved = $('recovery_saved');
+  if (recSaved) recSaved.addEventListener('click', () => { _recoveryCodeOnce = ''; screenSync(); });
+  const signout = $('live_signout');
   if (signout) signout.addEventListener('click', () => { hlalyApi.signOut(); screenSync(); });
-  document.getElementById('ads_save').addEventListener('click', async () => {
-    const ads = {
-      simulation: document.getElementById('ads_simulation').checked,
-      consent: document.getElementById('ads_consent').checked,
-      ownerPaidNoAds: document.getElementById('ads_owner_paid_off').checked,
-    };
-    saveAdsSettings(ads);
-    if (_liveJwt && loadSyncSettings().enabled) {
-      try {
-        await hlalyApi.request(loadSyncSettings(), 'POST', '/settings/ads/consent',
-          { consent: ads.consent, version: 'trial-1' });
-        if (_liveMe && _liveMe.role === 'owner') {
-          _liveAdsConfig = await hlalyApi.request(loadSyncSettings(), 'PATCH', '/settings/ads',
-            { ads_owner_enabled: !ads.ownerPaidNoAds });
-        }
-      } catch (e) { /* تفضيل محلي محفوظ؛ الخادم لا يفعّل إعلانات حقيقية أصلاً */ }
-    }
-    toast('حُفظ إعداد مواضع الإعلان — محاكاة فقط، بلا إعلانات حقيقية');
-    screenSync();
-  });
-  document.getElementById('sync_run').addEventListener('click', async () => {
+  const syncRun = $('sync_run');
+  if (syncRun) syncRun.addEventListener('click', async () => {
     toast('انتظر لحظات… جارٍ تحديث بيانات الإنترنت (دلتا فقط)');
     try {
       const r = await runManualSync();
@@ -8144,6 +8298,42 @@ const noPerm = () => '<div class="center-empty">ليست لديك صلاحية �
 
 /* ===== شاشة بانتظار التفعيل ===== */
 /* ===== المصادقة ===== */
+function menuVisibilityNow() {
+  const live = (typeof _liveMe !== 'undefined' && _liveMe) || (typeof storedLiveMember === 'function' ? storedLiveMember() : null);
+  return MrahiLogic.menuVisibility(currentMember().role, live && live.role);
+}
+function refreshHeaderMenus() {
+  const vis = menuVisibilityNow();
+  const qb = document.getElementById('quickBtn'), sb2 = document.getElementById('settingsBtn');
+  if (qb) { qb.style.display = vis.quick ? '' : 'none'; qb.setAttribute('aria-hidden', vis.quick ? 'false' : 'true'); }
+  if (sb2) { sb2.style.display = vis.settings ? '' : 'none'; sb2.setAttribute('aria-hidden', vis.settings ? 'false' : 'true'); }
+  return vis;
+}
+function syncLocalMemberFromLive(member) {
+  if (!member || !member.role) return currentMember();
+  try {
+    if (member.role === 'owner') {
+      localStorage.setItem('mrahi_current_member', 'owner');
+    } else if (member.role === 'supervisor' || member.role === 'shepherd') {
+      const id = 'live-' + member.role + '-' + String(member.client_number || 'member');
+      const list = loadMembers().filter(m => m.id !== id);
+      const given = (member.permissions && typeof member.permissions === 'object') ? member.permissions
+        : ((member.perms && typeof member.perms === 'object') ? member.perms : null);
+      list.push({
+        id, name: member.name || (member.role === 'supervisor' ? 'مشرف' : 'راعي'),
+        role: member.role, lang: member.lang || member.language || 'bn', is_active: true,
+        perms: member.role === 'supervisor'
+          ? (given || { view: true, add: true, edit: true, delete: false, admin: true })
+          : { view: true, add_newborn: true, notes: true, message: true, add: false, edit: false, delete: false, admin: false },
+      });
+      localStorage.setItem('mrahi_members_local', JSON.stringify(MrahiLogic.normalizeMembers(list)));
+      localStorage.setItem('mrahi_current_member', id);
+    }
+  } catch (e) {}
+  const m = applyCurrentMember();
+  if (typeof buildNav === 'function' && document.getElementById('bottomnav')) buildNav();
+  return m;
+}
 function buildNav() {
   const tabs = [['#/home', '🏠', 'الرئيسية']];
   if (can('animals', 'view')) tabs.push(['#/animals', '🐑', 'الحلال']);
@@ -8151,9 +8341,7 @@ function buildNav() {
   if (can('animals', 'view')) tabs.push(['#/sires', '🐏', 'الفحول']);
   if (can('animals', 'view')) tabs.push(['#/newborns', '👶', 'المواليد']);
   if (isShepherd()) { tabs.push(['#/notes', '📝', 'ملاحظاتي']); tabs.push(['#/messages', '✉️', 'رسائلي']); }
-  const qb = document.getElementById('quickBtn'), sb2 = document.getElementById('settingsBtn');
-  if (qb) qb.style.display = isShepherd() ? 'none' : '';
-  if (sb2) sb2.style.display = isShepherd() ? 'none' : '';
+  refreshHeaderMenus();
   // الميزانية والتنبيهات والنسخ الاحتياطي في ⋮ الخدمات (استخدام يومي) — ☰ لما يُضبط نادراً فقط
   const nav = document.getElementById('bottomnav');
   nav.style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
@@ -8172,7 +8360,8 @@ async function startLocalMode() {
   window.MRAH_LOCAL = true;
   bindAdsConnectionListeners();
   sb = window.createMrahLocalClient();
-  const _m = applyCurrentMember();
+  const _storedLive = (typeof storedLiveMember === 'function') ? storedLiveMember() : null;
+  const _m = _storedLive ? syncLocalMemberFromLive(_storedLive) : applyCurrentMember();
   setRouteLang(MrahiLogic.routeLang(_m, parseHash().name));
   document.getElementById('app').classList.remove('hidden');
   showLoading(true);

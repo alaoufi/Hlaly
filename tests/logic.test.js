@@ -1825,7 +1825,7 @@ test('تجريبية بجانب الحالية ونت مغلق افتراضيا�
   // واجهة API بلا مفتاح، وزر يدوي، ولا تطبيق صامت، وتجريبية معزولة عن تحديث الإنتاج
   assert.match(app, /\/sync\/manual-update/);
   assert.match(app, /\/device-updates\//);
-  assert.match(app, /sign-in\/email/);
+  assert.match(app, /\/auth\/login/);
   assert.match(app, /تحديث بيانات الإنترنت/);
   assert.match(app, /confirmAndApplyDeviceUpdate/);
   assert.match(app, /التأكيد الأول — عرض الفرق/);
@@ -1926,4 +1926,110 @@ test('لغات الراعي الخمس: اتجاه وترجمة واجهة وم�
   assert.match(app, /mb_lang/);
   assert.match(app, /أسماء البهائم لا تُترجم/);
   assert.match(app, /langDir/);
+});
+
+test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتراك 101، استرجاع ودعوة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.equal(L.normalizeLiveMember({ member: { client_number: '101001', role: 'owner' } }).client_number, '101001');
+  assert.equal(L.normalizeLiveMember({ subscription_number: '101002', role: 'shepherd' }).client_number, '101002');
+  assert.equal(L.normalizeLiveMember({}), null);
+  assert.equal(L.normalizeInviteCode({ invite: { code: 'ABC123' } }), 'ABC123');
+  assert.equal(L.normalizePhone('0501234567'), '+966501234567');
+  assert.equal(L.normalizePhone('+966501234567'), '+966501234567');
+  assert.equal(L.normalizePhone('501234567'), '+966501234567');
+  assert.equal(L.isValidPhone('0501234567'), true);
+  assert.equal(L.isValidPhone('123'), false);
+  assert.equal(L.extractAuthToken({ token: 't1' }), 't1');
+  assert.equal(L.extractRecoveryCode({ recovery_code: 'R-1' }), 'R-1');
+  assert.match(L.authErrorAr(429, { retry_after: 120 }), /محاولات كثيرة.*2 دقيقة/);
+  assert.match(L.authErrorAr(401, {}), /غير صحيحة/);
+  assert.match(L.authErrorAr(409, {}), /مسجّل من قبل/);
+  // بلا بريد وبلا رمز بريد وبلا حقل عنوان يدوي
+  assert.doesNotMatch(app, /sync_url|عنوان خدمة الإنترنت المنشور|live_email|email-otp|sign-up\/email/);
+  assert.match(app, /window\.MRAH_TRIAL && window\.MRAH_API_BASE\) norm\.baseUrl = window\.MRAH_API_BASE/);
+  for (const path of ['/register/owner', '/auth/login', '/auth/recover', '/invites', '/invites/accept']) {
+    assert.ok(app.includes(path), path);
+  }
+  assert.match(app, /إنشاء حساب مالك جديد/);
+  assert.match(app, /رقم الاشتراك/);
+  assert.match(app, /يبدأ بـ101/);
+  assert.match(app, /رمز استرجاع كلمة المرور — يظهر مرة واحدة فقط/);
+  assert.doesNotMatch(app, /دعوة مشرف أو راعٍ/); // 1.0.368 الدعوة ليست في واجهة العميل
+  assert.match(app, /subscriptionBannerHtml/);
+});
+
+test('الخدمات والعمليات ظاهرة للمالك والمشرف ومحدودة للراعي 1.0.366', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  for (const [local, live] of [['owner', ''], ['supervisor', ''], ['shepherd', 'owner'], ['shepherd', 'supervisor'], ['owner', 'shepherd']]) {
+    const v = L.menuVisibility(local, live);
+    assert.equal(v.quick, true, local + '/' + live);
+    assert.equal(v.settings, true, local + '/' + live);
+    assert.equal(v.homeServices, true, local + '/' + live);
+  }
+  assert.deepEqual(L.menuVisibility('shepherd', 'shepherd'),
+    { manager: false, quick: false, settings: false, homeServices: false, shepherdLimited: true });
+  assert.equal(L.menuVisibility('shepherd', '').quick, false);
+  // مدخل صريح في الرئيسية يفتح ⋮، ولا تكرار له داخل ☰ الإدارية، والهيدر يُحدّث عند كل رسم/دخول
+  assert.equal((app.match(/data-go="#\/quick"/g) || []).length, 1);
+  assert.match(app, /refreshHeaderMenus\(\);\n  if \(cur\.role === 'shepherd'/);
+  assert.match(app, /syncLocalMemberFromLive\(_liveMe\)/);
+  assert.match(app, /syncLocalMemberFromLive\(_storedLive\)/);
+  assert.match(app, /quickMenuCats\(\)/);
+  assert.match(app, /settingsMenuCats\(\)/);
+});
+
+
+test('توزيع القائمتين: ☰ إدارية بحتة و⋮ إدارة الحلال بلا تكرار 1.0.367', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const quick = app.slice(app.indexOf('function quickMenuCats()'), app.indexOf('function screenQuickMenu()'));
+  const settings = app.slice(app.indexOf('function settingsMenuCats()'), app.indexOf('// بنود إعدادات الحظيرة الفرعية'));
+  for (const h of ['#/pens','#/animals','#/newborns','#/sires','#/females','#/archive','#/herdsettings','#/inspect','#/pregnancies','#/bulk','#/trash','#/conflicts']) {
+    assert.ok(quick.includes("'" + h + "'"), 'quick ' + h);
+    assert.ok(!settings.includes("'" + h + "'"), 'settings must not contain ' + h);
+  }
+  for (const h of ['#/sync','#/members','#/messages','#/approvals','#/control','#/backup','#/texts','#/guide']) {
+    assert.ok(settings.includes("'" + h + "'"), 'settings ' + h);
+    assert.ok(!quick.includes("'" + h + "'"), 'quick must not contain ' + h);
+  }
+  const hashes = [...(quick + settings).matchAll(/'#\/[a-z-]+(?:\/[a-z0-9]+)?'/g)].map(m => m[0]);
+  assert.equal(new Set(hashes).size, hashes.length, 'duplicate menu destination: ' + hashes.join(','));
+  assert.ok(!app.includes('servicesCard'), 'no herd services card duplicated inside ☰');
+  // بحث القوائم لا يكرر وجهة واحدة من بنود الحظيرة الفرعية
+  const cats = [
+    { title: '⋮ إدارة الحلال', items: [['🏠 الحظائر', '#/pens', 'حظيرة']] },
+    { title: '⚙️ إعدادات الحظيرة', items: [['🏠 الحظائر (إضافة/تعديل)', '#/pens', 'حظيرة']] },
+  ];
+  assert.equal(L.searchMenuItems(cats, 'حظيرة').length, 1);
+  // الراعي وحده محدود، والمالك/المشرف يريان القائمتين
+  assert.equal(L.menuVisibility('shepherd', 'shepherd').quick, false);
+  assert.equal(L.menuVisibility('owner', '').quick, true);
+  assert.equal(L.menuVisibility('supervisor', '').settings, true);
+});
+
+
+test('كلمة مرور الحساب ٤ أرقام فقط 1.0.368', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  assert.equal(L.isValidPin4('7392'), true);
+  for (const bad of ['258', '25800', '1234', '4321', '1111', '0000', '25a0', '1212', '1122', '1357', '2580', '']) assert.equal(L.isValidPin4(bad), false, bad);
+  assert.match(app, /id="live_password"[^>]*inputmode="numeric"[^>]*maxlength="4"/);
+  assert.match(app, /id="live_password_confirm"/);
+  assert.match(app, /data-toggle-pass="live_password"/);
+  assert.match(app, /id="live_new_password"[^>]*inputmode="numeric"[^>]*maxlength="4"/);
+  assert.ok(!app.includes('كلمة المرور ٨ أحرف'));
+});
+
+
+test('واجهة العميل تسجيل وتحديث وحلاله فقط بلا دعوة أو إعلانات 1.0.368', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const syncStart = app.indexOf('function screenSync()'); const sync = app.slice(syncStart, syncStart + 30000);
+  assert.ok(!sync.includes('invite_create'), 'no invite creation in client UI');
+  assert.ok(!sync.includes('ads_save'), 'no ads settings in client UI');
+  assert.ok(!sync.includes('مواضع الإعلان'), 'no ads card in client UI');
+  assert.match(sync, /تحديث بيانات الإنترنت/);
+  assert.match(sync, /لا ترى إلا حلالك ودخولك/);
 });

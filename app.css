@@ -29,10 +29,10 @@ body {
   display: flex; align-items: center; gap: 8px;
   padding: 14px 14px; padding-top: calc(14px + env(safe-area-inset-top)); box-shadow: var(--shadow);
 }
-.appbar h1 { font-size: 1.2rem; margin: 0; font-weight: 700; flex: 1; }
+.appbar h1 { font-size: 1.2rem; margin: 0; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-btn {
   background: rgba(255,255,255,.15); color: #fff; border: 0; width: 44px; height: 44px;
-  border-radius: var(--radius-sm); font-size: 1.4rem; cursor: pointer; line-height: 1; position: relative;
+  border-radius: var(--radius-sm); font-size: 1.4rem; cursor: pointer; line-height: 1; position: relative; flex: 0 0 auto;
 }
 .icon-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 /* زر الدليل يعرض أيقونة التطبيق (بحجم أكبر، بلا خلفية، بحواف دائرية) */
