@@ -630,6 +630,19 @@
     });
     return { text: out, translated: changed };
   }
+  // قرار مالك 2026-12-28: الإدارة عربي فقط، وবাংলা للراعي وحده في
+  // اطلاع الحظيرة وإضافة مولود وملاحظاته/رسائله فقط. اللغة مشتقة من
+  // الدور لا اختيار جهاز، وصلاحيات الراعي سقف ضيق لا تتجاوزه خانات.
+  function memberLang(member) { return member && member.role === 'shepherd' ? 'bn' : 'ar'; }
+  var SHEPHERD_ROUTES = ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages'];
+  function shepherdRouteAllowed(route) { return SHEPHERD_ROUTES.indexOf(route) >= 0; }
+  function routeLang(member, route) {
+    return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? 'bn' : 'ar';
+  }
+  function isNewbornInsert(key, obj) {
+    return key === 'animals' && !!obj && obj.source === 'born' && obj.status === 'present'
+      && obj.mother_id != null && obj.mother_id !== '' && !!obj.birth;
+  }
   function normalizeMembers(raw) {
     var src = raw;
     if (typeof src === 'string') { try { src = JSON.parse(src || '[]'); } catch (e) { src = []; } }
@@ -637,16 +650,19 @@
     return src.filter(function (m) { return m && m.id && String(m.name || '').trim(); }).map(function (m) {
       var role0 = ['supervisor','shepherd'].indexOf(m.role) >= 0 ? m.role : (m.role === 'admin' ? 'supervisor' : 'shepherd');
       var perms = (m.perms && typeof m.perms === 'object') ? m.perms
-        : (role0 === 'supervisor' ? { view: true, add: true, edit: true, delete: true, admin: true } : { view: true, add: true, edit: true });
+        : (role0 === 'supervisor' ? { view: true, add: true, edit: true, delete: true, admin: true } : {});
       return {
         id: String(m.id), name: String(m.name).trim().slice(0, 80),
-        lang: m.lang === 'bn' ? 'bn' : 'ar',
-        role: ['supervisor','shepherd'].indexOf(m.role) >= 0 ? m.role : (m.role === 'admin' ? 'supervisor' : 'shepherd'),
+        lang: role0 === 'shepherd' ? 'bn' : 'ar',
+        role: role0,
         is_active: m.is_active !== false, pin_hash: String(m.pin_hash || '').slice(0,128),
-        perms: {
-          view: perms.view !== false, add: !!perms.add, edit: !!perms.edit,
-          delete: !!perms.delete, admin: !!perms.admin
-        }
+        perms: role0 === 'shepherd'
+          ? { view: true, add_newborn: true, notes: true, message: true, add: false, edit: false, delete: false, admin: false }
+          : {
+            view: perms.view !== false, add: !!perms.add, edit: !!perms.edit,
+            delete: !!perms.delete, admin: !!perms.admin,
+            add_newborn: !!perms.add, notes: !!perms.edit, message: true
+          }
       };
     });
   }
@@ -654,9 +670,8 @@
     if (!member || member.is_active === false) return false;
     if (member.role === 'owner') return true;
     if (member.role === 'supervisor') return act !== 'owner' && !!(member.perms && member.perms[act]);
-    if (member.role === 'shepherd') return (act === 'view' || act === 'add' || act === 'edit') && !!(member.perms && member.perms[act]);
-    if (act === 'view') return !member.perms || member.perms.view !== false;
-    return !!(member.perms && member.perms[act]);
+    if (member.role === 'shepherd') return act === 'view' || act === 'add_newborn' || act === 'notes' || act === 'message';
+    return false;
   }
   function normalizeApprovals(raw) {
     var src = raw;
@@ -1723,6 +1738,11 @@
     translateUiText: translateUiText,
     normalizeMembers: normalizeMembers,
     memberCan: memberCan,
+    memberLang: memberLang,
+    SHEPHERD_ROUTES: SHEPHERD_ROUTES,
+    shepherdRouteAllowed: shepherdRouteAllowed,
+    routeLang: routeLang,
+    isNewbornInsert: isNewbornInsert,
     normalizeMessages: normalizeMessages,
     normalizeApprovals: normalizeApprovals,
     animalMatchesFilters: animalMatchesFilters,

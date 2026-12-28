@@ -341,27 +341,28 @@ const fmtDate = (d) => d ? String(d).slice(0, 10).replace(/-/g, '/') : '—';
 function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; t.style.animationDuration = (ms || 2800) + 'ms'; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2800); }
 
 
-/* ===== اللغة العربية/বাংলা والأعضاء والصلاحيات والمراسلة المحلية =====
-   التطبيق محلي بالكامل بلا خادم: الأعضاء وصلاحياتهم ومراسلتهم على هذا
-   الجهاز، والمراسلة بين أجهزة تحتاج خادم حسابات ومزامنة بقرار مالك. */
-function appLang() { try { return localStorage.getItem('mrahi_lang') === 'bn' ? 'bn' : 'ar'; } catch (e) { return 'ar'; } }
-function setAppLang(lang, rerenderNow) {
-  try { localStorage.setItem('mrahi_lang', lang === 'bn' ? 'bn' : 'ar'); } catch (e) {}
-  document.documentElement.lang = lang === 'bn' ? 'bn' : 'ar';
-  document.documentElement.dir = lang === 'bn' ? 'ltr' : 'rtl';
+/* ===== اللغة والأعضاء والصلاحيات والمراسلة المحلية =====
+   قرار مالك 2026-12-28: الإدارة كلها عربي فقط ونصوصها عربي فقط،
+   وবাংলা للراعي وحده في اطلاع الحظيرة وإضافة مولود وملاحظاته/رسائله.
+   لا مبدّل لغة للجهاز؛ اللغة مشتقة مركزياً من الدور والشاشة.
+   التطبيق محلي بلا خادم، والمراسلة بين أجهزة تحتاج قرار خادم ومزامنة. */
+let _routeLang = 'ar';
+function appLang() { return _routeLang === 'bn' ? 'bn' : 'ar'; }
+function setRouteLang(lang) {
+  _routeLang = lang === 'bn' ? 'bn' : 'ar';
+  document.documentElement.lang = _routeLang;
+  document.documentElement.dir = _routeLang === 'bn' ? 'ltr' : 'rtl';
   _textPairs = null;
-  if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup();
-  if (rerenderNow !== false && typeof buildNav === 'function' && me) { buildNav(); render(); applyTextOverrides(document.body); }
 }
 function loadMembers() { try { return MrahiLogic.normalizeMembers(localStorage.getItem('mrahi_members_local') || '[]'); } catch (e) { return []; } }
-function saveMembers(list) { try { localStorage.setItem('mrahi_members_local', JSON.stringify(MrahiLogic.normalizeMembers(list))); } catch (e) {} if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup(); }
+function saveMembers(list) { guardWrite('admin'); try { localStorage.setItem('mrahi_members_local', JSON.stringify(MrahiLogic.normalizeMembers(list))); } catch (e) {} if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup(); }
 function loadMessages() { try { return MrahiLogic.normalizeMessages(localStorage.getItem('mrahi_messages_local') || '[]'); } catch (e) { return []; } }
-function saveMessages(list) { try { localStorage.setItem('mrahi_messages_local', JSON.stringify(MrahiLogic.normalizeMessages(list))); } catch (e) {} if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup(); }
-function ownerMember() { return { id: 'owner', name: 'المالك', lang: appLang(), role: 'owner', is_active: true, perms: { view: true, add: true, edit: true, delete: true, admin: true } }; }
+function saveMessages(list) { guardWrite('message'); try { localStorage.setItem('mrahi_messages_local', JSON.stringify(MrahiLogic.normalizeMessages(list))); } catch (e) {} if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup(); }
+function ownerMember() { return { id: 'owner', name: 'المالك', lang: 'ar', role: 'owner', is_active: true, perms: { view: true, add: true, edit: true, delete: true, admin: true, add_newborn: true, notes: true, message: true } }; }
 function currentMember() {
   let id = 'owner'; try { id = localStorage.getItem('mrahi_current_member') || 'owner'; } catch (e) {}
   if (id === 'owner') return ownerMember();
-  return loadMembers().find(m => m.id === id && m.is_active) || { id, name: 'عضو معطّل', lang: 'ar', role: 'shepherd', is_active: true, perms: { view: true } };
+  return loadMembers().find(m => m.id === id && m.is_active) || { id, name: 'عضو معطّل', lang: 'bn', role: 'shepherd', is_active: true, perms: { view: true, add_newborn: true, notes: true, message: true } };
 }
 function applyCurrentMember() {
   const m = currentMember();
@@ -400,7 +401,7 @@ async function switchMember(id) {
   }
   try { localStorage.setItem('mrahi_current_member', id); } catch (e) {}
   const m = applyCurrentMember();
-  setAppLang(m.lang, false);
+  setRouteLang(MrahiLogic.routeLang(m, 'home'));
   buildNav(); setHash('#/home'); render(); applyTextOverrides(document.body);
   toast('العضو الحالي: ' + m.name);
 }
@@ -408,7 +409,7 @@ let _internalWrite = 0;
 function guardWrite(act) {
   if (_internalWrite > 0) return;
   const m = (me && me.member) || currentMember();
-  if (!MrahiLogic.memberCan(m, act)) throw new Error('ليست لديك صلاحية ' + ({ add: 'الإضافة', edit: 'التعديل', delete: 'الحذف', admin: 'الإدارة' }[act] || act) + ' — راجع المالك');
+  if (!MrahiLogic.memberCan(m, act)) throw new Error('ليست لديك صلاحية ' + ({ add: 'الإضافة', add_newborn: 'إضافة مولود', notes: 'الملاحظات', message: 'المراسلة', edit: 'التعديل', delete: 'الحذف', admin: 'الإدارة' }[act] || act) + ' — راجع المالك');
 }
 function translatePrintText(text) {
   if (appLang() !== 'bn') return text;
@@ -483,7 +484,6 @@ function watchTextOverrides() {
 function screenTexts() {
   if (!can('animals', 'admin')) { view().innerHTML = noPerm(); return; }
   const reg = TEXT_REGISTRY();
-  const BN_CATS = { 'العناوين والأزرار والبطاقات': 'শিরোনাম, বোতাম ও কার্ড', 'الفلاتر': 'ফিল্টার', 'الرسائل': 'বার্তা', 'التطبيق': 'অ্যাপ', 'الرسائل والتعريفات': 'বার্তা ও সংজ্ঞা', 'دليل الاستخدام': 'ব্যবহার নির্দেশিকা', 'العناوين': 'শিরোনাম', 'محرر النصوص': 'পাঠ্য সম্পাদক' };
   const cats = [...new Set(reg.map(x => x.c))];
   let shown = 60;
   const renderList = () => {
@@ -496,10 +496,10 @@ function screenTexts() {
     const box = document.getElementById('tx_list'); if (!box) return;
     box.innerHTML = `<div class="muted" style="margin:8px 0">الظاهر ${Math.min(shown, list.length)} من ${list.length} نصاً • المعدَّل عربي ${Object.keys(ov).length} • বাংলা ${Object.keys(bov).length} من ${reg.length}</div>`
       + list.slice(0, shown).map(x => `<div class="card" style="margin:8px 0">
-          <div class="li-sub">${esc(x.c)} • ${esc(BN_CATS[x.c] || '')} • <span dir="ltr">${esc(x.k)}</span>${ov[x.k] != null || bov[x.k] != null ? ' • معدَّل' : ''}</div>
+          <div class="li-sub">${esc(x.c)} • <span dir="ltr">${esc(x.k)}</span>${ov[x.k] != null || bov[x.k] != null ? ' • معدَّل' : ''}</div>
           <label class="muted">العربية</label>
           <textarea class="input" data-txar="${esc(x.k)}" rows="${x.d.length > 90 ? 4 : 2}" style="width:100%">${esc(ov[x.k] != null ? ov[x.k] : x.d)}</textarea>
-          <label class="muted">বাংলা</label>
+          <label class="muted">বাংলا — للراعي في صلاحياته فقط</label>
           <textarea class="input" data-txbn="${esc(x.k)}" dir="ltr" rows="${(x.b || '').length > 90 ? 4 : 2}" style="width:100%">${esc(bov[x.k] != null ? bov[x.k] : (x.b || ''))}</textarea>
           <div class="btn-row" style="margin-top:6px">
             <button class="btn sm" data-txsave="${esc(x.k)}">حفظ وتطبيق فوراً</button>
@@ -540,10 +540,10 @@ function screenTexts() {
   };
   view().innerHTML = `<div data-no-texts="1">
     <div class="card"><h3>✏️ محرر نصوص التطبيق</h3>
-      <div class="muted">كل نص ظاهر بالعربية وবাংলা بمفتاح ثابت. تعديل لغة يترجم للأخرى تلقائياً عند توفر ترجمة، وإلا يبقى أصلها ويُبيَّن ذلك. الحفظ يطبق فوراً ويدخل النسخ الاحتياطية. لا يشمل بياناتك أو أسماء بهائمك.</div>
+      <div class="muted">الإدارة عربي فقط. النص العربي للإدارة، وحقل বাংলা المقابل لشاشات الراعي في صلاحياته فقط. تعديل لغة يترجم للأخرى تلقائياً عند توفر ترجمة، وإلا يبقى أصلها ويُبيَّن ذلك. الحفظ يطبق فوراً ويدخل النسخ الاحتياطية. لا يشمل بياناتك أو أسماء بهائمك.</div>
       <input class="input" id="tx_q" placeholder="ابحث في النص أو المفتاح أو التصنيف" style="width:100%;margin-top:8px">
       <div class="btn-row" style="margin-top:8px;align-items:center">
-        <select class="input" id="tx_cat"><option value="">كل التصنيفات</option>${cats.map(c => `<option value="${esc(c)}">${esc(c)} • ${esc(BN_CATS[c] || '')}</option>`).join('')}</select>
+        <select class="input" id="tx_cat"><option value="">كل التصنيفات</option>${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
         <label><input type="checkbox" id="tx_mod"> المعدَّلة فقط</label>
         <button class="btn outline" id="tx_reset_all">إعادة كل النصوص للافتراضي</button>
       </div>
@@ -773,7 +773,12 @@ const TABLES = {
   expenses: 'mrahi_expenses',
   medstock: 'mrahi_med_stock',
 };
-function can(mod, act) { const m = (me && me.member) || currentMember(); return MrahiLogic.memberCan(m, act); }
+function can(mod, act) {
+  const m = (me && me.member) || currentMember();
+  if (m.role === 'shepherd' && act === 'view') return mod === 'animals';
+  return MrahiLogic.memberCan(m, act);
+}
+const isShepherd = () => currentMember().role === 'shepherd';
 const isAdmin = () => { const m = (me && me.member) || currentMember(); return m.role === 'owner' || m.role === 'supervisor'; };
 // مدير النظام: صلاحية منفصلة عن إدارة الحظيرة، تتحكّم بالمحتوى العام (النصائح والمعلومات)
 const isSys = () => { const m = (me && me.member) || currentMember(); return m.role === 'owner'; };
@@ -924,6 +929,7 @@ function loadAnimalAlerts() {
   catch (e) { return []; }
 }
 function saveAnimalAlerts(list) {
+  if (!_internalWrite) guardWrite('edit');
   const norm = window.MrahiLogic.normalizeAnimalAlerts(list);
   localStorage.setItem('mrahi_animal_alerts', JSON.stringify(norm));
   refreshNotifications().catch(() => { /* أفضل جهد */ });
@@ -1055,7 +1061,7 @@ async function loadAll() {
   await migratePensToIds(); // ترحيل الحظائر من الاعتماد على الاسم إلى رقم داخلي ثابت (مرة واحدة)
   _internalWrite++;
   try {
-    await autoSeedTypes(); await autoSeedVaccines(); await autoSeedTreatments(); await autoUpgradeLibrary();
+    if (!isShepherd()) { await autoSeedTypes(); await autoSeedVaccines(); await autoSeedTreatments(); await autoUpgradeLibrary(); }
   } finally { _internalWrite--; }
   // النصائح والمعلومات (محتوى عام يديره مدير النظام)
   try {
@@ -1345,6 +1351,7 @@ function scheduleMirrorBackup() {
   _mirrorTimer = setTimeout(() => { writeMirrorBackup().catch(() => {}); }, 1500);
 }
 function markDataChanged() {
+  if (isShepherd()) { clearTimeout(_mirrorTimer); _mirrorTimer = setTimeout(() => { writeMirrorBackup().catch(() => {}); }, 4000); return; }
   if (_suppressBackupReminder) return;
   clearTimeout(_backupReminderTimer);
   _backupReminderTimer = setTimeout(showBackupReminder, 2500);
@@ -1353,7 +1360,7 @@ function markDataChanged() {
   _mirrorTimer = setTimeout(() => { writeMirrorBackup().catch(() => {}); }, 4000);
 }
 function showBackupReminder() {
-  if (document.getElementById('backupReminder')) return;
+  if (isShepherd() || document.getElementById('backupReminder')) return;
   const bar = document.createElement('div');
   bar.id = 'backupReminder';
   bar.style.cssText = 'position:fixed;bottom:76px;right:12px;left:12px;z-index:999;background:var(--card,#fff);border:1px solid var(--border,#ccc);border-radius:12px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.18);display:flex;gap:8px;align-items:center;flex-wrap:wrap';
@@ -1375,6 +1382,7 @@ function showBackupReminder() {
 // نسخة احتياطية تلقائية دوّارة: مرة باليوم عند فتح التطبيق، يحتفظ بآخر 10 نسخ تلقائية
 // ويحذف الأقدم، فترجع الدورة من الأول. النسخ اليدوية لا تُمس.
 async function autoRotateBackup() {
+  if (isShepherd()) return; // لا نسخ ولا بانر مجلد في واجهة الراعي
   try {
     if (!sfPlugin()) return;
     if (!C.animals.length) return;
@@ -1458,13 +1466,16 @@ function normalizeAnimalWrite(obj, rec) {
   return obj;
 }
 async function dbInsert(key, obj) {
-  guardWrite('add');
   if (!_internalWrite && currentMember().role === 'shepherd') {
+    guardWrite('add_newborn');
+    if (!MrahiLogic.isNewbornInsert(key, obj)) throw new Error('الراعي يضيف المواليد فقط — لا إضافة بهائم أو سجلات أخرى');
+    const mother = (C.animals || []).find(a => MrahiLogic.sameAnimalId(a.id, obj.mother_id));
+    if (!mother || mother.status !== 'present' || mother.sex !== 'female') throw new Error('إضافة المولود تتطلب أمًا موجودة في الحظيرة');
     const fakeId = -Date.now() - Math.floor(Math.random() * 100000);
     const pend = loadApprovals();
     const dup = obj && obj.client_token ? pend.find(r => r.status === 'pending' && r.action === 'insert' && r.key === key && r.obj && r.obj.client_token === obj.client_token) : null;
     if (dup) { dup.obj = Object.assign({}, obj); saveApprovals(pend); window._pendingApprovalAt = Date.now(); return Object.assign({ id: dup.fake_id, _pending: true }, obj); }
-    saveApprovals(pend.concat([{ id: 'ap' + Date.now().toString(36) + Math.floor(Math.random() * 9999), member_id: currentMember().id, member_name: currentMember().name, action: 'insert', key, rec_id: null, fake_id: fakeId, obj: Object.assign({}, obj), before: null, status: 'pending', at: new Date().toISOString() }]));
+    saveApprovals(pend.concat([{ id: 'ap' + Date.now().toString(36) + Math.floor(Math.random() * 9999), member_id: currentMember().id, member_name: currentMember().name, action: 'insert', key, rec_id: null, fake_id: fakeId, obj: Object.assign({}, obj), before: null, status: 'pending', at: new Date().toISOString() }]), 'add_newborn');
     window._pendingApprovalAt = Date.now(); toast('أُرسل الطلب لاعتماد المشرف أو المالك — لا يدخل الأعداد قبل الاعتماد', 4500);
     return Object.assign({ id: fakeId, _pending: true }, obj);
   }
@@ -1486,12 +1497,6 @@ function lockedError(msg) { const e = new Error(msg); e.locked = true; return e;
 // bypassLock: تستخدمها فقط تحديثات «إضافة» ضمنية (تسجيل ولادة/سونار/إجهاض/مكتبة تلقائية) — كل تعديل/حذف حقيقي يُقفل افتراضياً
 async function dbUpdate(key, id, obj, bypassLock) {
   guardWrite('edit');
-  if (!_internalWrite && currentMember().role === 'shepherd') {
-    const before = (C[key] || []).find(x => MrahiLogic.sameAnimalId(x.id, id)) || null;
-    saveApprovals(loadApprovals().concat([{ id: 'ap' + Date.now().toString(36) + Math.floor(Math.random() * 9999), member_id: currentMember().id, member_name: currentMember().name, action: 'update', key, rec_id: id, fake_id: null, obj: Object.assign({}, obj), before: before ? Object.assign({}, before) : null, status: 'pending', at: new Date().toISOString() }]));
-    window._pendingApprovalAt = Date.now(); toast('أُرسل التعديل لاعتماد المشرف أو المالك — لا يتغير شيء قبل الاعتماد', 4500);
-    return;
-  }
   if (!bypassLock && isEditLocked()) throw lockedError('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة');
   if (key === 'animals' && obj) {
     const rec = C.animals.find(x => MrahiLogic.sameAnimalId(x.id, id));
@@ -1733,7 +1738,7 @@ async function guard(fn, opts = {}) {
 // وتحديث العرض بالخلفية. كان الترتيب القديم (رسالة ثم انتظار تحديث ثم خروج)
 // يجعل رسالة النجاح تنتهي أثناء الانتظار ويبدو أن الحفظ رجع لنفس الصفحة.
 function finishSave(message, exitFn, refreshFn) {
-  if (window._pendingApprovalAt && Date.now() - window._pendingApprovalAt < 10000) { message = 'أُرسل لاعتماد المشرف أو المالك — لا يدخل الأعداد قبل الاعتماد'; window._pendingApprovalAt = 0; }
+  if (window._pendingApprovalAt && Date.now() - window._pendingApprovalAt < 10000) { message = 'أُرسل طلب المولود لاعتماد المشرف أو المالك — لا يدخل الأعداد قبل الاعتماد'; window._pendingApprovalAt = 0; }
   clearSaveBusy();
   try { if (exitFn) exitFn(); } catch (e) { try { setHash('#/animals'); } catch (x) {} }
   toast(message, 4500);
@@ -1914,6 +1919,14 @@ function parseHash() { const raw = (location.hash || '#/home').replace(/^#\//, '
 function render() {
   if (!me) return;
   const { name, arg } = parseHash();
+  const cur = currentMember();
+  if (cur.role === 'shepherd' && !MrahiLogic.shepherdRouteAllowed(name)) {
+    setRouteLang('bn');
+    if (location.hash !== '#/home') { setHash('#/home'); }
+    toast('এই বিভাগটি আপনার অনুমতির মধ্যে নেই');
+    if (name !== 'home') return;
+  }
+  setRouteLang(MrahiLogic.routeLang(cur, name));
   const r = ROUTES[name] || ROUTES.home;
   if (name !== 'animals' && name !== 'animal' && name !== 'animal-edit') animalReq = null;   // العرض المؤقت ينتهي بمغادرة الحلال
   document.getElementById('screenTitle').textContent = r.t;
@@ -1922,7 +1935,7 @@ function render() {
   document.querySelectorAll('.fab').forEach(f => f.remove()); document.body.classList.remove('has-fab');
   releaseMedia();            // حرّر الكاميرا/الميكروفون عند أي تنقّل (منع تسريب الموارد)
   window.scrollTo(0, 0);
-  try { r.fn(arg); } catch (e) {
+  try { r.fn(arg); applyTextOverrides(document.body); } catch (e) {
     // خطأ رسم شاشة لا يبقى صامتاً فوق القائمة السابقة فيبدو الضغط بلا أثر
     const msg = (e && e.message) || String(e);
     try { localStorage.setItem('mrahi_last_open_error', new Date().toISOString() + ' ' + name + '/' + (arg || '') + ' ' + msg); } catch (x) {}
@@ -1951,7 +1964,40 @@ function withdrawalActiveOn(animalId, dateStr) {
 }
 
 /* ===== الرئيسية ===== */
+function bindHomeSearch() {
+  const q = document.getElementById('q');
+  if (q) q.addEventListener('input', () => {
+    const term = MrahiLogic.normalizeSearch(q.value); const box = document.getElementById('qr');
+    if (!term) { box.innerHTML = ''; return; }
+    const codeTerm = MrahiLogic.normalizeAnimalCode(q.value);
+    const res = C.animals.filter(a => a.status === 'present' && ((codeTerm && MrahiLogic.normalizeAnimalCode(a.code).includes(codeTerm)) || MrahiLogic.normalizeSearch(a.name).includes(term) || MrahiLogic.normalizeSearch(animalPenName(a)).includes(term))).slice(0, 8);
+    box.innerHTML = res.length ? res.map(animalCard).join('') : '<div class="muted" style="padding:8px">لا نتائج</div>';
+    bindCards(box); applyTextOverrides(box);
+  });
+}
 function screenHome() {
+  if (isShepherd()) {
+    const pres = MrahiLogic.presentAnimals(C.animals);
+    const born = pres.filter(a => isNewborn(a));
+    view().innerHTML = `<div class="title-lg">حلالي</div>
+      <div class="muted">أهلاً ${esc(me.full_name || '')} • راعي</div>
+      <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="stat green" data-go="#/animals" style="cursor:pointer"><div class="n">${pres.length}</div><div class="l">موجود كله</div></div>
+        <div class="stat" data-go="#/newborns" style="cursor:pointer"><div class="n">${born.length}</div><div class="l">مجموع المواليد</div></div>
+      </div>
+      <div class="card"><h3>صلاحياتي</h3><div class="muted">اطلاع الحظيرة، إضافة مولود باعتماد المشرف أو المالك، وإرسال ملاحظاتي ورسائلي.</div>
+        <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
+          <button class="btn sm" data-go="#/animals">الحلال</button>
+          <button class="btn sm outline" data-go="#/notes">دفتر الملاحظات</button>
+          <button class="btn sm outline" data-go="#/messages">مراسلة الأعضاء</button>
+          <button class="btn sm outline" id="shepherdBackOwner">الرجوع للمالك</button>
+        </div></div>
+      <div class="search"><input id="q" placeholder="ابحث برقم/وسم/شريحة/اسم البهيمة"></div><div id="qr"></div>`;
+    view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
+    document.getElementById('shepherdBackOwner').addEventListener('click', () => switchMember('owner'));
+    bindHomeSearch();
+    return;
+  }
   const hs = MrahiLogic.herdStats(C.animals, TYPES, allPens(), inHerdCount, isFollowingMother);
   const pres = hs.present;
   const sold = hs.sold.length;
@@ -2006,15 +2052,7 @@ function screenHome() {
   view().querySelectorAll('[data-newborn]').forEach(c => c.addEventListener('click', () => openAnimalCard(c.dataset.newborn)));
   { const an = document.getElementById('allNewborns'); if (an) an.addEventListener('click', () => setHash('#/newborns')); }
   { const bt = document.getElementById('birthsToggle'); if (bt) bt.addEventListener('click', () => { const body = document.getElementById('birthsBody'); const open = body.hidden; body.hidden = !open; bt.setAttribute('aria-expanded', String(open)); const ar = document.getElementById('birthsArrow'); if (ar) ar.classList.toggle('open', open); }); }
-  const q = document.getElementById('q');
-  if (q) q.addEventListener('input', () => {
-    const term = MrahiLogic.normalizeSearch(q.value); const box = document.getElementById('qr');
-    if (!term) { box.innerHTML = ''; return; }
-    const codeTerm = MrahiLogic.normalizeAnimalCode(q.value);
-    const res = C.animals.filter(a => a.status === 'present' && ((codeTerm && MrahiLogic.normalizeAnimalCode(a.code).includes(codeTerm)) || MrahiLogic.normalizeSearch(a.name).includes(term) || MrahiLogic.normalizeSearch(animalPenName(a)).includes(term))).slice(0, 8);
-    box.innerHTML = res.length ? res.map(animalCard).join('') : '<div class="muted" style="padding:8px">لا نتائج</div>';
-    bindCards(box);
-  });
+  bindHomeSearch();
   bindCards(view());
   bindTipCards();
 }
@@ -2505,6 +2543,7 @@ function printAgeDirLabel() {
   return animalSortDir() === 'asc' ? 'العمر تصاعدي (الأصغر أولاً) ثم الأم' : 'العمر تنازلي (الأكبر أولاً) ثم الأم';
 }
 function filterPrintHtml(list) {
+  if (isShepherd()) return ''; // الراعي يطّلع فقط — لا طباعة ولا مشاركة ولا تصدير
   if (!list || !list.length) return '';
   return `<div class="btn-row" style="margin:8px 0"><button class="btn sm outline" data-fprint="txt">📄 عرض النص TXT</button><button class="btn sm outline" data-fprint="pdf">🖨️ طباعة PDF</button></div>`;
 }
@@ -3589,6 +3628,7 @@ async function screenEditLog() {
 function screenAnimalDetail(arg) {
   if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
   const a = animalById(arg);
+  if (a && isShepherd() && a.status !== 'present') { view().innerHTML = noPerm(); return; }
   if (!a) { view().innerHTML = `<div class="card" style="background:#ffebee"><div class="li-title">⚠️ لم تُفتح البطاقة</div><div class="li-sub">سجل البهيمة غير موجود في البيانات المحمّلة الآن — قد حُذفت أو نُقلت لسلة المحذوفات. حدّث الشاشة ثم حاول من القائمة.</div><button class="btn sm" id="detailAnimals" style="margin-top:8px">قائمة الحلال</button></div>`; const db = document.getElementById('detailAnimals'); if (db) db.addEventListener('click', () => setHash('#/animals')); return; }
   const id = a.id;
   document.getElementById('screenTitle').textContent = a.code || a.name || 'سجل البهيمة';
@@ -3642,14 +3682,14 @@ function screenAnimalDetail(arg) {
   })();
   const withItems = exited ? [] : [...treats, ...vaccs].filter(r => r.withdrawal_end && daysUntil(r.withdrawal_end) >= 0).sort((x, y) => (y.withdrawal_end || '').localeCompare(x.withdrawal_end || ''));
   const summary = `<div class="card" style="display:flex;flex-wrap:wrap;gap:6px">
-      <div style="flex:1 1 100%;display:flex;align-items:center;gap:8px"><div style="flex:1;font-size:1.35rem;font-weight:800">${display(a)}</div><button type="button" id="animalBell" aria-label="تنبيهات هذه البهيمة" title="تنبيهات هذه البهيمة" style="flex:0 0 auto;width:48px;height:48px;border-radius:50%;border:1px solid var(--border,#ddd);background:#ede7f6;font-size:1.55rem;line-height:1;cursor:pointer">🔔</button></div>
+      <div style="flex:1 1 100%;display:flex;align-items:center;gap:8px"><div style="flex:1;font-size:1.35rem;font-weight:800">${display(a)}</div>${isShepherd() ? '' : `<button type="button" id="animalBell" aria-label="تنبيهات هذه البهيمة" title="تنبيهات هذه البهيمة" style="flex:0 0 auto;width:48px;height:48px;border-radius:50%;border:1px solid var(--border,#ddd);background:#ede7f6;font-size:1.55rem;line-height:1;cursor:pointer">🔔</button>`}</div>
       ${ageTextOf(a) ? `<span class="badge">🎂 ${esc(ageLineOf(a))}</span>` : ''}
       <span class="badge">${esc(sexTerm(a))}</span>
       ${offCount ? `<span class="badge alink" data-reclink="lineage" role="link" tabindex="0">👶 ${offCount} مولود</span>` : ''}
       ${a.status === 'present' && isHerdMember(a) ? `<span class="badge">✅ عضو حظيرة كامل (محتسَبة)</span>` : ''}
       ${a.status === 'present' && isFollowingMother(a) ? (mother ? `<span class="badge alink" data-alink="${mother.id}" role="link" tabindex="0">👶 تتبع أمّها ${display(mother)} (غير محتسَبة ولا تُحسب فرد حظيرة)</span>` : `<span class="badge">👶 تتبع أمّها (غير محتسَبة ولا تُحسب فرد حظيرة)</span>`) : ''}
-      ${monPreg ? `<span class="badge alink" data-reclink="repro" role="link" tabindex="0">🤰 حامل • ولادة ${fmtDate(monPreg.expected)}</span>` : ''}
-      ${withItems.length ? `<span class="badge off">⛔ تحت التحريم حتى ${fmtDate(withItems[0].withdrawal_end)}</span>` : ''}
+      ${monPreg && !isShepherd() ? `<span class="badge alink" data-reclink="repro" role="link" tabindex="0">🤰 حامل • ولادة ${fmtDate(monPreg.expected)}</span>` : ''}
+      ${withItems.length && !isShepherd() ? `<span class="badge off">⛔ تحت التحريم حتى ${fmtDate(withItems[0].withdrawal_end)}</span>` : ''}
       ${exited ? `<span class="badge ${a.status === 'sold' ? 'sold' : a.status === 'dead' ? 'dead' : ''}">${arOf(STATUS, a.status)}${exitDateOf(a) ? ' • ' + fmtDate(exitDateOf(a)) : ''} — سجل تاريخي متوقف</span>` : ''}
     </div>`;
   const breedingAge = !exited && (() => { const m = matureAgeFor(a.type); return isHerdMember(a) || !a.birth || !m || ageMonths(a.birth) >= m; })();
@@ -3685,7 +3725,7 @@ function screenAnimalDetail(arg) {
       ${a.notes ? row('ملاحظات', esc(a.notes)) : ''}</div>
     <div class="card"><h3>👶 النتاج${exited ? ' قبل الخروج' : ''} (${offspring.length})</h3>
       ${offStats}
-      ${can('animals', 'edit') && a.sex === 'female' && breedingAge ? `<button class="btn outline" id="addOffspring">➕ إضافة مواليد (نتاج)</button>` : ''}
+      ${can('animals', 'add_newborn') && a.sex === 'female' && breedingAge && a.status === 'present' ? `<button class="btn outline" id="addOffspring">➕ إضافة مواليد (نتاج)</button>` : ''}
       ${offList}</div>`;
   REC.repro = `<div class="card"><h3>📊 كفاءة الإنجاب</h3>
       ${row('عدد الولادات', String(parities))}
@@ -3747,7 +3787,7 @@ function screenAnimalDetail(arg) {
       ${mother || a.mother_name ? row('🤱 الأم', mother ? animalLink(mother) : esc(a.mother_name)) : ''}
       ${father || a.father_name ? row('🐏 الأب / الفحل', father ? animalLink(father, esc(a.father_name) || display(father)) : esc(a.father_name)) : ''}
       ${row('المصدر', esc(sourceLabelOf(a)))}
-      ${(a.source === 'purchased' && a.buy_price != null) ? row('💵 سعر الشراء', esc(String(a.buy_price))) : ''}
+      ${(!isShepherd() && a.source === 'purchased' && a.buy_price != null) ? row('💵 سعر الشراء', esc(String(a.buy_price))) : ''}
       ${row('تاريخ الميلاد', fmtDate(a.birth))}
       ${ageTextOf(a) ? row('🎂 ' + ageLabelOf(a), ageTextOf(a)) : ''}
       ${!exited && a.birth && matureAgeFor(a.type) ? row('🌱 سنّ البلوغ (عمر حدّ البلوغ)', fmtDate(addMonths(a.birth, matureAgeFor(a.type))) + ' (' + matureAgeFor(a.type) + ' شهر)') : ''}
@@ -3755,7 +3795,7 @@ function screenAnimalDetail(arg) {
       ${row('الحالة', arOf(STATUS, a.status))}
       ${!exited ? row('الاحتساب في الحظيرة', countedLabel(a)) : ''}
       ${countedAlertHtmlFor(a)}
-      ${identicalSourceNote(a) ? row('⚠️ تنبيه مصدر', esc(identicalSourceNote(a))) : ''}
+      ${!isShepherd() && identicalSourceNote(a) ? row('⚠️ تنبيه مصدر', esc(identicalSourceNote(a))) : ''}
       ${a.source === 'purchased' && a.buy_date ? row('تاريخ الشراء', fmtDate(a.buy_date)) : ''}
       ${a.status === 'sold' ? row('تاريخ البيع', fmtDate(a.sale_date)) + row('سعر البيع', a.sale_price != null ? a.sale_price : '—') : ''}
       ${a.status === 'dead' ? row('تاريخ النفوق', fmtDate(a.dead_date)) : ''}
@@ -3763,7 +3803,7 @@ function screenAnimalDetail(arg) {
       ${a.status === 'missing' ? row('تاريخ الفقد', fmtDate(a.missing_date)) : ''}
       ${a.status === 'slaughtered' ? row('تاريخ الذبح', fmtDate(a.slaughter_date)) : ''}
       <div class="btn-row" style="margin-top:8px">
-        <button class="btn sm outline" id="qShare">📤 مشاركة البطاقة</button>
+        ${isShepherd() ? '' : '<button class="btn sm outline" id="qShare">📤 مشاركة البطاقة</button>'}
         <!-- إجراءات الإنجاب هنا أيضاً (بنفس أزرار تبويب 🤰 الإنجاب ونفس معرّفاتها) — كل إجراءات البهيمة
              بمكان واحد بدل التنقّل بين التبويبات. تتبدّل تلقائياً حسب وجود حمل تحت المتابعة أم لا. -->
         ${a.sex === 'female' && breedingAge && a.status === 'present' && can('breeding', 'edit') ? (monPreg
@@ -3797,8 +3837,7 @@ function screenAnimalDetail(arg) {
   if (can('treatments', 'view')) recTabs.push({ k: 'medical', ar: '🩺 المرضي' });
   if (can('treatments', 'view')) recTabs.push({ k: 'treat', ar: '💊 العلاجات' });
   if (can('vaccines', 'view')) recTabs.push({ k: 'vacc', ar: '💉 التطعيمات' });
-  recTabs.push({ k: 'media', ar: '📷 الوسائط' });
-  recTabs.push({ k: 'history', ar: '📜 سجل التعديلات' });
+  if (!isShepherd()) { recTabs.push({ k: 'media', ar: '📷 الوسائط' }); recTabs.push({ k: 'history', ar: '📜 سجل التعديلات' }); }
   if (!recTabs.find(t => t.k === animalRecTab)) animalRecTab = 'basic';
   const recChips = `<div class="chips animal-tabs" style="margin:8px 0">${recTabs.map(t => `<span class="chip ${animalRecTab === t.k ? 'active' : ''}" data-rec="${t.k}">${t.ar}</span>`).join('')}</div>`;
 
@@ -3852,7 +3891,7 @@ function screenAnimalDetail(arg) {
 // لها (بصرف النظر عن طريقة إضافة المولود: نموذج الإضافة العام، أو «➕ إضافة مواليد»، أو «تسجيل ولادة» من شاشة الحمل)
 // حتى لا يبقى تناقضاً — حمل لا يزال «تحت المتابعة» وولادة الأم مسجَّلة فعلاً في الوقت نفسه.
 async function closeMotherMonitoringPregnancy(motherId) {
-  if (!motherId) return;
+  if (!motherId || (!_internalWrite && isShepherd())) return; // طلب مولود الراعي لا يغلق الحمل قبل الاعتماد
   const active = (C.pregnancies || []).filter(p => p.animal_id === motherId && p.status === 'monitoring');
   for (const p of active) { try { await MrahiLogic.withTimeout(dbUpdate('pregnancies', p.id, { status: 'born' }, true), 3000, 'إغلاق متابعة الحمل'); } catch (e) { /* أفضل جهد */ } }
 }
@@ -5393,8 +5432,8 @@ function settingsMenuCats() {
     { key: 'app', title: '📱 التطبيق والمساعدة', items: [
       I(true, '🗺️ خريطة التطبيق (كل الخدمات في صفحة واحدة)', '#/sitemap', 'دليل اماكن خدمات'),
       I(true, '📘 دليل الاستخدام', '#/guide', 'شرح مساعدة كيف'),
-      I(can('animals', 'admin'), '👥 الأعضاء والصلاحيات', '#/members', 'عضو راعي مشرف صلاحيات لغة বাংলা'),
-      I(true, '💬 مراسلة الأعضاء', '#/messages', 'رسائل ترجمة বাংলা عربي'),
+      I(can('animals', 'admin'), '👥 الأعضاء والصلاحيات', '#/members', 'عضو راعي مشرف صلاحيات'),
+      I(true, '💬 مراسلة الأعضاء', '#/messages', 'رسائل ملاحظات ترجمة'),
       I(isAdmin(), '✅ طلبات الاعتماد', '#/approvals', 'اعتماد راعي قبول رفض'),
       I(can('animals', 'admin'), '✏️ محرر نصوص التطبيق', '#/texts', 'نصوص عناوين ازرار بطاقات فلاتر رسائل تعديل'),
       I(window.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
@@ -5441,15 +5480,11 @@ function screenSettingsMenu() {
   const footer = `<div class="muted" style="text-align:center;margin-top:18px;font-size:.85rem">
     <div style="font-weight:700;color:var(--green)">✨ التسهيل · الحفظ · التخطيط</div>
     حلالي — تطبيق محلّي • بياناتك على جهازك${ver}</div>`;
-  const langCard = `<div class="card" data-no-texts="1"><div class="li-title">🌐 اللغة / ভাষা</div>
-    <div class="btn-row" style="margin-top:8px">
-      <button class="btn sm ${appLang() === 'ar' ? '' : 'outline'}" id="langAr">العربية</button>
-      <button class="btn sm ${appLang() === 'bn' ? '' : 'outline'}" id="langBn">বাংলা</button>
-      ${currentMember().id !== 'owner' ? '<button class="btn sm outline" id="backOwner">الرجوع للمالك</button>' : ''}
-    </div></div>`;
+  const langCard = `<div class="card" data-no-texts="1"><div class="li-title">👤 العضو الحالي: ${esc(currentMember().name)}</div>
+    <div class="li-sub">الإدارة عربي فقط. বাংলা للراعي وحده في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله.</div>
+    ${currentMember().id !== 'owner' ? '<div class="btn-row" style="margin-top:8px"><button class="btn sm outline" id="backOwner">الرجوع للمالك</button></div>' : ''}
+    </div>`;
   renderMenuScreen('settings', cats, langCard + mapCard + topUpdate, allMenuCats());
-  document.getElementById('langAr').addEventListener('click', () => setAppLang('ar'));
-  document.getElementById('langBn').addEventListener('click', () => setAppLang('bn'));
   { const bo = document.getElementById('backOwner'); if (bo) bo.addEventListener('click', () => switchMember('owner')); }
   view().insertAdjacentHTML('beforeend', footer);
 }
@@ -5502,7 +5537,7 @@ function screenGuide(arg) {
 }
 
 /* ===== النسخ الاحتياطي (تصدير) ===== */
-const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag', 'mrahi_text_overrides', 'mrahi_text_overrides_bn', 'mrahi_lang', 'mrahi_members_local', 'mrahi_current_member', 'mrahi_messages_local', 'mrahi_approval_requests', 'mrahi_owner_pin_hash', 'mrahi_edit_unlock_permanent'];
+const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag', 'mrahi_text_overrides', 'mrahi_text_overrides_bn', 'mrahi_members_local', 'mrahi_current_member', 'mrahi_messages_local', 'mrahi_approval_requests', 'mrahi_owner_pin_hash', 'mrahi_edit_unlock_permanent'];
 function snapshot(kind) {
   const settings = {};
   BACKUP_SETTING_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v != null) settings[k] = v; } catch (e) {} });
@@ -5671,6 +5706,7 @@ async function deletePrivateDirFile(dir, name) {
 }
 // شريط اختيار المجلد الخارجي مرة واحدة — يظهر حتى يُختار، ولا يُخفي أن النسخ غير آمنة بدونه
 function showExternalFolderBanner() {
+  if (isShepherd()) return;
   if (!sfPlugin() || document.getElementById('extFolderBanner')) return;
   const bar = document.createElement('div');
   bar.id = 'extFolderBanner';
@@ -5919,13 +5955,14 @@ async function applyRestorePayload(p) {
       if (Array.isArray(p.tips)) { await delChecked('mrahi_tips'); for (const n of p.tips) { const { error } = await sb.from('mrahi_tips').insert(stripIds(n, ['id'])); if (error) throw new Error('تعذّرت استعادة نصيحة: ' + (error.message || error)); } }
       if (p.settings && typeof p.settings === 'object') {
         BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
-        // نسخة قديمة بلا لغة/أعضاء: عربية ومالك فقط، لا عضو أو لغة باقية من قبل الاستعادة
-        ['mrahi_lang','mrahi_text_overrides_bn','mrahi_members_local','mrahi_current_member','mrahi_messages_local','mrahi_approval_requests','mrahi_owner_pin_hash'].forEach(k => { if (typeof p.settings[k] !== 'string') { try { localStorage.removeItem(k); } catch (e) {} } });
+        // نسخة قديمة بلا أعضاء: مالك فقط وإدارة عربية، ولا لغة جهاز باقية من قبل الاستعادة
+        try { localStorage.removeItem('mrahi_lang'); } catch (e) {}
+        ['mrahi_text_overrides_bn','mrahi_members_local','mrahi_current_member','mrahi_messages_local','mrahi_approval_requests','mrahi_owner_pin_hash'].forEach(k => { if (typeof p.settings[k] !== 'string') { try { localStorage.removeItem(k); } catch (e) {} } });
         // حالة قفل التعديل من النسخة نفسها: فتح دائم إن وُجد، ونسخة قديمة بلا المفتاح تعود مقفولة
         try { if (p.settings.mrahi_edit_unlock_permanent !== '1') localStorage.removeItem('mrahi_edit_unlock_permanent'); localStorage.removeItem('mrahi_edit_unlock_until'); } catch (e) {}
         _terms = null;
         try { localStorage.setItem('mrahi_text_overrides', JSON.stringify(MrahiLogic.normalizeTextOverrides(localStorage.getItem('mrahi_text_overrides') || '{}', TEXT_REGISTRY(), 'ar'))); localStorage.setItem('mrahi_text_overrides_bn', JSON.stringify(MrahiLogic.normalizeTextOverrides(localStorage.getItem('mrahi_text_overrides_bn') || '{}', TEXT_REGISTRY(), 'bn'))); _textPairs = null; } catch (e) {}
-        try { applyCurrentMember(); setAppLang(appLang(), false); } catch (e) {}
+        try { const _rm = applyCurrentMember(); setRouteLang(MrahiLogic.routeLang(_rm, parseHash().name)); } catch (e) {}
         // تنبيهات لبهائم محددة: أعد تعيين أرقامها، وما لا يوجد في النسخة يُحذف من النطاق
         try {
           const rems = JSON.parse(localStorage.getItem('mrahi_reminders') || '[]');
@@ -7269,15 +7306,16 @@ function tipModal(t) {
 
 /* ===== دفتر الملاحظات العامة (عنوان وتفاصيل، غير مرتبطة ببهيمة أو حظيرة معيّنة) ===== */
 async function screenNotes() {
-  if (!can('animals', 'view')) { view().innerHTML = noPerm(); return; }
+  if (!can('animals', 'notes') && !can('animals', 'edit')) { view().innerHTML = noPerm(); return; }
   showLoading(true);
   let list = [];
   try { const { data } = await sb.from('mrahi_notes').select('*').order('created_at', { ascending: false }); list = data || []; } catch (e) { toast('خطأ تحميل الملاحظات'); }
   showLoading(false);
-  const canEdit = can('animals', 'edit');
+  const canEdit = !isShepherd() && can('animals', 'edit');
   const card = (n) => `<div class="card">
-      <div class="li-title">📝 ${esc(n.title)}</div>
-      ${n.detail ? `<div class="li-sub">${esc(n.detail)}</div>` : ''}
+      <div class="li-title" data-no-texts="1">📝 ${esc(!isShepherd() && n.translated_title ? n.translated_title : n.title)}</div>
+      ${n.detail ? `<div class="li-sub" data-no-texts="1">${esc(!isShepherd() && n.translated_detail ? n.translated_detail : n.detail)}</div>` : ''}
+      ${!isShepherd() && n.author_name ? `<div class="li-sub">من: ${esc(n.author_name)}${n.translated_title || n.translated_detail ? ' • الأصل: ' + esc(n.title) + (n.detail ? ' — ' + esc(n.detail) : '') : ''}</div>` : ''}
       <div class="li-sub">${fmtDateTime(n.created_at)}</div>
       ${canEdit ? `<div class="btn-row" style="margin-top:6px">
         <button class="btn sm outline" data-nedit="${n.id}">تعديل</button>
@@ -7285,7 +7323,7 @@ async function screenNotes() {
       </div>` : ''}
     </div>`;
   view().innerHTML = `<div class="muted" style="margin-bottom:8px">ملاحظات عامة حرّة — عنوان وتفاصيل، لأي شيء تريد تذكّره ولا يتبع بهيمة أو حظيرة أو سجلّاً محدَّداً بعينه.</div>`
-    + (canEdit ? `<button class="btn" id="n_add">➕ إضافة ملاحظة</button>` : '')
+    + (can('animals', 'notes') ? `<button class="btn" id="n_add">➕ إضافة ملاحظة</button>` : '')
     + (list.length ? list.map(card).join('') : '<div class="center-empty">لا توجد ملاحظات بعد.</div>');
   const na = document.getElementById('n_add'); if (na) na.addEventListener('click', () => noteModal(null));
   view().querySelectorAll('[data-nedit]').forEach(b => b.addEventListener('click', () => noteModal(list.find(x => String(x.id) === b.dataset.nedit))));
@@ -7296,6 +7334,7 @@ async function screenNotes() {
   }));
 }
 function noteModal(n) {
+  if (n && isShepherd()) { toast('الراعي يضيف ملاحظة جديدة فقط — لا تعديل ولا حذف'); return; }
   openModal(n ? 'تعديل ملاحظة' : 'إضافة ملاحظة', `
     ${fInput('العنوان', 'nt_title', n && n.title)}
     ${fTextarea('التفاصيل', 'nt_detail', n && n.detail)}
@@ -7306,9 +7345,15 @@ function noteModal(n) {
       const detail = val('nt_detail').trim();
       if (!title) { toast('أدخل العنوان'); return; }
       if (n && !await confirm2('حفظ التعديل على هذه الملاحظة؟')) return;
-      guardWrite(n ? 'edit' : 'add'); const ok = await guard(async () => {
+      guardWrite(n ? 'edit' : 'notes'); const ok = await guard(async () => {
         if (n) { const { error } = await sb.from('mrahi_notes').update({ title, detail }).eq('id', n.id); if (error) throw error; }
-        else { const { error } = await sb.from('mrahi_notes').insert({ title, detail }); if (error) throw error; }
+        else {
+          const cur = currentMember();
+          const tt = cur.role === 'shepherd' ? MrahiLogic.translateUiText(title, TEXT_REGISTRY(), 'bn', 'ar', loadTextOverrides(), loadBnTextOverrides()) : { text: '', translated: false };
+          const td = cur.role === 'shepherd' && detail ? MrahiLogic.translateUiText(detail, TEXT_REGISTRY(), 'bn', 'ar', loadTextOverrides(), loadBnTextOverrides()) : { text: '', translated: false };
+          const { error } = await sb.from('mrahi_notes').insert({ title, detail, author_id: cur.id, author_name: cur.name, lang: cur.lang, translated_title: tt.translated ? tt.text : '', translated_detail: td.translated ? td.text : '' });
+          if (error) throw error;
+        }
       });
       if (ok) { closeModal(); toast('تم الحفظ'); screenNotes(); }
     }));
@@ -7363,7 +7408,7 @@ function screenMembers() {
   const list = loadMembers();
   const cur = currentMember();
   const roleAr = { owner: 'المالك', supervisor: 'مشرف', shepherd: 'راعي' };
-  const permAr = { view: 'عرض', add: 'إضافة', edit: 'تعديل', delete: 'حذف', admin: 'إدارة' };
+  const permAr = { view: 'اطلاع الحظيرة', add_newborn: 'إضافة مولود باعتماد', notes: 'ملاحظات', message: 'مراسلة', add: 'إضافة بهائم', edit: 'تعديل', delete: 'حذف', admin: 'إدارة' };
   const card = (m) => `<div class="card" style="margin:8px 0">
       <div class="li-title">${esc(m.name)} ${cur.id === m.id ? '• العضو الحالي' : ''}</div>
       <div class="li-sub">${m.lang === 'bn' ? 'বাংলা' : 'العربية'} • ${roleAr[m.role] || m.role} • ${m.is_active ? 'مفعّل' : 'معطّل'}</div>
@@ -7375,15 +7420,15 @@ function screenMembers() {
         <button class="btn sm danger" data-mdel="${esc(m.id)}">حذف</button>
       </div></div>`;
   view().innerHTML = `<div class="card"><h3>👥 الأعضاء والصلاحيات</h3>
-      <div class="muted">الأدوار: المالك كل شيء، المشرف يعتمد ويدير الأعضاء بلا صلاحيات مالك، الراعي يضيف ويعدّل ولا تعتمد إضافاته وتعديلاته نهائياً إلا باعتماد المشرف أو المالك، ولا تدخل الأعداد والفلاتر قبل الاعتماد. الأعضاء على هذا الجهاز؛ المراسلة بين أجهزة تحتاج خادم حسابات ومزامنة.</div>
-      <div class="li-sub" style="margin-top:6px">العضو الحالي: ${esc(cur.name)} (${cur.lang === 'bn' ? 'বাংলা' : 'العربية'})</div>
+      <div class="muted">الإدارة عربي فقط. الراعي وحده বাংলা في صلاحياته فقط: يطّلع على الحظيرة، يضيف المواليد طلبًا معلّقًا باعتماد المشرف أو المالك قبل دخول الأعداد والفلاتر، ويرسل ملاحظاته ورسائله. لا تعديل بهائم ولا حذف ولا إدارة ولا مالية ولا نسخ للراعي. الأعضاء على هذا الجهاز؛ المراسلة بين أجهزة تحتاج خادم حسابات ومزامنة.</div>
+      <div class="li-sub" style="margin-top:6px">العضو الحالي: ${esc(cur.name)} (الإدارة بالعربية)</div>
       <div class="btn-row" style="margin-top:8px">
         <button class="btn sm" id="m_add">➕ إضافة عضو</button>
         ${cur.id !== 'owner' ? '<button class="btn sm outline" id="m_owner">الرجوع للمالك</button>' : ''}
         <button class="btn sm outline" data-go="#/messages">💬 مراسلة الأعضاء</button>
         ${cur.id === 'owner' ? '<button class="btn sm outline" id="m_owner_pin">🔐 رمز المالك</button>' : ''}
       </div></div>`
-    + (list.length ? list.map(card).join('') : '<div class="center-empty">لا أعضاء بعد. أضف عضواً بلغته وصلاحياته.</div>');
+    + (list.length ? list.map(card).join('') : '<div class="center-empty">لا أعضاء بعد. أضف راعيًا أو مشرفًا؛ اللغة والصلاحيات الضيقة للراعي ثابتة.</div>');
   document.getElementById('m_add').addEventListener('click', () => {
     if (!localStorage.getItem('mrahi_owner_pin_hash')) { toast('ضع رمز المالك أولًا حتى لا يرجع الراعي مالكًا ويعتمد نفسه'); return; }
     memberModal(null);
@@ -7423,13 +7468,11 @@ function memberModal(m) {
   openModal(m ? 'تعديل عضو' : 'إضافة عضو', `
     ${fInput('اسم العضو', 'mb_name', m && m.name)}
     <div class="field"><label>رمز الدخول بهذا العضو ${m && m.pin_hash ? '(اتركه فارغًا للإبقاء على الحالي)' : '(6 أرقام أو أكثر)'}</label><input class="input" id="mb_pin" type="password" inputmode="numeric" autocomplete="new-password"></div>
-    <div class="field"><label>لغة العضو</label><select id="mb_lang">
-      <option value="ar" ${!m || m.lang !== 'bn' ? 'selected' : ''}>العربية</option>
-      <option value="bn" ${m && m.lang === 'bn' ? 'selected' : ''}>বাংলা</option></select></div>
+    <div class="muted" style="margin:6px 0">اللغة بحسب الدور: المشرف والإدارة بالعربية فقط، والراعي বাংলা في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله فقط.</div>
     <div class="field"><label>الدور</label><select id="mb_role">
       <option value="shepherd" ${!m || m.role === 'shepherd' ? 'selected' : ''}>راعي</option>
       <option value="supervisor" ${m && m.role === 'supervisor' ? 'selected' : ''}>مشرف</option></select></div>
-    <div class="li-sub">الصلاحيات</div>
+    <div class="li-sub">صلاحيات المشرف (الراعي ثابت: اطلاع الحظيرة + إضافة مولود باعتماد + ملاحظات ورسائل فقط)</div>
     ${chk('view', 'عرض')}${chk('add', 'إضافة')}${chk('edit', 'تعديل')}${chk('delete', 'حذف')}${chk('admin', 'إدارة')}
     <button class="btn" id="mb_save" style="margin-top:8px">حفظ العضو</button>`, () => {
     document.getElementById('mb_save').addEventListener('click', async () => {
@@ -7442,13 +7485,13 @@ function memberModal(m) {
       }
       const nextPerms = {};
       ['view', 'add', 'edit', 'delete', 'admin'].forEach(k => { nextPerms[k] = document.getElementById('mb_p_' + k).checked; });
-      if (role === 'shepherd') { nextPerms.view = nextPerms.add = nextPerms.edit = true; nextPerms.delete = nextPerms.admin = false; }
-      if (role === 'supervisor') { nextPerms.view = nextPerms.add = nextPerms.edit = nextPerms.delete = nextPerms.admin = true; }
+      if (role === 'shepherd') { Object.assign(nextPerms, { view: true, add_newborn: true, notes: true, message: true, add: false, edit: false, delete: false, admin: false }); }
+      if (role === 'supervisor') { nextPerms.add_newborn = !!nextPerms.add; nextPerms.notes = !!nextPerms.edit; nextPerms.message = true; }
       const pin = document.getElementById('mb_pin').value.trim();
       if (pin && m && currentMember().role !== 'owner') { toast('تغيير رمز عضو موجود للمالك فقط'); return; }
       if ((!m || !m.pin_hash) && pin.length < 6) { toast('ضع رمز دخول للعضو 6 أرقام أو أكثر حتى لا يدخل غيره باسمه'); return; }
       if (pin && pin.length < 6) { toast('رمز العضو 6 أرقام أو أكثر'); return; }
-      const member = { id: m ? m.id : ('m' + Date.now().toString(36)), name, lang: document.getElementById('mb_lang').value, role, is_active: m ? m.is_active : true, perms: nextPerms, pin_hash: pin ? await pinHash(pin) : ((m && m.pin_hash) || '') };
+      const member = { id: m ? m.id : ('m' + Date.now().toString(36)), name, lang: role === 'shepherd' ? 'bn' : 'ar', role, is_active: m ? m.is_active : true, perms: nextPerms, pin_hash: pin ? await pinHash(pin) : ((m && m.pin_hash) || '') };
       const list = loadMembers();
       saveMembers(m ? list.map(x => x.id === m.id ? member : x) : list.concat([member]));
       closeModal(); applyCurrentMember(); toast('تم حفظ العضو'); screenMembers();
@@ -7457,7 +7500,7 @@ function memberModal(m) {
 }
 function screenMessages() {
   const cur = currentMember();
-  const others = [ownerMember()].concat(loadMembers().filter(m => m.is_active)).filter(m => m.id !== cur.id);
+  const others = [ownerMember()].concat(loadMembers().filter(m => m.is_active)).filter(m => m.id !== cur.id && (cur.role !== 'shepherd' || m.role === 'owner' || m.role === 'supervisor'));
   const nameOf = (id) => id === 'owner' ? 'المالك' : ((loadMembers().find(m => m.id === id) || {}).name || 'عضو محذوف');
   const msgs = loadMessages().filter(m => m.from_id === cur.id || m.to_id === cur.id);
   const bubble = (m) => `<div class="card" style="margin:8px 0;${m.from_id === cur.id ? 'background:#e8f5e9' : ''}">
@@ -7468,7 +7511,7 @@ function screenMessages() {
     </div>`;
   view().innerHTML = `<div class="card"><h3>💬 مراسلة الأعضاء</h3>
       <div class="muted">ترجمة فورية بين العربية وবাংলা مع إظهار الأصل والترجمة، وتُحفظ الرسائل وتدخل النسخ الاحتياطية. المراسلة على هذا الجهاز؛ بين أجهزة تحتاج خادم حسابات ومزامنة.</div>
-      ${others.length ? `<div class="field" style="margin-top:8px"><label>إلى العضو</label><select id="msg_to">${others.map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${m.lang === 'bn' ? 'বাংলা' : 'العربية'})</option>`).join('')}</select></div>
+      ${others.length ? `<div class="field" style="margin-top:8px"><label>إلى العضو</label><select id="msg_to">${others.map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${m.role === 'shepherd' ? 'راعي' : m.role === 'supervisor' ? 'مشرف' : 'المالك'})</option>`).join('')}</select></div>
       <textarea class="input" id="msg_text" rows="3" style="width:100%" placeholder="اكتب رسالتك"></textarea>
       <button class="btn" id="msg_send" style="margin-top:8px">إرسال مع الترجمة الفورية</button>`
       : '<div class="center-empty">لا أعضاء آخرون مفعّلون. أضف عضواً من إدارة الأعضاء أولاً.</div>'}
@@ -7479,35 +7522,37 @@ function screenMessages() {
     const text = document.getElementById('msg_text').value.trim();
     if (!text) { toast('اكتب الرسالة أولاً'); return; }
     const to = others.find(m => m.id === toId) || ownerMember();
-    const tr = MrahiLogic.translateUiText(text, TEXT_REGISTRY(), cur.lang, to.lang, loadTextOverrides(), loadBnTextOverrides());
+    const fromLang = MrahiLogic.memberLang(cur), toLang = MrahiLogic.memberLang(to);
+    const tr = MrahiLogic.translateUiText(text, TEXT_REGISTRY(), fromLang, toLang, loadTextOverrides(), loadBnTextOverrides());
     saveMessages(loadMessages().concat([{
       id: 'msg' + Date.now().toString(36), from_id: cur.id, to_id: to.id, text,
-      translated: tr.translated ? tr.text : '', from_lang: cur.lang, to_lang: to.lang,
+      translated: tr.translated ? tr.text : '', from_lang: fromLang, to_lang: toLang,
       was_translated: tr.translated, at: new Date().toISOString()
     }]));
-    toast(tr.translated || cur.lang === to.lang ? 'أُرسلت الرسالة مع ترجمتها' : 'أُرسلت، وتعذّرت ترجمتها فبقي الأصل');
+    toast(tr.translated || fromLang === toLang ? 'أُرسلت الرسالة مع ترجمتها' : 'أُرسلت، وتعذّرت ترجمتها فبقي الأصل');
     screenMessages();
   });
 }
 
 function loadApprovals() { try { return MrahiLogic.normalizeApprovals(localStorage.getItem('mrahi_approval_requests') || '[]'); } catch (e) { return []; } }
-function saveApprovals(list) { try { localStorage.setItem('mrahi_approval_requests', JSON.stringify(MrahiLogic.normalizeApprovals(list))); } catch (e) {} if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup(); }
+function saveApprovals(list, act) { guardWrite(act || 'admin'); try { localStorage.setItem('mrahi_approval_requests', JSON.stringify(MrahiLogic.normalizeApprovals(list))); } catch (e) {} if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup(); }
 function screenApprovals() {
   const cur = currentMember();
   if (cur.role !== 'owner' && cur.role !== 'supervisor') { view().innerHTML = noPerm(); return; }
   const list = loadApprovals().filter(r => r.status === 'pending');
+  const fieldAr = { type:'النوع', sex:'الجنس', birth:'تاريخ الميلاد', mother_id:'الأم', father_name:'الفحل', pen_id:'الحظيرة', code:'الرقم/الوسم', name:'الاسم', color:'اللون', purpose:'الغرض', tag_color:'لون الرقم', tag_shape:'شكل الرقم', tag_place:'مكان الرقم', code_date:'تاريخ الترقيم', source:'المصدر', status:'الحالة', idkind:'نوع المعرّف' };
   const diff = (r) => Object.keys(r.obj || {}).filter(k => !['client_token'].includes(k)).map(k => {
     const before = r.before && r.before[k] != null && r.before[k] !== '' ? r.before[k] : '—';
     const after = r.obj[k] != null && r.obj[k] !== '' ? r.obj[k] : '—';
-    return String(before) === String(after) ? '' : `<div class="li-sub">${esc(k)}: ${esc(String(before))} ← ${esc(String(after))}</div>`;
+    return String(before) === String(after) ? '' : `<div class="li-sub">${esc(fieldAr[k] || k)}: ${esc(String(before))} ← ${esc(String(after))}</div>`;
   }).filter(Boolean).join('') || '<div class="li-sub">لا فروق ظاهرة</div>';
   view().innerHTML = `<div class="card"><h3>✅ طلبات الاعتماد</h3>
-      <div class="muted">إضافات الراعي وتعديلاته لا تدخل الأعداد والفلاتر قبل اعتماد المشرف أو المالك.</div></div>`
+      <div class="muted">طلبات الراعي مواليد فقط، ولا تدخل الأعداد والفلاتر قبل اعتماد المشرف أو المالك. أي طلب قديم ليس مولودًا لا يُعتمد.</div></div>`
     + (list.length ? list.map(r => `<div class="card" style="margin:8px 0">
-        <div class="li-title">${r.action === 'insert' ? 'إضافة' : 'تعديل'} • ${esc(r.key)} • من ${esc(r.member_name || '')}</div>
+        <div class="li-title">${MrahiLogic.isNewbornInsert(r.key, r.obj) && r.action === 'insert' ? 'إضافة مولود' : 'طلب قديم غير مسموح — ارفضه'} • من ${esc(r.member_name || '')}</div>
         <div class="li-sub">${esc(String(r.at || '').slice(0, 16).replace('T', ' '))}</div>${diff(r)}
         <div class="btn-row" style="margin-top:6px">
-          <button class="btn sm" data-approve="${esc(r.id)}">قبول واعتماد</button>
+          ${MrahiLogic.isNewbornInsert(r.key, r.obj) && r.action === 'insert' ? `<button class="btn sm" data-approve="${esc(r.id)}">قبول واعتماد</button>` : ''}
           <button class="btn sm danger" data-reject="${esc(r.id)}">رفض</button>
         </div></div>`).join('') : '<div class="center-empty">لا طلبات اعتماد معلقة.</div>');
   view().querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
@@ -7528,6 +7573,9 @@ async function approveRequest(id) {
   const list = loadApprovals();
   const req = list.find(r => r.id === id && r.status === 'pending');
   if (!req) throw new Error('طلب الاعتماد غير موجود');
+  if (req.action !== 'insert' || !MrahiLogic.isNewbornInsert(req.key, req.obj)) throw new Error('طلب قديم ليس مولودًا — الراعي يضيف المواليد فقط، ارفض هذا الطلب');
+  const reqMother = (C.animals || []).find(a => MrahiLogic.sameAnimalId(a.id, req.obj.mother_id));
+  if (!reqMother || reqMother.status !== 'present' || reqMother.sex !== 'female') throw new Error('أم المولود لم تعد موجودة في الحظيرة — راجع الطلب قبل الاعتماد');
   const idMap = {};
   list.filter(r => r.status === 'approved' && r.fake_id != null && r.applied_id != null).forEach(r => { idMap[r.fake_id] = r.applied_id; });
   const pendingFakes = new Set(list.filter(r => r.status === 'pending' && r.id !== id && r.fake_id != null).map(r => r.fake_id));
@@ -7548,8 +7596,8 @@ async function approveRequest(id) {
       if (!('code_date' in reqObj) && String(reqObj.code || '').trim()) reqObj.code_date = String(req.at || '').slice(0, 10) || todayStr();
       if (!('joined_date' in reqObj) && reqObj.status === 'present' && reqObj.source && reqObj.source !== 'born') reqObj.joined_date = reqObj.buy_date || reqObj.gift_date || String(req.at || '').slice(0, 10) || todayStr();
     }
-    if (req.action === 'insert') { const row = await dbInsert(req.key, reqObj); appliedId = row.id; }
-    else await dbUpdate(req.key, idMap[req.rec_id] != null ? idMap[req.rec_id] : req.rec_id, reqObj, true);
+    const row = await dbInsert(req.key, reqObj); appliedId = row.id;
+    await closeMotherMonitoringPregnancy(reqObj.mother_id);
     req.status = 'approved'; req.applied_id = appliedId; req.decided_by = currentMember().name; req.decided_at = new Date().toISOString();
     saveApprovals(list);
   } finally { _internalWrite--; }
@@ -7594,6 +7642,10 @@ function buildNav() {
   if (can('animals', 'view')) tabs.push(['#/females', '♀️', 'الإناث']);
   if (can('animals', 'view')) tabs.push(['#/sires', '🐏', 'الفحول']);
   if (can('animals', 'view')) tabs.push(['#/newborns', '👶', 'المواليد']);
+  if (isShepherd()) { tabs.push(['#/notes', '📝', 'ملاحظاتي']); tabs.push(['#/messages', '✉️', 'رسائلي']); }
+  const qb = document.getElementById('quickBtn'), sb2 = document.getElementById('settingsBtn');
+  if (qb) qb.style.display = isShepherd() ? 'none' : '';
+  if (sb2) sb2.style.display = isShepherd() ? 'none' : '';
   // الميزانية والتنبيهات والنسخ الاحتياطي في ⋮ الخدمات (استخدام يومي) — ☰ لما يُضبط نادراً فقط
   const nav = document.getElementById('bottomnav');
   nav.style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
@@ -7611,8 +7663,8 @@ function refreshSettingsBadge() {
 async function startLocalMode() {
   window.MRAH_LOCAL = true;
   sb = window.createMrahLocalClient();
-  applyCurrentMember();
-  setAppLang(appLang(), false);
+  const _m = applyCurrentMember();
+  setRouteLang(MrahiLogic.routeLang(_m, parseHash().name));
   document.getElementById('app').classList.remove('hidden');
   showLoading(true);
   try { await loadAll(); _internalWrite++; try { await fixStaleMonitoringPregnancies(); } finally { _internalWrite--; } } catch (e) { toast('خطأ تحميل: ' + e.message); }
@@ -7625,7 +7677,7 @@ async function startLocalMode() {
 }
 
 async function init() {
-  setAppLang(appLang(), false);
+  setRouteLang('ar');
   watchTextOverrides(); applyTextOverrides(document.body);
   document.getElementById('backBtn').addEventListener('click', goBack);
   document.getElementById('guideBtn').addEventListener('click', showAppIcon);   // شعار التطبيق ← عرض الأيقونة بحجمها الطبيعي

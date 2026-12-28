@@ -1538,7 +1538,7 @@ test('محرر نصوص التطبيق: مفاتيح ثابتة وحفظ فور�
   assert.match(app, /✏️ محرر نصوص التطبيق', '#\/texts'/);
   assert.match(app, /data-no-texts/);
   assert.match(app, /mrahi_text_overrides/);
-  assert.match(app, /BACKUP_SETTING_KEYS = \[.*'mrahi_text_overrides'.*'mrahi_lang'.*'mrahi_edit_unlock_permanent'\]/s);
+  assert.match(app, /BACKUP_SETTING_KEYS = \[.*'mrahi_text_overrides'.*'mrahi_edit_unlock_permanent'\]/s);
   assert.match(app, /normalizeTextOverrides\(localStorage\.getItem\('mrahi_text_overrides'\)/);
   // تعليمات الفحول في الدليل فقط لا قائمة الفحول
   assert.doesNotMatch(app, /الفحول = الذكور|لتحويل ذكر إلى فحل:/);
@@ -1708,9 +1708,10 @@ test('فتح التعديل دائم حتى الإيقاف اليدوي، بلا
   assert.match(guide, /الفتح الدائم يبقى بعد إغلاق التطبيق وفتحه/);
 });
 
-test('বাংলা كاملة وأعضاء راعي/مشرف/المالك واعتماد ومراسلة مترجمة', () => {
+test('الإدارة عربي فقط وبنغالية الراعي في صلاحياته الضيقة واعتماد مولود فقط', () => {
   const fs = require('node:fs');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const guide = fs.readFileSync(__dirname + '/../guide.js', 'utf8');
   const textsSrc = fs.readFileSync(__dirname + '/../texts.js', 'utf8');
   const registry = JSON.parse(textsSrc.slice(textsSrc.indexOf('['), textsSrc.lastIndexOf(']') + 1));
   assert.equal(registry.every(x => x.b && x.b.trim()), true);
@@ -1721,33 +1722,51 @@ test('বাংলা كاملة وأعضاء راعي/مشرف/المالك و�
   assert.equal(L.translateUiText('أنثى', registry, 'ar', 'bn').translated, true);
   assert.equal(L.translateUiText(female.b, registry, 'bn', 'ar').text, 'أنثى');
   assert.equal(L.translateUiText('نص مجهول تماماً', registry, 'ar', 'bn').translated, false);
-  assert.match(app, /id="langBn">বাংলা</);
-  assert.match(app, /id="langAr">العربية</);
-  assert.match(app, /document\.documentElement\.dir = lang === 'bn' \? 'ltr' : 'rtl'/);
-  assert.match(app, /mrahi_text_overrides_bn/);
-  assert.match(app, /translatePrintText/);
-  const members = L.normalizeMembers([{ id: '1', name: 'راعٍ', lang: 'bn', role: 'shepherd' }, { id: '2', name: 'مشرف', lang: 'ar', role: 'supervisor' }]);
-  assert.equal(L.memberCan(members[0], 'add'), true);
-  assert.equal(L.memberCan(members[0], 'edit'), true);
-  assert.equal(L.memberCan(members[0], 'delete'), false);
-  assert.equal(L.memberCan(members[0], 'admin'), false);
+  // لا مبدّل لغة للإدارة ولا لغة جهاز في النسخ الجديدة
+  assert.doesNotMatch(app, /id="langBn"|id="langAr"|setAppLang|mb_lang/);
+  assert.doesNotMatch(app, /BACKUP_SETTING_KEYS = \[[^\]]*'mrahi_lang'/);
+  assert.match(app, /localStorage\.removeItem\('mrahi_lang'\)/);
+  assert.match(app, /الإدارة عربي فقط/);
+  assert.match(guide, /الراعي وصلاحياته الضيقة/);
+  // اللغة بحسب الدور والمسار
+  const members = L.normalizeMembers([
+    { id: '1', name: 'راعٍ', lang: 'ar', role: 'shepherd', perms: { view: true, add: true, edit: true, delete: true, admin: true } },
+    { id: '2', name: 'مشرف', lang: 'bn', role: 'supervisor', perms: { view: true, add: true, edit: true, delete: false, admin: true } },
+  ]);
+  assert.equal(members[0].lang, 'bn');
+  assert.equal(members[1].lang, 'ar');
+  assert.deepEqual(members[0].perms, { view: true, add_newborn: true, notes: true, message: true, add: false, edit: false, delete: false, admin: false });
+  for (const act of ['view', 'add_newborn', 'notes', 'message']) assert.equal(L.memberCan(members[0], act), true, act);
+  for (const act of ['add', 'edit', 'delete', 'admin', 'owner']) assert.equal(L.memberCan(members[0], act), false, act);
   assert.equal(L.memberCan(members[1], 'admin'), true);
+  assert.equal(L.memberCan(members[1], 'delete'), false);
   assert.equal(L.memberCan(members[1], 'owner'), false);
   assert.equal(L.memberCan({ role: 'owner', is_active: true }, 'owner'), true);
+  assert.equal(L.routeLang(members[0], 'animals'), 'bn');
+  assert.equal(L.routeLang(members[0], 'notes'), 'bn');
+  assert.equal(L.routeLang(members[0], 'settings'), 'ar');
+  assert.equal(L.routeLang(members[0], 'finance'), 'ar');
+  assert.equal(L.routeLang(members[0], 'backup'), 'ar');
+  assert.equal(L.routeLang(members[1], 'animals'), 'ar');
+  assert.equal(L.shepherdRouteAllowed('animal'), true);
+  assert.equal(L.shepherdRouteAllowed('animal-edit'), false);
+  assert.equal(L.shepherdRouteAllowed('archive'), false);
+  // مولود فقط طلبًا معلّقًا، وطلب قديم غير مولود لا يُعتمد
+  assert.equal(L.isNewbornInsert('animals', { source: 'born', status: 'present', mother_id: 7, birth: '2026-12-28' }), true);
+  assert.equal(L.isNewbornInsert('animals', { source: 'purchased', status: 'present', mother_id: 7, birth: '2026-12-28' }), false);
+  assert.equal(L.isNewbornInsert('treatments', { source: 'born', status: 'present', mother_id: 7, birth: '2026-12-28' }), false);
+  assert.match(app, /الراعي يضيف المواليد فقط/);
+  assert.match(app, /طلب قديم ليس مولودًا/);
+  assert.match(app, /لا يدخل الأعداد قبل الاعتماد/);
+  assert.match(app, /طلب مولود الراعي لا يغلق الحمل قبل الاعتماد/);
+  assert.doesNotMatch(app, /أُرسل التعديل لاعتماد المشرف/);
   assert.match(app, /function screenMembers\(\)/);
   assert.match(app, /function screenMessages\(\)/);
   assert.match(app, /function screenApprovals\(\)/);
-  assert.match(app, /currentMember\(\)\.role === 'shepherd'/);
-  assert.match(app, /لا تدخل الأعداد والفلاتر قبل الاعتماد/);
   assert.match(app, /guardWrite\('delete'\)/);
   assert.match(app, /mrahi_approval_requests/);
   assert.match(app, /mrahi_messages_local/);
   assert.match(app, /mrahi_owner_pin_hash/);
   assert.match(app, /mb_pin/);
   assert.equal(L.normalizeMembers([{ id: '3', name: 'راعٍ', role: 'shepherd', pin_hash: 'abc' }])[0].pin_hash, 'abc');
-  assert.equal(L.memberCan({ role: 'shepherd', is_active: true, perms: { view: true, add: false, edit: true, delete: true, admin: true } }, 'add'), false);
-  assert.equal(L.memberCan({ role: 'shepherd', is_active: true, perms: { view: true, add: true, edit: true, delete: true, admin: true } }, 'delete'), false);
-  assert.equal(L.memberCan({ role: 'supervisor', is_active: true, perms: { view: true, add: true, edit: true, delete: false, admin: true } }, 'delete'), false);
-  assert.match(app, /pendingFakes/);
-  assert.match(app, /نسخة قديمة بلا لغة\/أعضاء/);
 });
