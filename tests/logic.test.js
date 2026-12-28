@@ -1931,8 +1931,16 @@ test('لغات الراعي الخمس: اتجاه وترجمة واجهة وم�
 test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتراك 101، استرجاع ودعوة', () => {
   const fs = require('node:fs');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
-  assert.equal(L.normalizeLiveMember({ member: { client_number: '101001', role: 'owner' } }).client_number, '101001');
-  assert.equal(L.normalizeLiveMember({ subscription_number: '101002', role: 'shepherd' }).client_number, '101002');
+  // رقم الاشتراك بسيط متسلسل من 101؛ المعرف الداخلي HL-... لا يُعرض أبداً
+  const owner101 = L.normalizeLiveMember({ member: { client_number: 'HL-XXXXXX-XXXXXX', subscription_number: 101, role: 'owner' }, subscription_number: 101 });
+  assert.equal(owner101.client_number, '101');
+  assert.equal(owner101.subscription_number, 101);
+  assert.equal(JSON.stringify(owner101).includes('HL-'), false);
+  assert.equal(L.normalizeLiveMember({ member: { client_number: 'HL-XXXXXX-XXXXXX', role: 'owner' } }).client_number, '');
+  assert.equal(L.normalizeLiveMember({ subscription_number: '102', role: 'shepherd' }).client_number, '102');
+  assert.match(app, /ترحيل 1\.0\.371/);
+  assert.match(app, /رقمك الاحتياطي لاسترجاع كلمة المرور/);
+  assert.equal(L.extractRecoveryCode({ backup_number: '10141' }), '10141');
   assert.equal(L.normalizeLiveMember({}), null);
   assert.equal(L.normalizeInviteCode({ invite: { code: 'ABC123' } }), 'ABC123');
   assert.equal(L.normalizePhone('0501234567'), '+966501234567');
@@ -1954,7 +1962,7 @@ test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتر�
   assert.match(app, /إنشاء حساب مالك جديد/);
   assert.match(app, /رقم الاشتراك/);
   assert.match(app, /يبدأ بـ101/);
-  assert.match(app, /رمز استرجاع كلمة المرور — يظهر مرة واحدة فقط/);
+  assert.match(app, /رقمك الاحتياطي لاسترجاع كلمة المرور — احفظه، يظهر مرة واحدة فقط/);
   assert.doesNotMatch(app, /دعوة مشرف أو راعٍ/); // 1.0.368 الدعوة ليست في واجهة العميل
   assert.match(app, /subscriptionBannerHtml/);
 });
