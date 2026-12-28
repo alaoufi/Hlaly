@@ -1881,10 +1881,12 @@
       var secs = Number(d.retry_after || d.retryAfter || 0);
       return 'محاولات كثيرة — توقّف مؤقتاً لحماية حسابك' + (secs > 0 ? '، حاول بعد ' + (secs >= 60 ? Math.ceil(secs / 60) + ' دقيقة' : secs + ' ثانية') : ' وحاول لاحقاً');
     }
+    // رسالة الخادم العربية المحددة أولاً: سبب التحديث اليدوي لا يُخفى خلف نص عام
+    if (d.message_ar) return d.message_ar;
     if (status === 401) return 'رقم الجوال أو كلمة المرور غير صحيحة';
     if (status === 409) return 'هذا الجوال مسجّل من قبل — سجّل الدخول أو استرجع كلمة المرور بالرقم الاحتياطي';
     if (status === 403) return 'غير مصرّح — تأكد من رمز الدعوة أو الرقم الاحتياطي';
-    if (d.message_ar) return d.message_ar;
+    if (status === 413) return 'التغييرات كثيرة دفعة واحدة — ستُقسَّم تلقائياً، حاول مرة أخرى';
     if (d.code === 'internet_disabled') return 'خيار الإنترنت مغلق — فعّله أولاً';
     if (status === 400) return 'تعذّر إتمام الطلب — راجع البيانات وحاول مرة أخرى';
     if (status >= 500) return 'الخدمة مشغولة الآن — حاول بعد قليل، ولم يُطبَّق شيء';
@@ -2022,7 +2024,7 @@
       birth_date: a.birth || null, mother_id: a.mother_id != null ? String(a.mother_id) : null,
       father_name: String(a.father_name || ''), pen_id: a.pen_id != null ? String(a.pen_id) : null,
       tag_color: String(a.tag_color || ''), tag_shape: String(a.tag_shape || ''),
-      purpose: String(a.purpose || a.designation || ''), notes: String(a.notes || ''),
+      purpose: String(a.purpose || a.designation || ''), notes: String(a.notes || '').slice(0, 4000),
       local_id: a.id != null ? String(a.id) : null, client_token: String(a.client_token || '') };
   }
   function livePenFields(p) {
@@ -2035,8 +2037,12 @@
     var since = String(input.cursor || ''), ops = [], maxTime = since;
     var add = function (entityType, row, fields) {
       var t = syncRowTime(row);
+      // أول رفع بعد استعادة نسخة حقيقية: سجلات قديمة بلا تواريخ لا تُسقَط
+      // بصمت؛ تدخل بإصدار ١ ما دام لا مؤشر سابق. بعد أول نجاح المؤشر يحكم.
+      if (!t && !since) t = '1970-01-01T00:00:01Z';
       if (!t || t <= since) return;
-      var version = Math.max(1, Math.floor(Date.parse(t) / 1000) || 1);
+      var parsed = Date.parse(t);
+      var version = Math.min(2000000000, Math.max(1, Math.floor(parsed / 1000) || 1));
       var entityId = deterministicUuid(entityType + ':' + (row.client_token || row.id) + ':' + (row.created_at || ''));
       ops.push({ op_id: deterministicUuid('op:' + entityId + ':' + version),
         device_seq: ops.length + 1, entity_type: entityType, entity_id: entityId,
@@ -2045,11 +2051,26 @@
       if (t > maxTime) maxTime = t;
     };
     (input.pens || []).forEach(function (p) {
-      add('pen', Object.assign({ updated_at: p.updated_at || input.pensUpdatedAt || '' }, p), livePenFields(p));
+      // حظيرة بلا تاريخ: أول رفع فقط، لا تُعاد كل ضغطة بتاريخ الآن
+      add('pen', p, livePenFields(p));
     });
     (input.animals || []).forEach(function (a) { add('animal', a, liveAnimalFields(a)); });
     ops.forEach(function (op, i) { op.device_seq = i + 1; });
     return { operations: ops, nextCursor: maxTime };
+  }
+  // تقسيم الدلتا دفعات بعدد وحجم معاً حتى لا يرفض الخادم أول رفع كبير
+  function chunkLiveOperations(ops, maxOps, maxBytes) {
+    var limitOps = Math.max(1, maxOps || 100), limitBytes = Math.max(1024, maxBytes || 120000);
+    var chunks = [], cur = [], curBytes = 2;
+    (ops || []).forEach(function (op) {
+      var b = JSON.stringify(op).length + 1;
+      if (cur.length && (cur.length >= limitOps || curBytes + b > limitBytes)) {
+        chunks.push(cur); cur = []; curBytes = 2;
+      }
+      cur.push(op); curBytes += b;
+    });
+    if (cur.length) chunks.push(cur);
+    return chunks;
   }
   function shepherdNewbornPayload(req, mother) {
     var o = (req && req.obj) || {};
@@ -2350,6 +2371,7 @@
     deterministicUuid: deterministicUuid,
     liveAnimalFields: liveAnimalFields,
     buildLiveOperations: buildLiveOperations,
+    chunkLiveOperations: chunkLiveOperations,
     shepherdNewbornPayload: shepherdNewbornPayload,
     deviceDeltaPlan: deviceDeltaPlan,
     syncItemDiffAr: syncItemDiffAr,
