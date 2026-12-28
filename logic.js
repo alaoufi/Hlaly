@@ -1854,15 +1854,9 @@
   function isValidPhone(phone) {
     return /^\+\d{8,15}$/.test(normalizePhone(phone));
   }
-  // كلمة مرور الحساب ٤ أرقام فقط (1.0.368): لا 1234 ولا تسلسل واضح ولا رقم مكرر
+  // كلمة مرور الحساب ٤ أرقام فقط، أيّ أربع خانات (قرار مالك 2026-12-29: لا تضييق)
   function isValidPin4(pin) {
-    var v = String(pin || '');
-    if (!/^[0-9]{4}$/.test(v)) return false;
-    if (/^(\d)\1{3}$/.test(v) || /^(\d\d)\1$/.test(v) || /^(\d)\1(\d)\2$/.test(v)) return false;
-    var d = v.split('').map(Number);
-    var diffs = [d[1]-d[0], d[2]-d[1], d[3]-d[2]];
-    if (diffs.every(function (x) { return x === diffs[0] && x !== 0; })) return false;
-    return ['2580','0852','0850','2581'].indexOf(v) === -1;
+    return /^[0-9]{4}$/.test(String(pin || ''));
   }
   function extractAuthToken(data) {
     var d = (data && typeof data === 'object') ? data : {};

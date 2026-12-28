@@ -2010,15 +2010,19 @@ test('توزيع القائمتين: ☰ إدارية بحتة و⋮ إدارة 
 });
 
 
-test('كلمة مرور الحساب ٤ أرقام فقط 1.0.368', () => {
+test('كلمة مرور الحساب ٤ أرقام فقط أيّ خانات وصفحة بسيطة 1.0.370', () => {
   const fs = require('node:fs');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
-  assert.equal(L.isValidPin4('7392'), true);
-  for (const bad of ['258', '25800', '1234', '4321', '1111', '0000', '25a0', '1212', '1122', '1357', '2580', '']) assert.equal(L.isValidPin4(bad), false, bad);
+  for (const ok of ['7392', '1234', '4321', '1111', '0000', '1212', '1122', '1357', '2580', '9665']) assert.equal(L.isValidPin4(ok), true, ok);
+  for (const bad of ['258', '25800', '25a0', '']) assert.equal(L.isValidPin4(bad), false, bad);
   assert.match(app, /id="live_password"[^>]*inputmode="numeric"[^>]*maxlength="4"/);
-  assert.match(app, /id="live_password_confirm"/);
+  assert.match(app, /id="live_phone"/);
+  assert.ok(!app.includes('id="live_name"'), 'no name field');
+  assert.ok(!app.includes('live_password_confirm'), 'no confirm field');
+  assert.ok(!app.includes('live_new_password_confirm'), 'no new confirm field');
+  assert.match(app, /id="live_recover_box" hidden/);
+  assert.match(app, /id="live_invite_box" hidden/);
   assert.match(app, /data-toggle-pass="live_password"/);
-  assert.match(app, /id="live_new_password"[^>]*inputmode="numeric"[^>]*maxlength="4"/);
   assert.ok(!app.includes('كلمة المرور ٨ أحرف'));
 });
 

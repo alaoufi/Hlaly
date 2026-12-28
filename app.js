@@ -8122,27 +8122,28 @@ function screenSync() {
           <button class="btn sm" id="recovery_saved">حفظته — إخفاؤه</button>
         </div></div>` : ''}`
     : `
-      <div class="muted">بجوالك وكلمة مرور ٤ أرقام فقط — بلا بريد وبلا رقم تحقق. لا تختر 1234 أو رقمًا مكررًا مثل 1111. ينشأ رقم اشتراكك (يبدأ بـ101) ودورك تلقائياً ويظهر أعلى الرئيسية والقائمة. خدمة الإنترنت مضمّنة في هذه النسخة التجريبية — لا تكتب أي عنوان.</div>
-      <div class="field"><label>الاسم (للحساب الجديد)</label><input class="input" id="live_name" autocomplete="name"></div>
+      <div class="muted">رقم جوالك وكلمة مرور ٤ أرقام فقط — أيّ أربع خانات تقبلها. بلا بريد وبلا رقم تحقق وبلا أي حقل آخر. ينشأ رقم اشتراكك (يبدأ بـ101) تلقائياً ويظهر أعلى الرئيسية والقائمة.</div>
       <div class="field"><label>رقم الجوال</label><input class="input" id="live_phone" dir="ltr" type="tel" autocomplete="username" placeholder="05xxxxxxxx"></div>
-      <div class="field"><label>كلمة المرور (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password">إظهار</button></div><div class="muted">٤ أرقام فقط، ولا 1234 ولا مكررة مثل 1111.</div></div>
-      <div class="field"><label>تأكيد كلمة المرور (للحساب الجديد والدعوة)</label><div style="display:flex;gap:6px"><input class="input" id="live_password_confirm" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password_confirm">إظهار</button></div></div>
+      <div class="field"><label>كلمة المرور (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password">إظهار</button></div></div>
       <div class="btn-row" style="flex-wrap:wrap">
         <button class="btn sm" id="live_register">إنشاء حساب مالك جديد</button>
         <button class="btn sm outline" id="live_login">عندي حساب — تسجيل الدخول</button>
       </div>
-      <div style="border-top:1px solid #ddd;padding-top:10px;margin-top:12px">
+      <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap">
+        <button type="button" class="btn sm outline" id="live_show_recover">نسيت كلمة المرور؟</button>
+        <button type="button" class="btn sm outline" id="live_show_invite">عندي رمز دعوة</button>
+      </div>
+      <div id="live_invite_box" hidden style="border-top:1px solid #ddd;padding-top:10px;margin-top:12px">
         <div class="li-title">عندي رمز دعوة من المالك (مشرف/راعٍ)</div>
-        <div class="muted">اكتب جوالك وكلمة مرور ٤ أرقام وتأكيدها فوق، ثم رمز الدعوة هنا:</div>
+        <div class="muted">اكتب جوالك وكلمة مرورك ٤ أرقام فوق، ثم رمز الدعوة هنا:</div>
         <div class="field"><label>رمز الدعوة</label><input class="input" id="live_invite_code" dir="ltr" autocomplete="off"></div>
         <button class="btn sm outline" id="live_accept_invite">قبول الدعوة وإنشاء حسابي</button>
       </div>
-      <div style="border-top:1px solid #ddd;padding-top:10px;margin-top:12px">
+      <div id="live_recover_box" hidden style="border-top:1px solid #ddd;padding-top:10px;margin-top:12px">
         <div class="li-title">نسيت كلمة المرور؟</div>
         <div class="muted">برمز الاسترجاع الذي ظهر لك مرة واحدة عند التسجيل. اكتب جوالك فوق، ثم:</div>
         <div class="field"><label>رمز الاسترجاع</label><input class="input" id="live_recovery_code" dir="ltr" autocomplete="off"></div>
         <div class="field"><label>كلمة مرور جديدة (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_new_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_new_password">إظهار</button></div></div>
-        <div class="field"><label>تأكيد كلمة المرور الجديدة</label><div style="display:flex;gap:6px"><input class="input" id="live_new_password_confirm" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="new-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_new_password_confirm">إظهار</button></div></div>
         <button class="btn sm outline" id="live_recover">استرجاع كلمة المرور</button>
       </div>`;
   view().innerHTML = `
@@ -8189,37 +8190,39 @@ function screenSync() {
     input.type = input.type === 'password' ? 'text' : 'password';
     btn.textContent = input.type === 'password' ? 'إظهار' : 'إخفاء'; input.focus();
   }));
-  ['live_password','live_password_confirm','live_new_password','live_new_password_confirm'].forEach(id => {
+  ['live_password','live_new_password'].forEach(id => {
     const input = $(id); if (input) input.addEventListener('input', () => { input.value = input.value.replace(/[^0-9]/g, '').slice(0, 4); });
   });
-  const needPhonePass = (minPass) => {
+  const needPhonePass = () => {
     const phone = val('live_phone');
     if (!MrahiLogic.isValidPhone(phone)) { toast('اكتب رقم جوال صحيحاً مثل 05xxxxxxxx'); return null; }
     const password = $('live_password').value;
-    if (!validPin4(password)) { toast('كلمة المرور ٤ أرقام فقط، ولا 1234 ولا مكررة مثل 1111'); return null; }
-    if (minPass && $('live_password_confirm').value !== password) { toast('تأكيد كلمة المرور غير مطابق'); return null; }
+    if (!validPin4(password)) { toast('كلمة المرور ٤ أرقام فقط'); return null; }
     return { phone, password };
   };
+  const showBox = (btnId, boxId) => { const b = $(btnId); if (b) b.addEventListener('click', () => { const box = $(boxId); if (box) box.hidden = !box.hidden; }); };
+  showBox('live_show_recover', 'live_recover_box');
+  showBox('live_show_invite', 'live_invite_box');
   const register = $('live_register');
   if (register) register.addEventListener('click', async () => {
-    const c = needPhonePass(true); if (!c) return;
+    const c = needPhonePass(); if (!c) return;
     toast('انتظر لحظات… جارٍ إنشاء حسابك');
-    try { doneAccount(await hlalyApi.registerOwner(val('live_name'), c.phone, c.password)); }
+    try { doneAccount(await hlalyApi.registerOwner('', c.phone, c.password)); }
     catch (e) { toast('تعذّر إنشاء الحساب: ' + ((e && e.message) || e), 6500); }
   });
   const login = $('live_login');
   if (login) login.addEventListener('click', async () => {
-    const c = needPhonePass(false); if (!c) return;
+    const c = needPhonePass(); if (!c) return;
     toast('انتظر لحظات… جارٍ تسجيل الدخول');
     try { doneAccount(await hlalyApi.login(c.phone, c.password)); }
     catch (e) { toast('تعذّر تسجيل الدخول: ' + ((e && e.message) || e), 6500); }
   });
   const accept = $('live_accept_invite');
   if (accept) accept.addEventListener('click', async () => {
-    const c = needPhonePass(true); if (!c) return;
+    const c = needPhonePass(); if (!c) return;
     if (!val('live_invite_code')) { toast('اكتب رمز الدعوة الذي وصلك من المالك'); return; }
     toast('انتظر لحظات… جارٍ قبول الدعوة');
-    try { doneAccount(await hlalyApi.acceptInvite(val('live_invite_code'), val('live_name'), c.phone, c.password)); }
+    try { doneAccount(await hlalyApi.acceptInvite(val('live_invite_code'), '', c.phone, c.password)); }
     catch (e) { toast('تعذّر قبول الدعوة: ' + ((e && e.message) || e), 6500); }
   });
   const recover = $('live_recover');
@@ -8227,8 +8230,7 @@ function screenSync() {
     const phone = val('live_phone');
     if (!MrahiLogic.isValidPhone(phone)) { toast('اكتب رقم جوالك فوق أولاً'); return; }
     if (!val('live_recovery_code')) { toast('اكتب رمز الاسترجاع الذي حفظته عند التسجيل'); return; }
-    if (!validPin4($('live_new_password').value)) { toast('كلمة المرور الجديدة ٤ أرقام فقط، ولا 1234 ولا مكررة مثل 1111'); return; }
-    if ($('live_new_password_confirm').value !== $('live_new_password').value) { toast('تأكيد كلمة المرور الجديدة غير مطابق'); return; }
+    if (!validPin4($('live_new_password').value)) { toast('كلمة المرور الجديدة ٤ أرقام فقط'); return; }
     toast('انتظر لحظات… جارٍ استرجاع كلمة المرور');
     try { doneAccount(await hlalyApi.recover(phone, val('live_recovery_code'), $('live_new_password').value)); }
     catch (e) { toast('تعذّر الاسترجاع: ' + ((e && e.message) || e), 6500); }
