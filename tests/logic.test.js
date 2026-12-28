@@ -1723,7 +1723,7 @@ test('الإدارة عربي فقط وبنغالية الراعي في صلاح
   assert.equal(L.translateUiText(female.b, registry, 'bn', 'ar').text, 'أنثى');
   assert.equal(L.translateUiText('نص مجهول تماماً', registry, 'ar', 'bn').translated, false);
   // لا مبدّل لغة للإدارة ولا لغة جهاز في النسخ الجديدة
-  assert.doesNotMatch(app, /id="langBn"|id="langAr"|setAppLang|mb_lang/);
+  assert.doesNotMatch(app, /id="langBn"|id="langAr"|setAppLang/);
   assert.doesNotMatch(app, /BACKUP_SETTING_KEYS = \[[^\]]*'mrahi_lang'/);
   assert.match(app, /localStorage\.removeItem\('mrahi_lang'\)/);
   assert.match(app, /الإدارة عربي فقط/);
@@ -1896,4 +1896,34 @@ test('ربط API الحي: حمولة مولود الراعي وخطة تطبي�
   assert.equal(L.deviceDeltaPlan({ species: 'goat', sex: 'male', mother_tag: '99' }, [mother]).mother, null);
   assert.equal(L.deviceDeltaPlan({ note_ar: 'مريضة' }, []).action, 'add_note');
   assert.equal(L.deviceDeltaPlan({}, []).action, 'unknown');
+});
+
+test('لغات الراعي الخمس: اتجاه وترجمة واجهة وملاحظات ورسائل مع الأصل', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.deepEqual(L.SHEPHERD_LANGS.map(x => x.k), ['bn', 'hi', 'am', 'ur', 'so']);
+  assert.equal(L.langDir('ur'), 'rtl');
+  for (const lang of ['bn', 'hi', 'am', 'so']) assert.equal(L.langDir(lang), 'ltr');
+  assert.equal(L.langDir('ar'), 'rtl');
+  for (const lang of ['bn', 'hi', 'am', 'ur', 'so']) {
+    const out = L.translateUiText('الحظيرة مريضة اليوم', [], 'ar', lang);
+    assert.equal(out.translated, true, lang);
+    assert.ok(!out.text.includes('الحظيرة'), lang);
+    const back = L.translateUiText(out.text, [], lang, 'ar');
+    assert.ok(back.text.includes('الحظيرة'), lang + ' back: ' + back.text);
+    assert.ok(L.textOverridePairs([{ k: 'x', d: 'الحظيرة', b: 'খামার' }], {}, {}, lang).length > 0, lang);
+  }
+  // الإدارة عربي فقط مهما كانت لغة العضو
+  assert.equal(L.routeLang({ role: 'supervisor', lang: 'ur' }, 'notes'), 'ar');
+  assert.equal(L.routeLang({ role: 'owner', lang: 'hi' }, 'home'), 'ar');
+  assert.equal(L.routeLang({ role: 'shepherd', lang: 'ur' }, 'notes'), 'ur');
+  assert.equal(L.routeLang({ role: 'shepherd', lang: 'so' }, 'sync'), 'ar');
+  // لغة الراعي تُحفظ، والمشرف عربي قسراً، والرسائل تحفظ لغتي الطرفين والأصل
+  assert.equal(L.normalizeMembers([{ id: '1', name: 'أ', role: 'shepherd', lang: 'am' }])[0].lang, 'am');
+  assert.equal(L.normalizeMembers([{ id: '2', name: 'ب', role: 'supervisor', lang: 'ur' }])[0].lang, 'ar');
+  const msg = L.normalizeMessages([{ id: 'm', from_id: '1', to_id: 'owner', text: 'x', from_lang: 'hi', to_lang: 'ar' }])[0];
+  assert.equal(msg.from_lang, 'hi');
+  assert.match(app, /mb_lang/);
+  assert.match(app, /أسماء البهائم لا تُترجم/);
+  assert.match(app, /langDir/);
 });

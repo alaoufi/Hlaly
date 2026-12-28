@@ -347,13 +347,14 @@ function toast(m, ms) { const t = document.createElement('div'); t.className = '
    لا مبدّل لغة للجهاز؛ اللغة مشتقة مركزياً من الدور والشاشة.
    التطبيق محلي بلا خادم، والمراسلة بين أجهزة تحتاج قرار خادم ومزامنة. */
 let _routeLang = 'ar';
-function appLang() { return _routeLang === 'bn' ? 'bn' : 'ar'; }
+function appLang() { return MrahiLogic.isShepherdLang(_routeLang) ? _routeLang : 'ar'; }
 function setRouteLang(lang) {
-  _routeLang = lang === 'bn' ? 'bn' : 'ar';
+  _routeLang = MrahiLogic.isShepherdLang(lang) ? lang : 'ar';
   document.documentElement.lang = _routeLang;
-  document.documentElement.dir = _routeLang === 'bn' ? 'ltr' : 'rtl';
+  document.documentElement.dir = MrahiLogic.langDir(_routeLang); // اردو RTL وغيرها LTR
   _textPairs = null;
 }
+const shepherdLangLabel = (lang) => (MrahiLogic.SHEPHERD_LANGS.find(x => x.k === lang) || {}).label || 'বাংলা';
 function loadMembers() { try { return MrahiLogic.normalizeMembers(localStorage.getItem('mrahi_members_local') || '[]'); } catch (e) { return []; } }
 function saveMembers(list) { guardWrite('admin'); try { localStorage.setItem('mrahi_members_local', JSON.stringify(MrahiLogic.normalizeMembers(list))); } catch (e) {} if (typeof scheduleMirrorBackup === 'function') scheduleMirrorBackup(); }
 function loadMessages() { try { return MrahiLogic.normalizeMessages(localStorage.getItem('mrahi_messages_local') || '[]'); } catch (e) { return []; } }
@@ -412,7 +413,7 @@ function guardWrite(act) {
   if (!MrahiLogic.memberCan(m, act)) throw new Error('ليست لديك صلاحية ' + ({ add: 'الإضافة', add_newborn: 'إضافة مولود', notes: 'الملاحظات', message: 'المراسلة', edit: 'التعديل', delete: 'الحذف', admin: 'الإدارة' }[act] || act) + ' — راجع المالك');
 }
 function translatePrintText(text) {
-  if (appLang() !== 'bn') return text;
+  if (appLang() === 'ar') return text;
   return String(text || '').split('\n').map(line => MrahiLogic.applyTextOverrides(line, textPairs())).join('\n');
 }
 
@@ -1922,9 +1923,9 @@ function render() {
   const { name, arg } = parseHash();
   const cur = currentMember();
   if (cur.role === 'shepherd' && !MrahiLogic.shepherdRouteAllowed(name)) {
-    setRouteLang('bn');
+    setRouteLang(MrahiLogic.memberLang(cur));
     if (location.hash !== '#/home') { setHash('#/home'); }
-    toast('এই বিভাগটি আপনার অনুমতির মধ্যে নেই');
+    toast(MrahiLogic.translateUiText('مشكلة', TEXT_REGISTRY(), 'ar', MrahiLogic.memberLang(cur)).text);
     if (name !== 'home') return;
   }
   setRouteLang(MrahiLogic.routeLang(cur, name));
@@ -2670,7 +2671,7 @@ async function makeFilterPdf(title, filterDesc, rows, ageDir) {
     const c = document.createElement('canvas'); c.width = 1240; c.height = 1754;
     const x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
     x.fillStyle = '#AFD6AA'; x.fillRect(0, 0, c.width, 110);
-    x.direction = appLang() === 'bn' ? 'ltr' : 'rtl'; x.textAlign = appLang() === 'bn' ? 'left' : 'right'; x.fillStyle = '#1b3a1b'; x.font = 'bold 44px sans-serif';
+    x.direction = MrahiLogic.langDir(appLang()); x.textAlign = MrahiLogic.langDir(appLang()) === 'ltr' ? 'left' : 'right'; x.fillStyle = '#1b3a1b'; x.font = 'bold 44px sans-serif';
     x.fillText((appLang() === 'bn' ? 'Halali — ' : 'حلالي — ') + title, appLang() === 'bn' ? 60 : 1180, 72);
     x.font = '30px sans-serif'; x.fillStyle = '#222';
     lines.slice(start, start + perPage).forEach((line, i) => x.fillText(line, appLang() === 'bn' ? 60 : 1180, 170 + i * 36, 1120));
@@ -5508,7 +5509,7 @@ function screenSettingsMenu() {
     حلالي — تطبيق محلّي • بياناتك على جهازك${ver}</div>`;
   const trialCard = window.MRAH_TRIAL ? `<div class="card" data-no-texts="1" style="background:#fff8e1;border:1px solid #e0a800"><div class="li-title">🧪 نسخة تجريبية بجانب الحالية</div><div class="li-sub">معرّف مستقل وبيانات مستقلة — لا تمس التطبيق الحالي. استورد نسختك الاحتياطية الحقيقية من «النسخ الاحتياطي»، وخيار الإنترنت مغلق افتراضياً.</div></div>` : '';
   const langCard = `<div class="card" data-no-texts="1"><div class="li-title">👤 العضو الحالي: ${esc(currentMember().name)}</div>
-    <div class="li-sub">الإدارة عربي فقط. বাংলা للراعي وحده في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله.</div>
+    <div class="li-sub">الإدارة عربي فقط. لغة الراعي (हिन्दी/አማርኛ/اردو/Soomaali/বাংলا) له وحده في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله.</div>
     ${currentMember().id !== 'owner' ? '<div class="btn-row" style="margin-top:8px"><button class="btn sm outline" id="backOwner">الرجوع للمالك</button></div>' : ''}
     </div>`;
   renderMenuScreen('settings', cats, trialCard + langCard + mapCard + topUpdate, allMenuCats());
@@ -7376,8 +7377,8 @@ function noteModal(n) {
         if (n) { const { error } = await sb.from('mrahi_notes').update({ title, detail }).eq('id', n.id); if (error) throw error; }
         else {
           const cur = currentMember();
-          const tt = cur.role === 'shepherd' ? MrahiLogic.translateUiText(title, TEXT_REGISTRY(), 'bn', 'ar', loadTextOverrides(), loadBnTextOverrides()) : { text: '', translated: false };
-          const td = cur.role === 'shepherd' && detail ? MrahiLogic.translateUiText(detail, TEXT_REGISTRY(), 'bn', 'ar', loadTextOverrides(), loadBnTextOverrides()) : { text: '', translated: false };
+          const tt = cur.role === 'shepherd' ? MrahiLogic.translateUiText(title, TEXT_REGISTRY(), MrahiLogic.memberLang(cur), 'ar', loadTextOverrides(), loadBnTextOverrides()) : { text: '', translated: false };
+          const td = cur.role === 'shepherd' && detail ? MrahiLogic.translateUiText(detail, TEXT_REGISTRY(), MrahiLogic.memberLang(cur), 'ar', loadTextOverrides(), loadBnTextOverrides()) : { text: '', translated: false };
           const { error } = await sb.from('mrahi_notes').insert({ title, detail, author_id: cur.id, author_name: cur.name, lang: cur.lang, translated_title: tt.translated ? tt.text : '', translated_detail: td.translated ? td.text : '' });
           if (error) throw error;
         }
@@ -7438,7 +7439,7 @@ function screenMembers() {
   const permAr = { view: 'اطلاع الحظيرة', add_newborn: 'إضافة مولود باعتماد', notes: 'ملاحظات', message: 'مراسلة', add: 'إضافة بهائم', edit: 'تعديل', delete: 'حذف', admin: 'إدارة' };
   const card = (m) => `<div class="card" style="margin:8px 0">
       <div class="li-title">${esc(m.name)} ${cur.id === m.id ? '• العضو الحالي' : ''}</div>
-      <div class="li-sub">${m.lang === 'bn' ? 'বাংলা' : 'العربية'} • ${roleAr[m.role] || m.role} • ${m.is_active ? 'مفعّل' : 'معطّل'}</div>
+      <div class="li-sub">${m.role === 'shepherd' ? shepherdLangLabel(m.lang) : 'العربية'} • ${roleAr[m.role] || m.role} • ${m.is_active ? 'مفعّل' : 'معطّل'}</div>
       <div class="li-sub">الصلاحيات: ${Object.keys(permAr).filter(k => m.perms[k]).map(k => permAr[k]).join('، ') || 'لا شيء'}</div>
       <div class="btn-row" style="margin-top:6px">
         ${m.is_active ? `<button class="btn sm outline" data-mswitch="${esc(m.id)}">الدخول بهذا العضو</button>` : ''}
@@ -7447,7 +7448,7 @@ function screenMembers() {
         <button class="btn sm danger" data-mdel="${esc(m.id)}">حذف</button>
       </div></div>`;
   view().innerHTML = `<div class="card"><h3>👥 الأعضاء والصلاحيات</h3>
-      <div class="muted">الإدارة عربي فقط. الراعي وحده বাংলা في صلاحياته فقط: يطّلع على الحظيرة، يضيف المواليد طلبًا معلّقًا باعتماد المشرف أو المالك قبل دخول الأعداد والفلاتر، ويرسل ملاحظاته ورسائله. لا تعديل بهائم ولا حذف ولا إدارة ولا مالية ولا نسخ للراعي. الأعضاء على هذا الجهاز؛ المراسلة بين أجهزة تحتاج خادم حسابات ومزامنة.</div>
+      <div class="muted">الإدارة عربي فقط. الراعي وحده بلغته (हिन्दी/አማርኛ/اردو/Soomaali/বাংলا) في صلاحياته فقط: يطّلع على الحظيرة، يضيف المواليد طلبًا معلّقًا باعتماد المشرف أو المالك قبل دخول الأعداد والفلاتر، ويرسل ملاحظاته ورسائله. لا تعديل بهائم ولا حذف ولا إدارة ولا مالية ولا نسخ للراعي. الأعضاء على هذا الجهاز؛ المراسلة بين أجهزة تحتاج خادم حسابات ومزامنة.</div>
       <div class="li-sub" style="margin-top:6px">العضو الحالي: ${esc(cur.name)} (الإدارة بالعربية)</div>
       <div class="btn-row" style="margin-top:8px">
         <button class="btn sm" id="m_add">➕ إضافة عضو</button>
@@ -7495,10 +7496,13 @@ function memberModal(m) {
   openModal(m ? 'تعديل عضو' : 'إضافة عضو', `
     ${fInput('اسم العضو', 'mb_name', m && m.name)}
     <div class="field"><label>رمز الدخول بهذا العضو ${m && m.pin_hash ? '(اتركه فارغًا للإبقاء على الحالي)' : '(6 أرقام أو أكثر)'}</label><input class="input" id="mb_pin" type="password" inputmode="numeric" autocomplete="new-password"></div>
-    <div class="muted" style="margin:6px 0">اللغة بحسب الدور: المشرف والإدارة بالعربية فقط، والراعي বাংলা في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله فقط.</div>
+    <div class="muted" style="margin:6px 0">اللغة بحسب الدور: المشرف والإدارة بالعربية فقط، والراعي بلغته المختارة في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله فقط. اردو من اليمين لليسار وغيرها من اليسار لليمين، وأسماء البهائم لا تُترجم.</div>
     <div class="field"><label>الدور</label><select id="mb_role">
       <option value="shepherd" ${!m || m.role === 'shepherd' ? 'selected' : ''}>راعي</option>
       <option value="supervisor" ${m && m.role === 'supervisor' ? 'selected' : ''}>مشرف</option></select></div>
+    <div class="field"><label>لغة الراعي</label><select id="mb_lang">
+      ${MrahiLogic.SHEPHERD_LANGS.map(x => `<option value="${x.k}" ${((m && m.lang) || 'bn') === x.k ? 'selected' : ''}>${x.label}</option>`).join('')}
+    </select></div>
     <div class="li-sub">صلاحيات المشرف (الراعي ثابت: اطلاع الحظيرة + إضافة مولود باعتماد + ملاحظات ورسائل فقط)</div>
     ${chk('view', 'عرض')}${chk('add', 'إضافة')}${chk('edit', 'تعديل')}${chk('delete', 'حذف')}${chk('admin', 'إدارة')}
     <button class="btn" id="mb_save" style="margin-top:8px">حفظ العضو</button>`, () => {
@@ -7518,7 +7522,7 @@ function memberModal(m) {
       if (pin && m && currentMember().role !== 'owner') { toast('تغيير رمز عضو موجود للمالك فقط'); return; }
       if ((!m || !m.pin_hash) && pin.length < 6) { toast('ضع رمز دخول للعضو 6 أرقام أو أكثر حتى لا يدخل غيره باسمه'); return; }
       if (pin && pin.length < 6) { toast('رمز العضو 6 أرقام أو أكثر'); return; }
-      const member = { id: m ? m.id : ('m' + Date.now().toString(36)), name, lang: role === 'shepherd' ? 'bn' : 'ar', role, is_active: m ? m.is_active : true, perms: nextPerms, pin_hash: pin ? await pinHash(pin) : ((m && m.pin_hash) || '') };
+      const member = { id: m ? m.id : ('m' + Date.now().toString(36)), name, lang: role === 'shepherd' ? document.getElementById('mb_lang').value : 'ar', role, is_active: m ? m.is_active : true, perms: nextPerms, pin_hash: pin ? await pinHash(pin) : ((m && m.pin_hash) || '') };
       const list = loadMembers();
       saveMembers(m ? list.map(x => x.id === m.id ? member : x) : list.concat([member]));
       closeModal(); applyCurrentMember(); toast('تم حفظ العضو'); screenMembers();
@@ -7537,7 +7541,7 @@ function screenMessages() {
       ${!m.was_translated && m.from_lang !== m.to_lang ? '<div class="li-sub">تعذّرت الترجمة الفورية، يظهر الأصل كما هو.</div>' : ''}
     </div>`;
   view().innerHTML = `<div class="card"><h3>💬 مراسلة الأعضاء</h3>
-      <div class="muted">ترجمة فورية بين العربية وবাংলা مع إظهار الأصل والترجمة، وتُحفظ الرسائل وتدخل النسخ الاحتياطية. المراسلة على هذا الجهاز؛ بين أجهزة تحتاج خادم حسابات ومزامنة.</div>
+      <div class="muted">ترجمة فورية بين العربية ولغة الراعي (हिन्दी/አማርኛ/اردو/Soomaali/বাংলا) مع إظهار الأصل والترجمة دائماً، وأسماء البهائم لا تُترجم، وتُحفظ الرسائل وتدخل النسخ الاحتياطية. المراسلة على هذا الجهاز؛ بين أجهزة تحتاج خادم حسابات ومزامنة.</div>
       ${others.length ? `<div class="field" style="margin-top:8px"><label>إلى العضو</label><select id="msg_to">${others.map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${m.role === 'shepherd' ? 'راعي' : m.role === 'supervisor' ? 'مشرف' : 'المالك'})</option>`).join('')}</select></div>
       <textarea class="input" id="msg_text" rows="3" style="width:100%" placeholder="اكتب رسالتك"></textarea>
       <button class="btn" id="msg_send" style="margin-top:8px">إرسال مع الترجمة الفورية</button>`

@@ -561,6 +561,125 @@
     });
     return out;
   }
+  // لغات الراعي (قرار مالك 2026-12-28): हिन्दी، አማርኛ، اردو، Soomaali،
+  // বাংলা. الإدارة عربي فقط. اردو RTL وغيرها LTR. لا ترجمة أسماء بهائم:
+  // الترجمة مطابقة مقاطع واجهة/عبارات كاملة بحدود كلمات فقط.
+  var SHEPHERD_LANGS = [
+    { k: 'bn', label: 'বাংলা', dir: 'ltr' },
+    { k: 'hi', label: 'हिन्दी', dir: 'ltr' },
+    { k: 'am', label: 'አማርኛ', dir: 'ltr' },
+    { k: 'ur', label: 'اردو', dir: 'rtl' },
+    { k: 'so', label: 'Soomaali', dir: 'ltr' },
+  ];
+  function isShepherdLang(lang) {
+    return SHEPHERD_LANGS.some(function (x) { return x.k === lang; });
+  }
+  function langDir(lang) {
+    var found = SHEPHERD_LANGS.filter(function (x) { return x.k === lang; })[0];
+    return found ? found.dir : 'rtl'; // العربية والأوردو RTL
+  }
+  // [عربي, বাংলা, हिन्दी, አማርኛ, اردو, Soomaali]
+  var SHEPHERD_PHRASES = [
+    ['حلالي','হালালি','हलाली','ሀላሊ','حلالی','Xalaali'],
+    ['الحلال','পশু','पशु','ከብት','مویشی','Xoolaha'],
+    ['الحظيرة','খামার','बाड़ा','ጋጣ','باڑہ','Xerada'],
+    ['موجود كله','সব উপস্থিত','सभी मौजूद','ሁሉም አለ','تمام موجود','Dhammaan way joogaan'],
+    ['بالحظيرة','খামারে','बाड़े में','በጋጣ ውስጥ','باڑے میں','Xerada ku jira'],
+    ['تابع لأمه','মায়ের সাথে','माँ के साथ','ከእናቱ ጋር','ماں کے ساتھ','Hooyadiis la socda'],
+    ['تابعة لأمها','মায়ের সাথে','माँ के साथ','ከእናቷ ጋር','ماں کے ساتھ','Hooyadeed la socda'],
+    ['مجموع المواليد','মোট নবজাতক','कुल नवजात','ጠቅላላ አዲስ የተወለዱ','کل نوزائیدہ','Wadarta dhalashada'],
+    ['المواليد','নবজাতক','नवजात','አዲስ የተወለዱ','نوزائیدہ','Dhalashada'],
+    ['مولود','নবজাতক','नवजात','አዲስ የተወለደ','نوزائیدہ','Dhalasho'],
+    ['إضافة مولود','নবজাতক যোগ করুন','नवजात जोड़ें','አዲስ የተወለደ ጨምር','نوزائیدہ شامل کریں','Ku dar dhalasho'],
+    ['صلاحياتي','আমার অনুমতি','मेरी अनुमतियाँ','ፈቃዶቼ','میری اجازتیں','Ogolaanshahayga'],
+    ['دفتر الملاحظات','নোটের খাতা','नोटबुक','ማስታወሻ ደብተር','نوٹس کی کتاب','Buugga qoraallada'],
+    ['ملاحظاتي','আমার নোট','मेरे नोट','ማስታወሻዎቼ','میرے نوٹس','Qoraalladayda'],
+    ['ملاحظة','নোট','नोट','ማስታወሻ','نوٹ','Qoraal'],
+    ['مراسلة الأعضاء','সদস্যদের বার্তা','सदस्यों को संदेश','አባላትን ማግኘት','ارکان کو پیغام','Farriin xubnaha'],
+    ['الرسائل','বার্তা','संदेश','መልእክቶች','پیغامات','Farriimaha'],
+    ['رسالة','বার্তা','संदेश','መልእክት','پیغام','Farriin'],
+    ['إرسال','পাঠান','भेजें','ላክ','بھیجیں','Dir'],
+    ['حفظ','সংরক্ষণ','सहेजें','አስቀምጥ','محفوظ کریں','Kaydi'],
+    ['إلغاء','বাতিল','रद्द करें','ሰርዝ','منسوخ','Jooji'],
+    ['رجوع','ফিরে যান','वापस','ተመለስ','واپس','Noqo'],
+    ['الرجوع للمالك','মালিকের কাছে ফিরুন','मालिक पर वापस','ወደ ባለቤቱ ተመለስ','مالک کی طرف واپس','U noqo milkiilaha'],
+    ['المالك','মালিক','मालिक','ባለቤት','مالک','Milkiilaha'],
+    ['راعي','রাখাল','चरवाहा','እረኛ','چرواہا','Ari-jir'],
+    ['مشرف','তত্ত্বাবধায়ক','पर्यवेक्षक','ተቆጣጣሪ','نگران','Kormeeraha'],
+    ['إبل','উট','ऊँट','ግመል','اونٹ','Geel'],
+    ['غنم','ভেড়া','भेड़','በግ','بھیڑ','Ido'],
+    ['ماعز','ছাগল','बकरी','ፍየል','بکری','Riyo'],
+    ['بقر','গরু','गाय','ላም','گائے','Lo'],
+    ['أنثى','মাদী','मादा','ሴት','مادہ','Dheddig'],
+    ['ذكر','নর','नर','ወንድ','نر','Lab'],
+    ['فحل','প্রজনন পুরুষ','प्रजनन नर','ወንድ አራቢ','نسل کش نر','Awr'],
+    ['الأم','মা','माँ','እናት','ماں','Hooyada'],
+    ['الرقم','নম্বর','नंबर','ቁጥር','نمبر','Lambarka'],
+    ['الاسم','নাম','नाम','ስም','نام','Magaca'],
+    ['العمر','বয়স','उम्र','እድሜ','عمر','Da’da'],
+    ['النوع','ধরন','प्रकार','አይነት','قسم','Nooca'],
+    ['الجنس','লিঙ্গ','लिंग','ጾታ','جنس','Jinsiga'],
+    ['تاريخ الميلاد','জন্ম তারিখ','जन्म तिथि','የትውልድ ቀን','پیدائش کی تاریخ','Taariikhda dhalashada'],
+    ['الحالة','অবস্থা','स्थिति','ሁኔታ','حالت','Xaaladda'],
+    ['موجودة','উপস্থিত','मौजूद','አለች','موجود','Way joogtaa'],
+    ['مباعة','বিক্রি হয়েছে','बेची गई','ተሽጣለች','فروخت شدہ','Waa la iibiyay'],
+    ['نافقة','মারা গেছে','मर गई','ሞታለች','مر گئی','Way dhimatay'],
+    ['مريضة','অসুস্থ','बीमार','ታምማለች','بیمار','Way xanuunsan tahay'],
+    ['مريض','অসুস্থ','बीमार','ታምሟል','بیمار','Wuu xanuunsan yahay'],
+    ['العلاج','চিকিৎসা','इलाज','ሕክምና','علاج','Daawaynta'],
+    ['التطعيم','টিকা','टीका','ክትባት','ٹیکہ','Tallaalka'],
+    ['الماء','পানি','पानी','ውሃ','پانی','Biyaha'],
+    ['العلف','খাদ্য','चारा','ምግብ','چارہ','Cuntada xoolaha'],
+    ['التبن','খড়','भूसा','ገለባ','بھوسا','Cawska'],
+    ['الحليب','দুধ','दूध','ወተት','دودھ','Caanaha'],
+    ['الولادة','প্রসব','प्रसव','ወሊድ','پیدائش','Dhalmada'],
+    ['اليوم','আজ','आज','ዛሬ','آج','Maanta'],
+    ['غدا','আগামীকাল','कल','ነገ','کل','Berri'],
+    ['غداً','আগামীকাল','कल','ነገ','کل','Berri'],
+    ['الآن','এখন','अभी','አሁን','ابھی','Hadda'],
+    ['السلام عليكم','আসসালামু আলাইকুম','अस्सलामु अलैकुम','ሰላም ለእናንተ ይሁን','السلام علیکم','Asalaamu calaykum'],
+    ['صباح الخير','শুভ সকাল','सुप्रभात','ምድረ ሰላም','صبح بخیر','Subax wanaagsan'],
+    ['مساء الخير','শুভ সন্ধ্যা','शुभ संध्या','ምሽት ሰላም','شام بخیر','Fiid wanaagsan'],
+    ['شكرا','ধন্যবাদ','धन्यवाद','አመሰግናለሁ','شکریہ','Mahadsanid'],
+    ['شكراً','ধন্যবাদ','धन्यवाद','አመሰግናለሁ','شکریہ','Mahadsanid'],
+    ['من فضلك','দয়া করে','कृपया','እባክዎ','براہ کرم','Fadlan'],
+    ['انتبه','সাবধান','ध्यान दें','ተጠንቀቅ','دھیان دیں','Ka digtoonow'],
+    ['تم','হয়ে গেছে','हो गया','ተፈጽሟል','ہو گیا','Waa dhammaaday'],
+    ['نعم','হ্যাঁ','हाँ','አዎ','ہاں','Haa'],
+    ['لا','না','नहीं','አይ','نہیں','Maya'],
+    ['جيد','ভালো','अच्छा','ጥሩ','اچھا','Wanaagsan'],
+    ['مشكلة','সমস্যা','समस्या','ችግር','مسئلہ','Dhibaato'],
+    ['افتح','খুলুন','खोलें','ክፈት','کھولیں','Fur'],
+    ['أغلق','বন্ধ করুন','बंद करें','ዝጋ','بند کریں','Xir'],
+    ['نظف','পরিষ্কার করুন','साफ करें','አጽዳ','صاف کریں','Nadiifi'],
+    ['أطعم','খাওয়ান','खिलाएं','መግብ','کھلائیں','Quudi'],
+    ['اسق','পানি দিন','पानी दें','ውሃ ስጥ','پانی دیں','Biyo sii'],
+    ['اتصل بي','আমাকে ফোন করুন','मुझे कॉल करें','ደውልልኝ','مجھے کال کریں','I soo wac'],
+    ['تعال','আসুন','आइए','ና','آئیں','Kaalay'],
+    ['انتظر','অপেক্ষা করুন','प्रतीक्षा करें','ጠብቅ','انتظار کریں','Sug'],
+    ['ابحث برقم/وسم/شريحة/اسم البهيمة','নম্বর/ট্যাগ/চিপ/পশুর নামে খুঁজুন','नंबर/टैग/चिप/पशु नाम से खोजें','በቁጥር/መለያ/ቺፕ/የከብት ስም ፈልግ','نمبر/ٹیگ/چپ/جانور کے نام سے تلاش کریں','Ku raadi lambar/cal­amad/chip/magaca xayawaanka'],
+    ['اطلاع الحظيرة، إضافة مولود باعتماد المشرف أو المالك، وإرسال ملاحظاتي ورسائلي.','খামার দেখা, তত্ত্বাবধায়ক বা মালিকের অনুমোদনে নবজাতক যোগ করা, এবং আমার নোট ও বার্তা পাঠানো।','बाड़ा देखना, पर्यवेक्षक या मालिक की मंज़ूरी से नवजात जोड़ना, और मेरे नोट व संदेश भेजना।','ጋጣውን ማየት፣ በተቆጣጣሪ ወይም በባለቤት ፈቃድ አዲስ የተወለደ መጨመር፣ እና ማስታወሻዎቼንና መልእክቶቼን መላክ።','باڑہ دیکھنا، نگران یا مالک کی منظوری سے نوزائیدہ شامل کرنا، اور میرے نوٹس اور پیغامات بھیجنا۔','Fiirinta xerada, ku darista dhalasho ogolaanshaha kormeeraha ama milkiilaha, iyo dirista qoraalladayda iyo farriimahayga.'],
+    ['اكتب رسالتك','আপনার বার্তা লিখুন','अपना संदेश लिखें','መልእክትዎን ይጻፉ','اپنا پیغام لکھیں','Qor farriintaada'],
+    ['إرسال مع الترجمة الفورية','তাৎক্ষণিক অনুবাদসহ পাঠান','तुरंत अनुवाद के साथ भेजें','ከፈጣን ትርጉም ጋር ላክ','فوری ترجمے کے ساتھ بھیجیں','Ku dir turjumaad degdeg ah'],
+    ['لا رسائل بعد.','এখনও কোনো বার্তা নেই।','अभी कोई संदेश नहीं।','እስካሁን መልእክት የለም።','ابھی کوئی پیغام نہیں۔','Weli farriimo ma jiraan.'],
+    ['اعتُمد طلبك','আপনার অনুরোধ অনুমোদিত হয়েছে','आपका अनुरोध मंज़ूर हुआ','ጥያቄዎ ተቀባይነት አግኝቷል','آپ کی درخواست منظور ہوئی','Codsigaaga waa la oggolaaday'],
+    ['رُفض طلبك','আপনার অনুরোধ প্রত্যাখ্যাত হয়েছে','आपका अनुरोध अस्वीकृत हुआ','ጥያቄዎ ውድቅ ተደርጓል','آپ کی درخواست مسترد ہوئی','Codsigaaga waa la diiday'],
+    ['طلب إضافة مولود','নবজাতক যোগের অনুরোধ','नवजात जोड़ने का अनुरोध','አዲስ የተወለደ የመጨመር ጥያቄ','نوزائیدہ شامل کرنے کی درخواست','Codsi ku darista dhalasho'],
+    ['بانتظار الاعتماد','অনুমোদনের অপেক্ষায়','मंज़ूरी की प्रतीक्षा में','ፈቃድ በመጠባበቅ ላይ','منظوری کے انتظار میں','Sugaya ogolaansho'],
+    ['تسجيل الدخول','লগ ইন','लॉग इन','ግባ','لاگ ان','Soo gal'],
+    ['البريد','ইমেইল','ईमेल','ኢሜይል','ای میل','Iimayl'],
+    ['كلمة المرور','পাসওয়ার্ড','पासवर्ड','የይለፍ ቃል','پاس ورڈ','Furaha sirta'],
+    ['إرسال للمالك','মালিকের কাছে পাঠান','मालिक को भेजें','ወደ ባለቤቱ ላክ','مالک کو بھیجیں','U dir milkiilaha'],
+    ['إرسال للمالك عبر النت','ইন্টারনেটে মালিকের কাছে পাঠান','इंटरनेट से मालिक को भेजें','በኢንተርኔት ወደ ባለቤቱ ላክ','انٹرنیٹ سے مالک کو بھیجیں','Internetka ugu dir milkiilaha'],
+    ['بحث','খুঁজুন','खोजें','ፈልግ','تلاش','Raadi'],
+    ['الكل','সব','सभी','ሁሉም','سب','Dhammaan'],
+    ['تفاصيل','বিস্তারিত','विवरण','ዝርዝር','تفصیل','Faahfaahin'],
+    ['العنوان','শিরোনাম','शीर्षक','ርዕስ','عنوان','Cinwaanka'],
+    ['إضافة ملاحظة','নোট যোগ করুন','नोट जोड़ें','ማስታወሻ ጨምር','نوٹ شامل کریں','Ku dar qoraal'],
+    ['لا ملاحظات بعد.','এখনও কোনো নোট নেই।','अभी कोई नोट नहीं।','እስካሁን ማስታወሻ የለም።','ابھی کوئی نوٹ نہیں۔','Weli qoraallo ma jiraan.'],
+  ];
+  var LANG_INDEX = { ar: 0, bn: 1, hi: 2, am: 3, ur: 4, so: 5 };
+
   function textOverridePairs(registry, overrides, bnOverrides, lang) {
     var ov = normalizeTextOverrides(overrides, registry, 'ar');
     var bov = normalizeTextOverrides(bnOverrides, registry, 'bn');
@@ -568,6 +687,12 @@
       return (registry || []).map(function (x) {
         return { key: x.k, from: x.d, to: bov[x.k] != null ? bov[x.k] : (x.b || x.d) };
       }).filter(function (x) { return x.from && x.to && x.from !== x.to; })
+        .sort(function (a, b) { return b.from.length - a.from.length; });
+    }
+    if (isShepherdLang(lang)) {
+      var idx = LANG_INDEX[lang];
+      return SHEPHERD_PHRASES.map(function (p) { return { from: p[0], to: p[idx] }; })
+        .filter(function (x) { return x.from && x.to && x.from !== x.to; })
         .sort(function (a, b) { return b.from.length - a.from.length; });
     }
     return (registry || []).filter(function (x) { return ov[x.k] != null; })
@@ -590,27 +715,24 @@
   }
   // ترجمة فورية بين العربية والبنغالية من سجل النصوص وقاموس عبارات الحظيرة.
   // تعيد translated=false عند تعذرها فيبقى الأصل ويُبيَّن ذلك للمستخدم.
-  var FARM_PHRASES = [
-    ['السلام عليكم','আসসালামু আলাইকুম'],['صباح الخير','শুভ সকাল'],['مساء الخير','শুভ সন্ধ্যা'],
-    ['شكرا','ধন্যবাদ'],['شكراً','ধন্যবাদ'],['من فضلك','দয়া করে'],['انتبه','সাবধান'],
-    ['الماء','পানি'],['العلف','খাদ্য'],['التبن','খড়'],['الحظيرة','খামার'],['البهيمة','পশু'],
-    ['مريضة','অসুস্থ'],['مريض','অসুস্থ'],['العلاج','চিকিৎসা'],['التطعيم','টিকা'],
-    ['اليوم','আজ'],['غدا','আগামীকাল'],['غداً','আগামীকাল'],['الآن','এখন'],
-    ['تم','হয়ে গেছে'],['نعم','হ্যাঁ'],['لا','না'],['جيد','ভালো'],['مشكلة','সমস্যা'],
-    ['الولادة','প্রসব'],['الحليب','দুধ'],['البيع','বিক্রি'],['الشراء','কেনা'],
-    ['افتح','খুলুন'],['أغلق','বন্ধ করুন'],['نظف','পরিষ্কার করুন'],['أطعم','খাওয়ান'],
-    ['اسق','পানি দিন'],['اتصل بي','আমাকে ফোন করুন'],['تعال','আসুন'],['انتظر','অপেক্ষা করুন']
-  ];
+  var FARM_PHRASES = SHEPHERD_PHRASES.map(function (p) { return [p[0], p[1]]; });
   function translateUiText(text, registry, fromLang, toLang, arOverrides, bnOverrides) {
     var s = String(text == null ? '' : text);
     if (!s.trim() || fromLang === toLang) return { text: s, translated: false };
     var pairs = [];
-    (registry || []).forEach(function (x) {
-      var ar = (arOverrides && arOverrides[x.k]) || x.d;
-      var bn = (bnOverrides && bnOverrides[x.k]) || x.b || '';
-      if (ar && bn) pairs.push(fromLang === 'bn' ? { from: bn, to: ar } : { from: ar, to: bn });
-    });
-    FARM_PHRASES.forEach(function (p) { pairs.push(fromLang === 'bn' ? { from: p[1], to: p[0] } : { from: p[0], to: p[1] }); });
+    if (fromLang === 'bn' || toLang === 'bn') {
+      (registry || []).forEach(function (x) {
+        var ar = (arOverrides && arOverrides[x.k]) || x.d;
+        var bn = (bnOverrides && bnOverrides[x.k]) || x.b || '';
+        if (ar && bn) pairs.push(fromLang === 'bn' ? { from: bn, to: ar } : { from: ar, to: bn });
+      });
+    }
+    var fi = LANG_INDEX[fromLang], ti = LANG_INDEX[toLang];
+    if (fi != null && ti != null) {
+      SHEPHERD_PHRASES.forEach(function (p) {
+        if (p[fi] && p[ti] && p[fi] !== p[ti]) pairs.push({ from: p[fi], to: p[ti] });
+      });
+    }
     pairs.sort(function (a, b) { return b.from.length - a.from.length; });
     var out = applyTextOverrides(s, pairs);
     if (out !== s) return { text: out, translated: true };
@@ -622,7 +744,7 @@
       while (idx >= 0) {
         var before = idx ? out[idx - 1] : ' ';
         var after = out[idx + p.from.length] || ' ';
-        if (!/[\u0600-\u06FF\u0980-\u09FF]/.test(before) && !/[\u0600-\u06FF\u0980-\u09FF]/.test(after)) {
+        if (!/[\u0600-\u06FF\u0980-\u09FF\u0900-\u097F\u1200-\u137F]/.test(before) && !/[\u0600-\u06FF\u0980-\u09FF\u0900-\u097F\u1200-\u137F]/.test(after)) {
           out = out.slice(0, idx) + p.to + out.slice(idx + p.from.length); changed = true; break;
         }
         idx = out.indexOf(p.from, idx + 1);
@@ -633,11 +755,11 @@
   // قرار مالك 2026-12-28: الإدارة عربي فقط، وবাংলা للراعي وحده في
   // اطلاع الحظيرة وإضافة مولود وملاحظاته/رسائله فقط. اللغة مشتقة من
   // الدور لا اختيار جهاز، وصلاحيات الراعي سقف ضيق لا تتجاوزه خانات.
-  function memberLang(member) { return member && member.role === 'shepherd' ? 'bn' : 'ar'; }
+  function memberLang(member) { return member && member.role === 'shepherd' && isShepherdLang(member.lang) ? member.lang : (member && member.role === 'shepherd' ? 'bn' : 'ar'); }
   var SHEPHERD_ROUTES = ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages'];
   function shepherdRouteAllowed(route) { return SHEPHERD_ROUTES.indexOf(route) >= 0; }
   function routeLang(member, route) {
-    return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? 'bn' : 'ar';
+    return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? memberLang(member) : 'ar';
   }
   function isNewbornInsert(key, obj) {
     return key === 'animals' && !!obj && obj.source === 'born' && obj.status === 'present'
@@ -653,7 +775,7 @@
         : (role0 === 'supervisor' ? { view: true, add: true, edit: true, delete: true, admin: true } : {});
       return {
         id: String(m.id), name: String(m.name).trim().slice(0, 80),
-        lang: role0 === 'shepherd' ? 'bn' : 'ar',
+        lang: role0 === 'shepherd' ? (isShepherdLang(m.lang) ? m.lang : 'bn') : 'ar',
         role: role0,
         is_active: m.is_active !== false, pin_hash: String(m.pin_hash || '').slice(0,128),
         perms: role0 === 'shepherd'
@@ -686,7 +808,7 @@
     return src.filter(function (m) { return m && m.id && m.from_id && m.to_id && String(m.text || '').trim(); }).slice(-1000).map(function (m) {
       return { id: String(m.id), from_id: String(m.from_id), to_id: String(m.to_id),
         text: String(m.text).slice(0, 2000), translated: String(m.translated || '').slice(0, 2000),
-        from_lang: m.from_lang === 'bn' ? 'bn' : 'ar', to_lang: m.to_lang === 'bn' ? 'bn' : 'ar',
+        from_lang: isShepherdLang(m.from_lang) ? m.from_lang : 'ar', to_lang: isShepherdLang(m.to_lang) ? m.to_lang : 'ar',
         was_translated: !!m.was_translated, at: String(m.at || '') };
     });
   }
@@ -2087,6 +2209,10 @@
     normalizeMembers: normalizeMembers,
     memberCan: memberCan,
     memberLang: memberLang,
+    SHEPHERD_LANGS: SHEPHERD_LANGS,
+    isShepherdLang: isShepherdLang,
+    langDir: langDir,
+    SHEPHERD_PHRASES: SHEPHERD_PHRASES,
     SHEPHERD_ROUTES: SHEPHERD_ROUTES,
     shepherdRouteAllowed: shepherdRouteAllowed,
     routeLang: routeLang,
