@@ -138,18 +138,18 @@ function countIncludeMales() { try { return localStorage.getItem('mrahi_count_ma
 function countIncludeSires() { try { return localStorage.getItem('mrahi_count_sires') !== '0'; } catch (e) { return true; } }
 // خيار: إظهار المواليد غير المحتسَبة (تتبع أمّها) في قائمة الحلال أيضاً، لا فقط استبعادها من رقم «في الحظيرة». الافتراضي: تظهر.
 function showUncountedInList() { try { return localStorage.getItem('mrahi_show_uncounted') !== '0'; } catch (e) { return true; } }
-// قفل التعديل/الحذف: حماية إضافية للأمان — مقفول افتراضياً حتى تفتحه بنفسك لفترة محدّدة.
+// قفل التعديل/الحذف: حماية إضافية للأمان — مقفول افتراضياً حتى يفتحه المالك دائماً.
+// الفتح الدائم يبقى بعد إغلاق التطبيق وفتحه، ولا ينتهي إلا بإيقافه يدوياً من التحكم والإدارة.
+// يدخل النسخ والاستعادة ضمن إعدادات النسخة، فتعود الحالة كما كانت عند أخذها.
 // لا يمنع «الإضافة» إطلاقاً — فقط تعديل/حذف بيانات موجودة (يُطبَّق مركزياً في dbUpdate/dbDelete).
-const EDIT_UNLOCK_KEY = 'mrahi_edit_unlock_until';
+const EDIT_UNLOCK_KEY = 'mrahi_edit_unlock_permanent';
+const EDIT_UNLOCK_LEGACY_KEY = 'mrahi_edit_unlock_until';
 function isEditLocked() {
-  try { const until = parseInt(localStorage.getItem(EDIT_UNLOCK_KEY) || '0', 10); return !(until && Date.now() < until); }
+  try { return localStorage.getItem(EDIT_UNLOCK_KEY) !== '1'; }
   catch (e) { return true; }   // أي خطأ ⇒ مقفول (آمن افتراضياً)
 }
-function editUnlockRemainingMs() {
-  try { const until = parseInt(localStorage.getItem(EDIT_UNLOCK_KEY) || '0', 10); return Math.max(0, until - Date.now()); } catch (e) { return 0; }
-}
-function unlockEditFor(minutes) { try { localStorage.setItem(EDIT_UNLOCK_KEY, String(Date.now() + minutes * 60000)); } catch (e) {} }
-function lockEditNow() { try { localStorage.removeItem(EDIT_UNLOCK_KEY); } catch (e) {} }
+function unlockEditPermanently() { try { localStorage.setItem(EDIT_UNLOCK_KEY, '1'); localStorage.removeItem(EDIT_UNLOCK_LEGACY_KEY); } catch (e) {} }
+function lockEditNow() { try { localStorage.removeItem(EDIT_UNLOCK_KEY); localStorage.removeItem(EDIT_UNLOCK_LEGACY_KEY); } catch (e) {} }
 // ترتيب عرض قوائم الحلال ظاهر فوق كل قائمة (لا مخفياً بالإعدادات فقط):
 // الرقم/العمر/تاريخ الترقيم/تاريخ الانضمام/عدد الإنجاب/تاريخ الإدخال + اتجاه تصاعدي/تنازلي، ويُحفظ اختيار المستخدم
 const SORT_MODES = [{ k: 'code', ar: 'الرقم' }, { k: 'age', ar: 'العمر' }, { k: 'code_date', ar: 'تاريخ الترقيم' }, { k: 'joined_date', ar: 'تاريخ الانضمام للحظيرة' }, { k: 'offspring', ar: 'عدد الإنجاب' }, { k: 'entry', ar: 'تاريخ الإدخال' }];
@@ -302,7 +302,7 @@ function countedFixModal(ids, target) {
     document.getElementById('countedFixGo').addEventListener('click', async (e) => {
       const btn = e.currentTarget, box = document.getElementById('countedFixResult');
       if (!can('animals', 'edit')) { toast('ليست لديك صلاحية التعديل'); return; }
-      if (isEditLocked()) { toast('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة ثم أعد المحاولة'); return; }
+      if (isEditLocked()) { toast('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة ثم أعد المحاولة'); return; }
       // إعادة تحقق لحظية: المجموعة ما زالت متناقضة بنفس الأعضاء قبل أي نسخة أو تعديل
       const fresh = countedAnomalies().find(g => g.length === ids.length && g.every(a => ids.includes(a.id)));
       if (!fresh) { box.innerHTML = '<div class="card" style="background:#ffebee">⛔ تغيّرت البيانات وزال التنبيه — لم يُنفَّذ شيء.</div>'; return; }
@@ -1370,7 +1370,7 @@ async function dbInsert(key, obj) {
 function lockedError(msg) { const e = new Error(msg); e.locked = true; return e; }
 // bypassLock: تستخدمها فقط تحديثات «إضافة» ضمنية (تسجيل ولادة/سونار/إجهاض/مكتبة تلقائية) — كل تعديل/حذف حقيقي يُقفل افتراضياً
 async function dbUpdate(key, id, obj, bypassLock) {
-  if (!bypassLock && isEditLocked()) throw lockedError('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
+  if (!bypassLock && isEditLocked()) throw lockedError('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة');
   if (key === 'animals' && obj) {
     const rec = C.animals.find(x => MrahiLogic.sameAnimalId(x.id, id));
     normalizeAnimalWrite(obj, rec);
@@ -1407,7 +1407,7 @@ async function dbUpdate(key, id, obj, bypassLock) {
   }
 }
 async function dbDelete(key, id) {
-  if (isEditLocked()) throw lockedError('🔒 الحذف مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
+  if (isEditLocked()) throw lockedError('🔒 الحذف مقفول — افتحه من أيقونة ⋮ أعلى الشاشة');
   await trashSnap(key, id, 'delete'); const { error } = await sb.from(TABLES[key]).delete().eq('id', id); if (error) throw error;
   if (Array.isArray(C[key])) C[key] = C[key].filter(x => x.id !== id); _relCache = null; markDataChanged();
 }
@@ -1462,7 +1462,7 @@ function editLogEntityLink(tbl, recId) {
 // التراجع يعيد الحقل مباشرةً لقيمته القديمة ثم يحذف سطر السجل نفسه (لا يمرّ عبر dbUpdate/logFieldChanges) —
 // فلا يُضاف سطر جديد يوثّق التراجع، بل يختفي السطر المُتراجَع عنه كأن التعديل لم يكن.
 async function revertEditLogEntry(logId) {
-  if (isEditLocked()) throw lockedError('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة');
+  if (isEditLocked()) throw lockedError('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة');
   const { data } = await sb.from('mrahi_edit_log').select('*').eq('id', logId);
   const entry = (data && data[0]) || null;
   if (!entry) throw new Error('سجل غير موجود');
@@ -3351,7 +3351,7 @@ async function mediaAddFiles(animalId, files, kind) {
   }
 }
 async function mediaDeleteOne(id) {
-  if (isEditLocked()) { toast('🔒 الحذف مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة'); return false; }
+  if (isEditLocked()) { toast('🔒 الحذف مقفول — افتحه من أيقونة ⋮ أعلى الشاشة'); return false; }
   return await guard(async () => { await sb.from('mrahi_media').delete().eq('id', id); });
 }
 // تسجيل صوتي مباشر داخل التطبيق (بدل فتح تطبيق تسجيل خارجي) — يشارك _media لضمان إيقافه عند أي تنقّل
@@ -3423,7 +3423,7 @@ function bindEditLogRevertButtons(box, afterRevert) {
   box.querySelectorAll('[data-editlogopen]').forEach(el => el.addEventListener('click', () => openAnimalCard(el.dataset.editlogopen)));
   box.querySelectorAll('[data-editrevert]').forEach(b => b.addEventListener('click', async (e) => {
     e.stopPropagation();
-    if (isEditLocked()) { toast('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة'); return; }
+    if (isEditLocked()) { toast('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة'); return; }
     if (!await confirm2('التراجع عن هذا التغيير يعيد الحقل إلى قيمته السابقة فقط (لا يمسّ أي حقل آخر)، ويُحذف هذا السطر من السجل. متابعة؟')) return;
     const ok = await guard(async () => { await revertEditLogEntry(parseInt(b.dataset.editrevert, 10)); });
     if (ok) { toast('تم التراجع'); await loadAll(); afterRevert(); }
@@ -5360,7 +5360,7 @@ function screenGuide(arg) {
 }
 
 /* ===== النسخ الاحتياطي (تصدير) ===== */
-const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag', 'mrahi_text_overrides'];
+const BACKUP_SETTING_KEYS = ['mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders', 'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals', 'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts', 'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag', 'mrahi_text_overrides', 'mrahi_edit_unlock_permanent'];
 function snapshot(kind) {
   const settings = {};
   BACKUP_SETTING_KEYS.forEach(k => { try { const v = localStorage.getItem(k); if (v != null) settings[k] = v; } catch (e) {} });
@@ -5592,7 +5592,7 @@ function screenBackup() {
     const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
     if (!f) return;
     if (!isAdmin()) { toast('الاستعادة للمدير فقط (تستبدل بيانات المزرعة)'); return; }
-    if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
+    if (isEditLocked()) { toast('🔒 الاستعادة مقفولة — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
     let p; try { p = JSON.parse(await f.text()); } catch (e) { toast('ملف تالف أو غير صالح'); return; }
     if (!p || !Array.isArray(p.animals)) { toast('هذا الملف ليس نسخة احتياطية من حلالي'); return; }
     if (!await confirm2(`استعادة هذا الملف (${p.animals.length} بهيمة) ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟`, { danger: true })) return;
@@ -5777,6 +5777,8 @@ async function applyRestorePayload(p) {
       if (Array.isArray(p.tips)) { await delChecked('mrahi_tips'); for (const n of p.tips) { const { error } = await sb.from('mrahi_tips').insert(stripIds(n, ['id'])); if (error) throw new Error('تعذّرت استعادة نصيحة: ' + (error.message || error)); } }
       if (p.settings && typeof p.settings === 'object') {
         BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
+        // حالة قفل التعديل من النسخة نفسها: فتح دائم إن وُجد، ونسخة قديمة بلا المفتاح تعود مقفولة
+        try { if (p.settings.mrahi_edit_unlock_permanent !== '1') localStorage.removeItem('mrahi_edit_unlock_permanent'); localStorage.removeItem('mrahi_edit_unlock_until'); } catch (e) {}
         _terms = null;
         try { localStorage.setItem('mrahi_text_overrides', JSON.stringify(MrahiLogic.normalizeTextOverrides(localStorage.getItem('mrahi_text_overrides') || '{}', TEXT_REGISTRY()))); _textPairs = null; } catch (e) {}
         // تنبيهات لبهائم محددة: أعد تعيين أرقامها، وما لا يوجد في النسخة يُحذف من النطاق
@@ -5837,7 +5839,7 @@ async function restoreBackup(id) {
   const bk = C.backups.find(x => x.id === id);
   if (!bk || !bk.payload) { toast('النسخة غير موجودة'); return; }
   if (!isAdmin()) { toast('الاستعادة للمدير فقط (تستبدل بيانات المزرعة)'); return; }
-  if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
+  if (isEditLocked()) { toast('🔒 الاستعادة مقفولة — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
   if (!await confirm2('استعادة هذه النسخة ستستبدل بيانات المزرعة الحالية بالكامل. متابعة؟')) return;
   const ok = await applyRestorePayload(bk.payload);
   if (ok) { toast(restoreSuccessText()); setHash('#/home'); render(); }
@@ -5872,7 +5874,7 @@ async function refreshFsBackupList() {
 // استعادة من ملف محفوظ على الجهاز
 async function restoreFromFsFile(name) {
   if (!isAdmin()) { toast('الاستعادة للمدير فقط (تستبدل بيانات المزرعة)'); return; }
-  if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
+  if (isEditLocked()) { toast('🔒 الاستعادة مقفولة — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
   const txt = await readBackupFileSmart(name);
   if (!txt) { toast('تعذّرت قراءة الملف'); return; }
   let p; try { p = JSON.parse(txt); } catch (e) { toast('ملف تالف أو غير صالح'); return; }
@@ -6572,7 +6574,7 @@ function screenConflicts() {
   { const bb = document.getElementById('cf_bulk'); if (bb) bb.addEventListener('click', async () => {
     const box = document.getElementById('cf_bulk_result');
     if (!can('animals', 'edit')) { toast('ليست لديك صلاحية التعديل'); return; }
-    if (isEditLocked()) { toast('🔒 التعديل مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة ثم أعد المحاولة'); return; }
+    if (isEditLocked()) { toast('🔒 التعديل مقفول — افتحه من أيقونة ⋮ أعلى الشاشة ثم أعد المحاولة'); return; }
     const prev = MrahiLogic.bulkTagPreview(C.animals, OWNER_TAG);
     if (!prev.toChange.length) { toast('كل الترقيم أصفر عريض أصلاً'); screenConflicts(); return; }
     const warn = prev.conflictGroups.length ? `\nبعد التوحيد ${prev.conflictGroups.length} مجموعة تعارض (${prev.conflictAnimals} بهيمة) بنفس الرقم والشكل واللون — راجعها بعد التنفيذ في فحص التعارضات.` : '';
@@ -6609,32 +6611,27 @@ function screenConflicts() {
 }
 
 /* ===== التحكّم والإدارة — قفل التعديل/الحذف للأمان ===== */
-const EDIT_LOCK_DURATIONS = [5, 15, 30, 60];   // دقائق — رقائق اختيار جاهزة
 function screenControl() {
   const locked = isEditLocked();
-  const remain = editUnlockRemainingMs();
-  const remainTxt = remain > 0 ? Math.ceil(remain / 60000) + ' دقيقة' : '';
   view().innerHTML = `
     <div class="card" style="text-align:center">
       <div style="font-size:2.6rem">${locked ? '🔒' : '🔓'}</div>
-      <h3 style="margin:4px 0">${locked ? 'التعديل والحذف مقفولان الآن' : 'التعديل والحذف مفتوحان مؤقّتاً'}</h3>
+      <h3 style="margin:4px 0">${locked ? 'التعديل والحذف مقفولان الآن' : 'التعديل والحذف مفتوحان دائماً'}</h3>
       <div class="muted">${locked
         ? 'الإضافة (بهيمة/تطعيم/علاج/تلقيح جديد…) تبقى مسموحة دائماً — القفل يشمل التعديل والحذف فقط.'
-        : `يُقفل تلقائياً بعد ${remainTxt}، أو الآن بالزر أدناه.`}</div>
+        : 'يبقى مفتوحاً بعد إغلاق التطبيق وفتحه، ولا يُقفل إلا إذا أوقفته بنفسك بالزر أدناه.'}</div>
     </div>
     ${locked ? `
-    <div class="card"><h3>🔓 فتح التعديل مؤقّتاً</h3>
-      <div class="muted" style="font-size:.85rem;margin-bottom:8px">اختر مدة — يُقفل تلقائياً بعدها بلا تدخّل منك.</div>
-      <div class="chips">${EDIT_UNLOCK_DURATIONS_CHIPS()}</div></div>`
-      : `<button class="btn danger" id="lockNowBtn" style="margin-top:4px">🔒 قفل الآن</button>`}
+    <div class="card"><h3>🔓 فتح التعديل دائماً</h3>
+      <div class="muted" style="font-size:.85rem;margin-bottom:8px">يبقى التعديل والحذف مفتوحين دائماً حتى توقفه يدوياً، بلا مؤقت.</div>
+      <button class="btn" id="unlockPermanentBtn" style="width:100%">🔓 فتح دائم</button></div>`
+      : `<button class="btn danger" id="lockNowBtn" style="margin-top:4px;width:100%">🔒 إيقاف الفتح الدائم وقفل الآن</button>`}
     <div class="muted" style="font-size:.8rem;margin-top:14px;text-align:center">🔐 حماية إضافية على جهازك — لا علاقة لها بحسابات أو إنترنت.</div>`;
-  view().querySelectorAll('[data-unlockmin]').forEach(c => c.addEventListener('click', () => {
-    unlockEditFor(parseInt(c.dataset.unlockmin, 10));
-    toast(`فُتح التعديل ${c.dataset.unlockmin} دقيقة`); screenControl();
-  }));
-  const lb = document.getElementById('lockNowBtn'); if (lb) lb.addEventListener('click', () => { lockEditNow(); toast('🔒 قُفل التعديل'); screenControl(); });
+  const ub = document.getElementById('unlockPermanentBtn');
+  if (ub) ub.addEventListener('click', () => { unlockEditPermanently(); toast('🔓 فُتح التعديل دائماً حتى توقفه'); screenControl(); scheduleMirrorBackup(); });
+  const lb = document.getElementById('lockNowBtn');
+  if (lb) lb.addEventListener('click', () => { lockEditNow(); toast('🔒 أُوقف الفتح الدائم وقُفل التعديل'); screenControl(); scheduleMirrorBackup(); });
 }
-function EDIT_UNLOCK_DURATIONS_CHIPS() { return EDIT_LOCK_DURATIONS.map(m => `<span class="chip" data-unlockmin="${m}">${m} دقيقة</span>`).join(''); }
 
 /* ===== إعدادات الحظيرة — نقطة دخول واحدة موحّدة، مبوّبة حسب الموضوع ===== */
 function screenHerdSettings() {
@@ -7181,7 +7178,7 @@ async function screenTrash() {
         </div></div>`).join('') : '<div class="center-empty">السلة فارغة.</div>');
   view().querySelectorAll('[data-rest]').forEach(b => b.addEventListener('click', () => restoreTrash(list.find(x => String(x.id) === b.dataset.rest))));
   view().querySelectorAll('[data-perm]').forEach(b => b.addEventListener('click', async () => {
-    if (isEditLocked()) { toast('🔒 الحذف مقفول مؤقّتاً — افتحه من أيقونة ⋮ أعلى الشاشة'); return; }
+    if (isEditLocked()) { toast('🔒 الحذف مقفول — افتحه من أيقونة ⋮ أعلى الشاشة'); return; }
     if (!await confirm2('حذف نهائي لا يمكن التراجع عنه إطلاقاً. متأكّد؟')) return;
     const ok = await guard(async () => { const { error } = await sb.from('mrahi_trash').delete().eq('id', parseInt(b.dataset.perm, 10)); if (error) throw error; });
     if (ok) { toast('تم الحذف النهائي'); screenTrash(); }
@@ -7189,7 +7186,7 @@ async function screenTrash() {
 }
 async function restoreTrash(t) {
   if (!t) return;
-  if (isEditLocked()) { toast('🔒 الاستعادة مقفولة مؤقّتاً — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
+  if (isEditLocked()) { toast('🔒 الاستعادة مقفولة — افتحها من أيقونة ⋮ أعلى الشاشة'); return; }
   const data = Object.assign({}, t.data); delete data.id; delete data.created_at;
   if (t.tbl === 'animals' && data.status === 'present' && codeColorBlocked([data], t.action === 'edit' ? t.rec_id : null)) return;
   const ok = await guard(async () => {

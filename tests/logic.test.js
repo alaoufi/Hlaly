@@ -1537,7 +1537,7 @@ test('محرر نصوص التطبيق: مفاتيح ثابتة وحفظ فور�
   assert.match(app, /✏️ محرر نصوص التطبيق', '#\/texts'/);
   assert.match(app, /data-no-texts/);
   assert.match(app, /mrahi_text_overrides/);
-  assert.match(app, /BACKUP_SETTING_KEYS = \[.*'mrahi_text_overrides'\]/s);
+  assert.match(app, /BACKUP_SETTING_KEYS = \[.*'mrahi_text_overrides', 'mrahi_edit_unlock_permanent'\]/s);
   assert.match(app, /normalizeTextOverrides\(localStorage\.getItem\('mrahi_text_overrides'\)/);
   // تعليمات الفحول في الدليل فقط لا قائمة الفحول
   assert.doesNotMatch(app, /الفحول = الذكور|لتحويل ذكر إلى فحل:/);
@@ -1690,4 +1690,19 @@ test('مراجعة شاملة: بالغ غير محتسب بإعداد ليس ت
   assert.match(app, /bulkOp === 'mate'\) cands = cands\.filter\(a => a\.sex === 'female' && inHerdCount\(a\) && !C\.pregnancies\.some/);
   assert.match(app, /destOpts = allPens\(\)\.filter\(p => p\.id !== fromId && !MrahiLogic\.isSalePenDef\(p\)/);
   assert.match(app, /mon = C\.pregnancies\.filter\(p => p\.status === 'monitoring' && presentAnimal\(p\.animal_id\)\)/);
+});
+
+test('فتح التعديل دائم حتى الإيقاف اليدوي، بلا مؤقت، ويدخل النسخ والاستعادة', () => {
+  const fs = require('fs'), path = require('path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const guide = fs.readFileSync(path.join(__dirname, '..', 'guide.js'), 'utf8');
+  const texts = fs.readFileSync(path.join(__dirname, '..', 'texts.js'), 'utf8');
+  assert.match(app, /mrahi_edit_unlock_permanent/);
+  assert.match(app, /unlockEditPermanently/);
+  assert.match(app, /إيقاف الفتح الدائم وقفل الآن/);
+  assert.match(app, /BACKUP_SETTING_KEYS = \[[^\]]*'mrahi_edit_unlock_permanent'/);
+  assert.match(app, /p\.settings\.mrahi_edit_unlock_permanent !== '1'/);
+  assert.doesNotMatch(app, /EDIT_LOCK_DURATIONS|data-unlockmin|unlockEditFor|editUnlockRemainingMs|فتح التعديل مؤقّتاً|مفتوحان مؤقّتاً/);
+  assert.doesNotMatch(guide + texts, /٥\/١٥\/٣٠\/٦٠|ينتهي الفتح المؤقّت/);
+  assert.match(guide, /الفتح الدائم يبقى بعد إغلاق التطبيق وفتحه/);
 });
