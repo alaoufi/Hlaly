@@ -528,3 +528,8 @@ textarea.input { min-height: 72px; resize: vertical; }
 /* روابط داخل الصفوف: هدف لمس أوسع بلا كسر السطر */
 .alink { padding: 4px 2px; }
 @media (max-height: 500px) { .gd-reading { min-height: 0 !important; } }
+
+/* বাংলা LTR */
+[dir="ltr"] .row .v { text-align: right; }
+[dir="ltr"] .menu-arrow { transform: scaleX(-1); }
+[dir="ltr"] body { text-align: left; }

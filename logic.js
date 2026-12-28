@@ -546,9 +546,9 @@
   /* محرر نصوص التطبيق: سجل مركزي في texts.js بمفاتيح ثابتة، وتعديلات
      المالك في mrahi_text_overrides. التطبيع يقبل المعروف فقط ويرقّي
      القديم/الناقص بلا فشل، ولا يمس بيانات البهائم أو أسماءها. */
-  function normalizeTextOverrides(raw, registry) {
+  function normalizeTextOverrides(raw, registry, lang) {
     var known = {};
-    (registry || []).forEach(function (x) { if (x && x.k) known[x.k] = x.d; });
+    (registry || []).forEach(function (x) { if (x && x.k) known[x.k] = lang === 'bn' ? (x.b || x.d) : x.d; });
     var src = raw;
     if (typeof src === 'string') { try { src = JSON.parse(src || '{}'); } catch (e) { src = {}; } }
     if (!src || typeof src !== 'object' || Array.isArray(src)) return {};
@@ -561,8 +561,15 @@
     });
     return out;
   }
-  function textOverridePairs(registry, overrides) {
-    var ov = normalizeTextOverrides(overrides, registry);
+  function textOverridePairs(registry, overrides, bnOverrides, lang) {
+    var ov = normalizeTextOverrides(overrides, registry, 'ar');
+    var bov = normalizeTextOverrides(bnOverrides, registry, 'bn');
+    if (lang === 'bn') {
+      return (registry || []).map(function (x) {
+        return { key: x.k, from: x.d, to: bov[x.k] != null ? bov[x.k] : (x.b || x.d) };
+      }).filter(function (x) { return x.from && x.to && x.from !== x.to; })
+        .sort(function (a, b) { return b.from.length - a.from.length; });
+    }
     return (registry || []).filter(function (x) { return ov[x.k] != null; })
       .map(function (x) { return { key: x.k, from: x.d, to: ov[x.k] }; })
       .sort(function (a, b) { return b.from.length - a.from.length; });
@@ -570,12 +577,101 @@
   function applyTextOverrides(value, pairs) {
     var s = String(value == null ? '' : value);
     if (!s || !(pairs || []).length) return s;
+    var map = {};
+    pairs.forEach(function (p) { if (!(p.from in map)) map[p.from] = p.to; });
     var trimmed = s.trim();
-    for (var i = 0; i < pairs.length; i++) {
-      if (trimmed === pairs[i].from) return s.replace(trimmed, pairs[i].to);
-    }
-    // لا استبدال جزئياً: كلمة واجهة داخل اسم بهيمة أو ملاحظة بيانات مالك لا تُمس
-    return s;
+    if (trimmed in map) return s.replace(trimmed, map[trimmed]);
+    // ترجمة مقاطع واجهة كاملة بين فواصل فقط، لا استبدال جزئي داخل كلمة
+    // أو اسم بهيمة أو ملاحظة مالك: المقطع كله يجب أن يطابق نص واجهة مسجلاً.
+    return s.split(/(\s*[•|:\n]\s*|\s+—\s+|\s+-\s+)/).map(function (seg) {
+      var t = seg.trim();
+      return t in map ? seg.replace(t, map[t]) : seg;
+    }).join('');
+  }
+  // ترجمة فورية بين العربية والبنغالية من سجل النصوص وقاموس عبارات الحظيرة.
+  // تعيد translated=false عند تعذرها فيبقى الأصل ويُبيَّن ذلك للمستخدم.
+  var FARM_PHRASES = [
+    ['السلام عليكم','আসসালামু আলাইকুম'],['صباح الخير','শুভ সকাল'],['مساء الخير','শুভ সন্ধ্যা'],
+    ['شكرا','ধন্যবাদ'],['شكراً','ধন্যবাদ'],['من فضلك','দয়া করে'],['انتبه','সাবধান'],
+    ['الماء','পানি'],['العلف','খাদ্য'],['التبن','খড়'],['الحظيرة','খামার'],['البهيمة','পশু'],
+    ['مريضة','অসুস্থ'],['مريض','অসুস্থ'],['العلاج','চিকিৎসা'],['التطعيم','টিকা'],
+    ['اليوم','আজ'],['غدا','আগামীকাল'],['غداً','আগামীকাল'],['الآن','এখন'],
+    ['تم','হয়ে গেছে'],['نعم','হ্যাঁ'],['لا','না'],['جيد','ভালো'],['مشكلة','সমস্যা'],
+    ['الولادة','প্রসব'],['الحليب','দুধ'],['البيع','বিক্রি'],['الشراء','কেনা'],
+    ['افتح','খুলুন'],['أغلق','বন্ধ করুন'],['نظف','পরিষ্কার করুন'],['أطعم','খাওয়ান'],
+    ['اسق','পানি দিন'],['اتصل بي','আমাকে ফোন করুন'],['تعال','আসুন'],['انتظر','অপেক্ষা করুন']
+  ];
+  function translateUiText(text, registry, fromLang, toLang, arOverrides, bnOverrides) {
+    var s = String(text == null ? '' : text);
+    if (!s.trim() || fromLang === toLang) return { text: s, translated: false };
+    var pairs = [];
+    (registry || []).forEach(function (x) {
+      var ar = (arOverrides && arOverrides[x.k]) || x.d;
+      var bn = (bnOverrides && bnOverrides[x.k]) || x.b || '';
+      if (ar && bn) pairs.push(fromLang === 'bn' ? { from: bn, to: ar } : { from: ar, to: bn });
+    });
+    FARM_PHRASES.forEach(function (p) { pairs.push(fromLang === 'bn' ? { from: p[1], to: p[0] } : { from: p[0], to: p[1] }); });
+    pairs.sort(function (a, b) { return b.from.length - a.from.length; });
+    var out = applyTextOverrides(s, pairs);
+    if (out !== s) return { text: out, translated: true };
+    // عبارات داخل جملة مراسلة: استبدال عبارة كاملة بحدود كلمات فقط
+    var changed = false;
+    pairs.forEach(function (p) {
+      if (p.from.length < 2) return;
+      var idx = out.indexOf(p.from);
+      while (idx >= 0) {
+        var before = idx ? out[idx - 1] : ' ';
+        var after = out[idx + p.from.length] || ' ';
+        if (!/[\u0600-\u06FF\u0980-\u09FF]/.test(before) && !/[\u0600-\u06FF\u0980-\u09FF]/.test(after)) {
+          out = out.slice(0, idx) + p.to + out.slice(idx + p.from.length); changed = true; break;
+        }
+        idx = out.indexOf(p.from, idx + 1);
+      }
+    });
+    return { text: out, translated: changed };
+  }
+  function normalizeMembers(raw) {
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '[]'); } catch (e) { src = []; } }
+    if (!Array.isArray(src)) return [];
+    return src.filter(function (m) { return m && m.id && String(m.name || '').trim(); }).map(function (m) {
+      var perms = (m.perms && typeof m.perms === 'object') ? m.perms : {};
+      return {
+        id: String(m.id), name: String(m.name).trim().slice(0, 80),
+        lang: m.lang === 'bn' ? 'bn' : 'ar',
+        role: ['supervisor','shepherd'].indexOf(m.role) >= 0 ? m.role : (m.role === 'admin' ? 'supervisor' : 'shepherd'),
+        is_active: m.is_active !== false,
+        perms: {
+          view: perms.view !== false, add: !!perms.add, edit: !!perms.edit,
+          delete: !!perms.delete, admin: !!perms.admin
+        }
+      };
+    });
+  }
+  function memberCan(member, act) {
+    if (!member || member.is_active === false) return false;
+    if (member.role === 'owner') return true;
+    if (member.role === 'supervisor') return act !== 'owner';
+    if (member.role === 'shepherd') return act === 'view' || act === 'add' || act === 'edit';
+    if (act === 'view') return !member.perms || member.perms.view !== false;
+    return !!(member.perms && member.perms[act]);
+  }
+  function normalizeApprovals(raw) {
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '[]'); } catch (e) { src = []; } }
+    if (!Array.isArray(src)) return [];
+    return src.filter(function (r) { return r && r.id && r.key && r.action; }).slice(-1000);
+  }
+  function normalizeMessages(raw) {
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '[]'); } catch (e) { src = []; } }
+    if (!Array.isArray(src)) return [];
+    return src.filter(function (m) { return m && m.id && m.from_id && m.to_id && String(m.text || '').trim(); }).slice(-1000).map(function (m) {
+      return { id: String(m.id), from_id: String(m.from_id), to_id: String(m.to_id),
+        text: String(m.text).slice(0, 2000), translated: String(m.translated || '').slice(0, 2000),
+        from_lang: m.from_lang === 'bn' ? 'bn' : 'ar', to_lang: m.to_lang === 'bn' ? 'bn' : 'ar',
+        was_translated: !!m.was_translated, at: String(m.at || '') };
+    });
   }
 
   /* فلترة قائمة الحلال — أبعاد مستقلة لا خلط بينها (قرار مالك 2026-12-27
@@ -1622,6 +1718,11 @@
     normalizeTextOverrides: normalizeTextOverrides,
     textOverridePairs: textOverridePairs,
     applyTextOverrides: applyTextOverrides,
+    translateUiText: translateUiText,
+    normalizeMembers: normalizeMembers,
+    memberCan: memberCan,
+    normalizeMessages: normalizeMessages,
+    normalizeApprovals: normalizeApprovals,
     animalMatchesFilters: animalMatchesFilters,
     filterAnimals: filterAnimals,
     filterCount: filterCount,

@@ -1532,13 +1532,13 @@ test('محرر نصوص التطبيق: مفاتيح ثابتة وحفظ فور�
   assert.deepEqual(L.normalizeTextOverrides(null, registry), {});
   const pairs = L.textOverridePairs(registry, ov);
   assert.equal(L.applyTextOverrides('🐏 فحل', pairs), 'فحلي');
-  assert.equal(L.applyTextOverrides('الغرض: 🐏 فحل', pairs), 'الغرض: 🐏 فحل');   // لا استبدال جزئياً داخل نص آخر/بيانات مالك
+  assert.equal(L.applyTextOverrides('الغرض: 🐏 فحل', pairs), 'الغرض: فحلي');   // مقطع واجهة كامل بعد فاصل يترجم، لا استبدال داخل كلمة/اسم
   assert.match(app, /function screenTexts\(\)/);
   assert.match(app, /texts: \{ t: 'محرر نصوص التطبيق'/);
   assert.match(app, /✏️ محرر نصوص التطبيق', '#\/texts'/);
   assert.match(app, /data-no-texts/);
   assert.match(app, /mrahi_text_overrides/);
-  assert.match(app, /BACKUP_SETTING_KEYS = \[.*'mrahi_text_overrides', 'mrahi_edit_unlock_permanent'\]/s);
+  assert.match(app, /BACKUP_SETTING_KEYS = \[.*'mrahi_text_overrides'.*'mrahi_lang'.*'mrahi_edit_unlock_permanent'\]/s);
   assert.match(app, /normalizeTextOverrides\(localStorage\.getItem\('mrahi_text_overrides'\)/);
   // تعليمات الفحول في الدليل فقط لا قائمة الفحول
   assert.doesNotMatch(app, /الفحول = الذكور|لتحويل ذكر إلى فحل:/);
@@ -1706,4 +1706,40 @@ test('فتح التعديل دائم حتى الإيقاف اليدوي، بلا
   assert.doesNotMatch(app, /EDIT_LOCK_DURATIONS|data-unlockmin|unlockEditFor|editUnlockRemainingMs|فتح التعديل مؤقّتاً|مفتوحان مؤقّتاً/);
   assert.doesNotMatch(guide + texts, /٥\/١٥\/٣٠\/٦٠|ينتهي الفتح المؤقّت/);
   assert.match(guide, /الفتح الدائم يبقى بعد إغلاق التطبيق وفتحه/);
+});
+
+test('বাংলা كاملة وأعضاء راعي/مشرف/المالك واعتماد ومراسلة مترجمة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const textsSrc = fs.readFileSync(__dirname + '/../texts.js', 'utf8');
+  const registry = JSON.parse(textsSrc.slice(textsSrc.indexOf('['), textsSrc.lastIndexOf(']') + 1));
+  assert.equal(registry.every(x => x.b && x.b.trim()), true);
+  const bnPairs = L.textOverridePairs(registry, {}, {}, 'bn');
+  assert.equal(bnPairs.length >= 900, true);
+  const female = registry.find(x => x.d === 'أنثى');
+  assert.equal(L.applyTextOverrides('أنثى', bnPairs), female.b);
+  assert.equal(L.translateUiText('أنثى', registry, 'ar', 'bn').translated, true);
+  assert.equal(L.translateUiText(female.b, registry, 'bn', 'ar').text, 'أنثى');
+  assert.equal(L.translateUiText('نص مجهول تماماً', registry, 'ar', 'bn').translated, false);
+  assert.match(app, /id="langBn">বাংলা</);
+  assert.match(app, /id="langAr">العربية</);
+  assert.match(app, /document\.documentElement\.dir = lang === 'bn' \? 'ltr' : 'rtl'/);
+  assert.match(app, /mrahi_text_overrides_bn/);
+  assert.match(app, /translatePrintText/);
+  const members = L.normalizeMembers([{ id: '1', name: 'راعٍ', lang: 'bn', role: 'shepherd' }, { id: '2', name: 'مشرف', lang: 'ar', role: 'supervisor' }]);
+  assert.equal(L.memberCan(members[0], 'add'), true);
+  assert.equal(L.memberCan(members[0], 'edit'), true);
+  assert.equal(L.memberCan(members[0], 'delete'), false);
+  assert.equal(L.memberCan(members[0], 'admin'), false);
+  assert.equal(L.memberCan(members[1], 'admin'), true);
+  assert.equal(L.memberCan(members[1], 'owner'), false);
+  assert.equal(L.memberCan({ role: 'owner', is_active: true }, 'owner'), true);
+  assert.match(app, /function screenMembers\(\)/);
+  assert.match(app, /function screenMessages\(\)/);
+  assert.match(app, /function screenApprovals\(\)/);
+  assert.match(app, /currentMember\(\)\.role === 'shepherd'/);
+  assert.match(app, /لا تدخل الأعداد والفلاتر قبل الاعتماد/);
+  assert.match(app, /guardWrite\('delete'\)/);
+  assert.match(app, /mrahi_approval_requests/);
+  assert.match(app, /mrahi_messages_local/);
 });
