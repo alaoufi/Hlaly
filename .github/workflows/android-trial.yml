@@ -5,6 +5,8 @@ name: بناء حلالي التجريبية بجانب الحالية (APK)
 # يدوي فقط. التوقيع الثابت نفسه، وكلمة مروره من سر GitHub
 # HLALY_KEYSTORE_PASS (لا تُكتب في الملف).
 on:
+  push:
+    branches: ["hlaly-trial-361"]
   workflow_dispatch:
     inputs:
       version:
