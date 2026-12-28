@@ -1932,7 +1932,7 @@ test('لغات الراعي الخمس: اتجاه وترجمة واجهة وم�
   assert.equal(L.routeLang({ role: 'supervisor', lang: 'ur' }, 'notes'), 'ar');
   assert.equal(L.routeLang({ role: 'owner', lang: 'hi' }, 'home'), 'ar');
   assert.equal(L.routeLang({ role: 'shepherd', lang: 'ur' }, 'notes'), 'ur');
-  assert.equal(L.routeLang({ role: 'shepherd', lang: 'so' }, 'sync'), 'ar');
+  assert.equal(L.routeLang({ role: 'shepherd', lang: 'so' }, 'sync'), 'so'); // لوحة الراعي على sync بلغته؛ إدارة المالك/المشرف عربي فقط أعلاه
   // لغة الراعي تُحفظ، والمشرف عربي قسراً، والرسائل تحفظ لغتي الطرفين والأصل
   assert.equal(L.normalizeMembers([{ id: '1', name: 'أ', role: 'shepherd', lang: 'am' }])[0].lang, 'am');
   assert.equal(L.normalizeMembers([{ id: '2', name: 'ب', role: 'supervisor', lang: 'ur' }])[0].lang, 'ar');
@@ -1943,7 +1943,7 @@ test('لغات الراعي الخمس: اتجاه وترجمة واجهة وم�
   assert.match(app, /langDir/);
 });
 
-test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتراك 101، استرجاع ودعوة', () => {
+test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتراك 101، استرجاع وطلب راعٍ بلا دعوة', () => {
   const fs = require('node:fs');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
   // رقم الاشتراك بسيط متسلسل من 101؛ المعرف الداخلي HL-... لا يُعرض أبداً
@@ -1976,7 +1976,7 @@ test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتر�
   // بلا بريد وبلا رمز بريد وبلا حقل عنوان يدوي
   assert.doesNotMatch(app, /sync_url|عنوان خدمة الإنترنت المنشور|live_email|email-otp|sign-up\/email/);
   assert.match(app, /window\.MRAH_TRIAL && window\.MRAH_API_BASE\) norm\.baseUrl = window\.MRAH_API_BASE/);
-  for (const path of ['/register/owner', '/auth/login', '/auth/recover', '/invites', '/invites/accept']) {
+  for (const path of ['/register/owner', '/auth/login', '/auth/recover', '/auth/register-shepherd', '/member-requests']) {
     assert.ok(app.includes(path), path);
   }
   assert.match(app, /إنشاء حساب مالك جديد/);
@@ -2049,7 +2049,7 @@ test('كلمة مرور الحساب ٤ أرقام فقط أيّ خانات وص
   assert.ok(!app.includes('live_password_confirm'), 'no confirm field');
   assert.ok(!app.includes('live_new_password_confirm'), 'no new confirm field');
   assert.match(app, /id="live_recover_box" hidden/);
-  assert.match(app, /id="live_invite_box" hidden/);
+  assert.ok(!app.includes('live_invite_box'), 'invite box removed 2026-12-29');
   assert.match(app, /data-toggle-pass="live_password"/);
   assert.ok(!app.includes('كلمة المرور ٨ أحرف'));
 });
@@ -2058,7 +2058,7 @@ test('كلمة مرور الحساب ٤ أرقام فقط أيّ خانات وص
 test('واجهة العميل تسجيل وتحديث وحلاله فقط بلا دعوة أو إعلانات 1.0.368', () => {
   const fs = require('node:fs');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
-  const syncStart = app.indexOf('function screenSync()'); const sync = app.slice(syncStart, syncStart + 30000);
+  const syncStart = app.indexOf('function screenSync()'); const sync = app.slice(syncStart, syncStart + 60000);
   assert.ok(!sync.includes('invite_create'), 'no invite creation in client UI');
   assert.ok(!sync.includes('ads_save'), 'no ads settings in client UI');
   assert.ok(!sync.includes('مواضع الإعلان'), 'no ads card in client UI');

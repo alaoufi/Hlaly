@@ -756,7 +756,7 @@
   // اطلاع الحظيرة وإضافة مولود وملاحظاته/رسائله فقط. اللغة مشتقة من
   // الدور لا اختيار جهاز، وصلاحيات الراعي سقف ضيق لا تتجاوزه خانات.
   function memberLang(member) { return member && member.role === 'shepherd' && isShepherdLang(member.lang) ? member.lang : (member && member.role === 'shepherd' ? 'bn' : 'ar'); }
-  var SHEPHERD_ROUTES = ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages'];
+  var SHEPHERD_ROUTES = ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages', 'sync'];
   function shepherdRouteAllowed(route) { return SHEPHERD_ROUTES.indexOf(route) >= 0; }
   function routeLang(member, route) {
     return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? memberLang(member) : 'ar';
@@ -1839,6 +1839,9 @@
     out.subscription_number = sub;
     out.client_number = sub == null ? '' : String(sub); // للعرض فقط: الرقم البسيط
     out.role = String(role);
+    out.lang = isShepherdLang(m.lang || m.locale || m.language || d.lang || d.locale) ? (m.lang || m.locale || m.language || d.lang || d.locale) : (out.role === 'shepherd' ? 'bn' : 'ar');
+    out.username = String(m.username || d.username || m.phone || '');
+    out.status = String(m.status || d.status || '');
     return out;
   }
   // افتراض العقد: {invite:{code}} أو {code} أو {invite_code}
@@ -1883,6 +1886,16 @@
     }
     // رسالة الخادم العربية المحددة أولاً: سبب التحديث اليدوي لا يُخفى خلف نص عام
     if (d.message_ar) return d.message_ar;
+    // راعٍ معلّق/موقوف: خطأ عربي واضح لا «بيانات غير صحيحة» (2026-12-29)
+    var codeText = String(d.code || d.status || d.error || d.state || '').toLowerCase();
+    var fbText = String(fallback || '').toLowerCase();
+    if (/pending|awaiting|not_approved|unapproved/.test(codeText) || /pending approval|awaiting approval/.test(fbText)) {
+      return 'طلبك بانتظار اعتماد المالك أو المشرف — لا يمكنك الدخول بعد، حاول بعد الاعتماد';
+    }
+    if (/stopped|suspended|disabled|deactivated|blocked/.test(codeText) || /account (is )?(stopped|suspended|disabled)/.test(fbText)) {
+      return 'حسابك موقوف — راجع المالك أو المشرف لتفعيله';
+    }
+    if (/rejected|denied/.test(codeText)) return 'رُفض طلب انضمامك — راجع المالك أو المشرف';
     if (status === 401) return 'رقم الجوال أو كلمة المرور غير صحيحة';
     if (status === 409) return 'هذا الجوال مسجّل من قبل — سجّل الدخول أو استرجع كلمة المرور بالرقم الاحتياطي';
     if (status === 403) return 'غير مصرّح — تأكد من رمز الدعوة أو الرقم الاحتياطي';
@@ -1893,6 +1906,138 @@
     // لا رسالة إنجليزية للمالك أبداً: أي نص خادم غير عربي يُستبدل بعربي واضح
     if (fallback && /[\u0600-\u06FF]/.test(String(fallback))) return String(fallback);
     return 'تعذّر إتمام الطلب — حاول مرة أخرى، ولم يُطبَّق شيء';
+  }
+
+  /* ===== دخول الراعي البسيط (قرار مالك 2026-12-29) =====
+     أول مرة فقط: رقم اشتراك المالك (مثل 101) + اسم مستخدم (اسم مثل
+     farog أو جوال — لا تحقق جوال مفروض) + كلمة مرور أي ٤ خانات + لغة،
+     ويُرسل طلباً ينتظر اعتماد المالك/المشرف. بعدها الدخول باسم
+     المستخدم وكلمة المرور فقط بلا رقم اشتراك. لا دعوة ولا بريد ولا تحقق. */
+  function normalizeUsername(username) {
+    var v = String(username == null ? '' : username).trim();
+    // جوال بصيغة معروفة يُطبَّع كما في تسجيل المالك حتى يطابق الدخول
+    // التسجيل؛ أي اسم آخر يبقى كما كُتب تماماً.
+    return isValidPhone(v) ? normalizePhone(v) : v;
+  }
+  function isValidUsername(username) {
+    var v = String(username == null ? '' : username).trim();
+    return v.length >= 2 && v.length <= 40 && !/\s/.test(v);
+  }
+  function isValidPass4(pass) { return /^[^\s]{4}$/.test(String(pass || '')); }
+  function shepherdRegisterPayload(input) {
+    var o = input || {};
+    var sub = subscriptionNumberOf(o.subscriptionNumber != null ? o.subscriptionNumber : o.subscription_number);
+    if (sub == null) return { ok: false, error_ar: 'اكتب رقم اشتراك المالك مثل 101' };
+    if (!isValidUsername(o.username)) return { ok: false, error_ar: 'اكتب اسم المستخدم أو الجوال بلا مسافات' };
+    if (!isValidPass4(o.password)) return { ok: false, error_ar: 'كلمة المرور ٤ خانات فقط' };
+    var lang = isShepherdLang(o.lang) ? o.lang : 'bn';
+    return { ok: true, body: { subscription_number: sub, username: normalizeUsername(o.username),
+      password: String(o.password), lang: lang } };
+  }
+  function shepherdLoginPayload(username, password) {
+    if (!isValidUsername(username)) return { ok: false, error_ar: 'اكتب اسم المستخدم أو الجوال بلا مسافات' };
+    if (!isValidPass4(password)) return { ok: false, error_ar: 'كلمة المرور ٤ خانات فقط' };
+    return { ok: true, body: { username: normalizeUsername(username), password: String(password) } };
+  }
+  // حالة عضو في رد ناجح شكلياً (pending/stopped) خطأ عربي واضح
+  function memberStatusErrorAr(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    var m = d.member || d.data || d;
+    var st = String((m && (m.status || m.state)) || d.status || '').toLowerCase();
+    if (/pending|awaiting/.test(st)) return 'طلبك بانتظار اعتماد المالك أو المشرف — لا يمكنك الدخول بعد، حاول بعد الاعتماد';
+    if (/stopped|suspended|disabled|deactivated|blocked/.test(st)) return 'حسابك موقوف — راجع المالك أو المشرف لتفعيله';
+    if (/rejected|denied/.test(st)) return 'رُفض طلب انضمامك — راجع المالك أو المشرف';
+    if (m && m.is_active === false && m.role === 'shepherd') return 'حسابك موقوف — راجع المالك أو المشرف لتفعيله';
+    return '';
+  }
+  var SHEPHERD_PENDING_MSG = {
+    ar: 'أُرسل طلبك ✅ انتظر اعتماد المالك أو المشرف، ثم سجّل الدخول باسم المستخدم وكلمة مرورك فقط.',
+    bn: 'আপনার অনুরোধ পাঠানো হয়েছে ✅ মালিক বা তত্ত্বাবধায়কের অনুমোদনের জন্য অপেক্ষা করুন, তারপর শুধু ব্যবহারকারীর নাম ও পাসওয়ার্ড দিয়ে লগ ইন করুন।',
+    hi: 'आपका अनुरोध भेज दिया गया है ✅ मालिक या पर्यवेक्षक की मंज़ूरी का इंतज़ार करें, फिर केवल उपयोगकर्ता नाम और पासवर्ड से लॉग इन करें।',
+    am: 'ጥያቄዎ ተልኳል ✅ የባለቤቱን ወይም የተቆጣጣሪውን ፈቃድ ይጠብቁ፣ ከዚያ በተጠቃሚ ስምዎና በይለፍ ቃልዎ ብቻ ይግቡ።',
+    ur: 'آپ کی درخواست بھیج دی گئی ہے ✅ مالک یا نگران کی منظوری کا انتظار کریں، پھر صرف صارف نام اور پاس ورڈ سے لاگ ان کریں۔',
+    so: 'Codsigaaga waa la diray ✅ Sug ogolaanshaha milkiilaha ama kormeeraha, ka dibna ku gal magaca isticmaalaha iyo furaha sirta oo keliya.',
+  };
+  function shepherdPendingMessage(lang) {
+    var l = isShepherdLang(lang) ? lang : 'bn';
+    return { ar: SHEPHERD_PENDING_MSG.ar, local: SHEPHERD_PENDING_MSG[l], lang: l };
+  }
+  // نصوص لوحة الراعي بلغته (الإدارة عربي فقط؛ هذه لصلاحيات الراعي وحده)
+  var SHEPHERD_UI = {
+    ar: { dashboard: 'لوحة الراعي — حلال المالك', total: 'مجموع الحلال', pens: 'الحظائر', lastUpdate: 'آخر تحديث', refresh: 'تحديث', newborn: 'إضافة مولود', mother: 'الأم', sex: 'الجنس', male: 'ذكر', female: 'أنثى', type: 'النوع', date: 'التاريخ', send: 'إرسال', note: 'ملاحظة', message: 'رسالة', sent: 'أُرسل ✅ بانتظار اعتماد المالك أو المشرف', sentPlain: 'أُرسل ✅', noAnimals: 'لا حلال ظاهر بعد', writeHere: 'اكتب هنا', camel: 'إبل', sheep: 'غنم', goat: 'ماعز', cattle: 'بقر', signOut: 'تسجيل الخروج' },
+    bn: { dashboard: 'রাখালের পাতা — মালিকের পশু', total: 'মোট পশু', pens: 'খামার', lastUpdate: 'শেষ হালনাগাদ', refresh: 'হালনাগাদ', newborn: 'নবজাতক যোগ করুন', mother: 'মা', sex: 'লিঙ্গ', male: 'নর', female: 'মাদী', type: 'ধরন', date: 'তারিখ', send: 'পাঠান', note: 'নোট', message: 'বার্তা', sent: 'পাঠানো হয়েছে ✅ মালিক বা তত্ত্বাবধায়কের অনুমোদনের অপেক্ষায়', sentPlain: 'পাঠানো হয়েছে ✅', noAnimals: 'এখনও কোনো পশু দেখা যাচ্ছে না', writeHere: 'এখানে লিখুন', camel: 'উট', sheep: 'ভেড়া', goat: 'ছাগল', cattle: 'গরু', signOut: 'লগ আউট' },
+    hi: { dashboard: 'चरवाहा पृष्ठ — मालिक के पशु', total: 'कुल पशु', pens: 'बाड़े', lastUpdate: 'अंतिम अद्यतन', refresh: 'ताज़ा करें', newborn: 'नवजात जोड़ें', mother: 'माँ', sex: 'लिंग', male: 'नर', female: 'मादा', type: 'प्रकार', date: 'तारीख', send: 'भेजें', note: 'नोट', message: 'संदेश', sent: 'भेज दिया गया ✅ मालिक या पर्यवेक्षक की मंज़ूरी की प्रतीक्षा में', sentPlain: 'भेज दिया गया ✅', noAnimals: 'अभी कोई पशु नहीं दिख रहा', writeHere: 'यहाँ लिखें', camel: 'ऊँट', sheep: 'भेड़', goat: 'बकरी', cattle: 'गाय', signOut: 'लॉग आउट' },
+    am: { dashboard: 'የእረኛ ገጽ — የባለቤቱ ከብት', total: 'ጠቅላላ ከብት', pens: 'ጋጣዎች', lastUpdate: 'የመጨረሻ ዝማኔ', refresh: 'አድስ', newborn: 'አዲስ የተወለደ ጨምር', mother: 'እናት', sex: 'ጾታ', male: 'ወንድ', female: 'ሴት', type: 'አይነት', date: 'ቀን', send: 'ላክ', note: 'ማስታወሻ', message: 'መልእክት', sent: 'ተልኳል ✅ የባለቤቱን ወይም የተቆጣጣሪውን ፈቃድ በመጠባበቅ ላይ', sentPlain: 'ተልኳል ✅', noAnimals: 'እስካሁን ከብት አይታይም', writeHere: 'እዚህ ይጻፉ', camel: 'ግመል', sheep: 'በግ', goat: 'ፍየል', cattle: 'ላም', signOut: 'ውጣ' },
+    ur: { dashboard: 'چرواہے کا صفحہ — مالک کے مویشی', total: 'کل مویشی', pens: 'باڑے', lastUpdate: 'آخری تازہ کاری', refresh: 'تازہ کریں', newborn: 'نوزائیدہ شامل کریں', mother: 'ماں', sex: 'جنس', male: 'نر', female: 'مادہ', type: 'قسم', date: 'تاریخ', send: 'بھیجیں', note: 'نوٹ', message: 'پیغام', sent: 'بھیج دیا گیا ✅ مالک یا نگران کی منظوری کے انتظار میں', sentPlain: 'بھیج دیا گیا ✅', noAnimals: 'ابھی کوئی مویشی نظر نہیں آ رہا', writeHere: 'یہاں لکھیں', camel: 'اونٹ', sheep: 'بھیڑ', goat: 'بکری', cattle: 'گائے', signOut: 'لاگ آؤٹ' },
+    so: { dashboard: 'Bogga ari-jirka — xoolaha milkiilaha', total: 'Wadarta xoolaha', pens: 'Xerooyinka', lastUpdate: 'Cusbooneysiintii ugu dambeysay', refresh: 'Cusbooneysii', newborn: 'Ku dar dhalasho', mother: 'Hooyada', sex: 'Jinsiga', male: 'Lab', female: 'Dheddig', type: 'Nooca', date: 'Taariikhda', send: 'Dir', note: 'Qoraal', message: 'Farriin', sent: 'Waa la diray ✅ Sugaya ogolaanshaha milkiilaha ama kormeeraha', sentPlain: 'Waa la diray ✅', noAnimals: 'Weli xoolo ma muuqdaan', writeHere: 'Halkan ku qor', camel: 'Geel', sheep: 'Ido', goat: 'Riyo', cattle: 'Lo', signOut: 'Ka bax' },
+  };
+  function shepherdText(lang, key) {
+    var l = SHEPHERD_UI[lang] ? lang : 'ar';
+    return SHEPHERD_UI[l][key] || SHEPHERD_UI.ar[key] || key;
+  }
+  function rowsOf(data, keys) {
+    if (Array.isArray(data)) return data;
+    var d = (data && typeof data === 'object') ? data : {};
+    for (var i = 0; i < keys.length; i++) if (Array.isArray(d[keys[i]])) return d[keys[i]];
+    if (d.data && typeof d.data === 'object') return rowsOf(d.data, keys);
+    return [];
+  }
+  // طلبات انضمام راعٍ من GET /member-requests — أشكال رد مرنة
+  function normalizeMemberRequests(data) {
+    return rowsOf(data, ['member_requests', 'requests', 'items']).filter(function (r) { return r && r.id != null; }).map(function (r) {
+      return { id: String(r.id), username: String(r.username || r.phone || r.name || ''),
+        lang: isShepherdLang(r.lang || r.locale || r.language) ? (r.lang || r.locale || r.language) : 'bn',
+        status: String(r.status || 'pending'), created_at: String(r.created_at || r.requested_at || '') };
+    }).filter(function (r) { return !/approved|rejected/.test(r.status); });
+  }
+  // رعاة حاليون من GET /members (إن وُجد الدور يُقصر على الرعاة)
+  function normalizeShepherdMembers(data) {
+    return rowsOf(data, ['members', 'shepherds', 'items']).filter(function (m) {
+      return m && m.id != null && (!m.role || m.role === 'shepherd');
+    }).map(function (m) {
+      var st = String(m.status || '').toLowerCase();
+      var stopped = /stopped|suspended|disabled|deactivated|blocked/.test(st) || m.is_active === false || m.active === false;
+      return { id: String(m.id), username: String(m.username || m.phone || m.name || ''),
+        lang: isShepherdLang(m.lang || m.locale || m.language) ? (m.lang || m.locale || m.language) : 'bn',
+        stopped: stopped, status: stopped ? 'stopped' : (st || 'active') };
+    });
+  }
+  // مرآة حلال العميل للراعي من GET /animals و/pens: عدد وقائمة مختصرة وآخر تحديث
+  function mirrorSummary(animalsData, pensData) {
+    var animals = rowsOf(animalsData, ['animals', 'items']);
+    var pens = rowsOf(pensData, ['pens', 'items']);
+    var ad = (animalsData && typeof animalsData === 'object' && !Array.isArray(animalsData)) ? animalsData : {};
+    var total = Number(ad.total != null ? ad.total : ad.count);
+    var last = String(ad.last_device_update_at || ad.updated_at || ad.last_updated_at || ad.last_update_at || '');
+    animals.forEach(function (a) {
+      var t = String((a && (a.updated_at || a.created_at)) || '');
+      if (t > last) last = t;
+    });
+    var penName = {};
+    pens.forEach(function (p) { if (p && p.id != null) penName[String(p.id)] = String(p.name || p.title || ''); });
+    var list = animals.map(function (a) {
+      a = a || {};
+      return { id: a.id != null ? String(a.id) : '', code: String(a.code || a.tag_number || a.tag || (a.payload && (a.payload.code || a.payload.tag_number)) || ''),
+        name: String(a.name || (a.payload && a.payload.name) || ''), type: String(a.type || a.species || (a.payload && (a.payload.type || a.payload.species)) || ''), sex: String(a.sex || (a.payload && a.payload.sex) || ''),
+        status: String(a.status || (a.payload && a.payload.status) || ''), pen: String(a.pen_name || penName[String(a.pen_id || (a.payload && a.payload.pen_id))] || a.pen || ''),
+        updated_at: String(a.updated_at || a.created_at || '') };
+    });
+    return { total: Number.isFinite(total) && total >= list.length ? total : list.length,
+      pensCount: pens.length, pens: pens.map(function (p) { return String((p && (p.name || p.title)) || ''); }).filter(Boolean),
+      lastUpdated: last, animals: list };
+  }
+  // نموذج مولود الراعي البسيط: أم/جنس/نوع/تاريخ فقط، بنفس شكل طلب الاعتماد القائم
+  function shepherdNewbornFormPayload(input) {
+    var o = input || {};
+    var mother = o.mother || {};
+    var motherTag = String(o.motherTag || mother.code || mother.name || '').trim();
+    if (!motherTag && mother.id == null && !o.motherId) return { ok: false, error_ar: 'اختر الأم' };
+    if (['male', 'female'].indexOf(o.sex) < 0) return { ok: false, error_ar: 'اختر الجنس' };
+    if (!String(o.type || mother.type || '').trim()) return { ok: false, error_ar: 'اختر النوع' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(o.birth || ''))) return { ok: false, error_ar: 'اختر تاريخ الولادة' };
+    return { ok: true, payload: { species: String(o.type || mother.type), sex: o.sex,
+      mother_tag: motherTag, mother_local_id: mother.id != null ? String(mother.id) : (o.motherId ? String(o.motherId) : null),
+      birth_date: String(o.birth), tag_number: '', name: '', father_name: '' } };
   }
   function syncRowTime(row) {
     return String((row && (row.updated_at || row.at || row.created_at)) || '');
@@ -2359,6 +2504,18 @@
     extractAuthToken: extractAuthToken,
     extractRecoveryCode: extractRecoveryCode,
     authErrorAr: authErrorAr,
+    normalizeUsername: normalizeUsername,
+    isValidUsername: isValidUsername,
+    isValidPass4: isValidPass4,
+    shepherdRegisterPayload: shepherdRegisterPayload,
+    shepherdLoginPayload: shepherdLoginPayload,
+    memberStatusErrorAr: memberStatusErrorAr,
+    shepherdPendingMessage: shepherdPendingMessage,
+    shepherdText: shepherdText,
+    normalizeMemberRequests: normalizeMemberRequests,
+    normalizeShepherdMembers: normalizeShepherdMembers,
+    mirrorSummary: mirrorSummary,
+    shepherdNewbornFormPayload: shepherdNewbornFormPayload,
     syncIdentity: syncIdentity,
     buildSyncDelta: buildSyncDelta,
     planSyncApply: planSyncApply,
