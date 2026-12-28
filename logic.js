@@ -1757,7 +1757,7 @@
         if (!cur) {
           (plan.insert[entity] = plan.insert[entity] || []).push(row);
         } else if (syncRowTime(row) > syncRowTime(cur)) {
-          (plan.update[entity] = plan.update[entity] || []).push({ id: cur.id, row: row });
+          (plan.update[entity] = plan.update[entity] || []).push({ id: cur.id, row: row, before: cur });
         } else { plan.skippedConflict++; return; }
         plan.counts[entity] = (plan.counts[entity] || 0) + 1; plan.total++;
       });
@@ -1796,6 +1796,72 @@
     return lines.join('\n');
   }
 
+
+  // قيد مالك 2026-12-28: لا تحديث للجهاز من النت إلا إضافة معتمدة
+  // وحدها، برسالة عربية بالفرق وتأكيدين: أول لعرض الفرق وثانٍ صريح
+  // قبل التطبيق. لا تلقائي ولا جماعي صامت، والرفض/الإلغاء يبقي
+  // الجهاز كما هو. لذلك تُفكك الخطة بنوداً منفصلة لا دفعة واحدة.
+  var SYNC_FIELD_AR = { code: 'الرقم/الوسم', name: 'الاسم', sex: 'الجنس', birth: 'تاريخ الميلاد',
+    mother_id: 'الأم', father_name: 'الفحل', status: 'الحالة', source: 'المصدر', type: 'النوع',
+    pen_id: 'الحظيرة', color: 'اللون', purpose: 'الغرض', date: 'التاريخ', amount: 'المبلغ',
+    title: 'العنوان', detail: 'التفصيل', notes: 'ملاحظات', qty: 'الكمية', unit: 'الوحدة' };
+  function syncItemLabelAr(entity, row) {
+    row = row || {};
+    var who = String(row.code || row.name || row.title || row.med_name || '').trim();
+    return (SYNC_ENTITY_AR[entity] || entity) + (who ? ' — ' + who : '');
+  }
+  function syncItemDiffAr(item) {
+    if (!item) return '';
+    if (item.entity === 'approvals') return approvalDiffAr(item.row, item.motherLabel);
+    if (item.entity === 'messages') {
+      return 'رسالة واردة:\n' + String((item.row && (item.row.translated || item.row.text)) || '').slice(0, 300);
+    }
+    var row = item.row || {}, before = item.before || null;
+    var lines = [(item.kind === 'update' ? 'تحديث ' : 'إضافة ') + syncItemLabelAr(item.entity, row) + ':'];
+    var valueAr = function (k, v) {
+      if (k === 'sex') return v === 'female' ? 'أنثى' : v === 'male' ? 'ذكر' : v;
+      if (k === 'status') return { present: 'موجودة', sold: 'مباعة', dead: 'نافقة' }[v] || v;
+      if (k === 'source') return { born: 'إنتاج', purchased: 'مشترى', gift: 'مهداة', unknown: 'مجهول' }[v] || v;
+      return v;
+    };
+    Object.keys(SYNC_FIELD_AR).forEach(function (k) {
+      var after = valueAr(k, row[k]);
+      if (after == null || after === '') return;
+      if (before) {
+        if (String(before[k] == null ? '' : before[k]) === String(after)) return;
+        lines.push(SYNC_FIELD_AR[k] + ': ' + (before[k] == null || before[k] === '' ? '—' : valueAr(k, before[k])) + ' ← ' + after);
+      } else {
+        lines.push(SYNC_FIELD_AR[k] + ': ' + after);
+      }
+    });
+    if (lines.length === 1) lines.push('سجل جديد بلا حقول ظاهرة إضافية.');
+    return lines.join('\n');
+  }
+  function syncPlanItems(plan) {
+    var items = [];
+    SYNC_ENTITIES.forEach(function (entity) {
+      ((plan && plan.insert[entity]) || []).forEach(function (row) {
+        items.push({ id: String(row._sync_id || syncIdentity(entity, row)), entity: entity,
+          kind: 'insert', row: row, labelAr: 'إضافة ' + syncItemLabelAr(entity, row) });
+      });
+      ((plan && plan.update[entity]) || []).forEach(function (u) {
+        items.push({ id: String(u.row._sync_id || syncIdentity(entity, u.row)), entity: entity,
+          kind: 'update', row: u.row, before: u.before || null, updateId: u.id,
+          labelAr: 'تحديث ' + syncItemLabelAr(entity, u.row) });
+      });
+    });
+    ((plan && plan.messages) || []).forEach(function (row) {
+      items.push({ id: String(row._sync_id || ('messages:' + row.id)), entity: 'messages',
+        kind: 'message', row: row, labelAr: 'رسالة واردة' });
+    });
+    ((plan && plan.approvals) || []).forEach(function (row) {
+      items.push({ id: String(row._sync_id || ('approvals:' + row.id)), entity: 'approvals',
+        kind: 'approval', row: row, labelAr: 'طلب اعتماد مولود' });
+    });
+    items.forEach(function (it) { it.diffAr = syncItemDiffAr(it); });
+    return items;
+  }
+
   // رسالة عربية بالفرق تُعرض قبل الاعتماد — أعداد فقط، بلا بيانات حساسة
   function syncDiffSummaryAr(plan, delta) {
     var parts = [];
@@ -1808,7 +1874,7 @@
     if (plan && plan.skippedConflict) lines.push('تُرك ' + plan.skippedConflict + ' سجلاً لأن نسخة جهازك أحدث أو مساوية — لن تُطمس.');
     if (plan && plan.skippedDuplicate) lines.push('تُرك ' + plan.skippedDuplicate + ' مكرراً سبق تطبيقه — التطبيق مرة واحدة فقط.');
     if (plan && plan.approvals && plan.approvals.length) lines.push('فيه ' + plan.approvals.length + ' طلب اعتماد (مولود) يدخل قائمة الاعتماد ولا يدخل الأعداد قبل قبولك.');
-    lines.push('لن يُطبَّق شيء إلا بضغطك «اعتماد وتطبيق مرة واحدة».');
+    lines.push('كل إضافة وحدها: تأكيد أول لعرض فرقها وتأكيد ثانٍ صريح قبل تطبيقها، لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.');
     return lines.join('\n');
   }
 
@@ -1940,5 +2006,7 @@
     planSyncApply: planSyncApply,
     syncDiffSummaryAr: syncDiffSummaryAr,
     approvalDiffAr: approvalDiffAr,
+    syncPlanItems: syncPlanItems,
+    syncItemDiffAr: syncItemDiffAr,
   };
 });

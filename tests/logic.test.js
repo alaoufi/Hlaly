@@ -1810,7 +1810,7 @@ test('تجريبية بجانب الحالية ونت مغلق افتراضيا�
   assert.equal(plan.approvals.length, 1);
   assert.equal(plan.approvals[0].obj.mother_id, 42);
   assert.match(L.syncDiffSummaryAr(plan, delta), /قاعدة جهازك هي الأصل/);
-  assert.match(L.syncDiffSummaryAr(plan, delta), /اعتماد وتطبيق مرة واحدة/);
+  assert.match(L.syncDiffSummaryAr(plan, delta), /تأكيد أول لعرض فرقها وتأكيد ثانٍ صريح/);
   // مرة واحدة: المطبَّق سابقاً مكرر لا يُعاد
   const again = L.planSyncApply({ animals: [localMother], approvals: [], messages: [] }, delta,
     ['animals:tok:new1', 'approvals:ap1', 'messages:m1']);
@@ -1825,7 +1825,14 @@ test('تجريبية بجانب الحالية ونت مغلق افتراضيا�
   // واجهة API بلا مفتاح، وزر يدوي، ولا تطبيق صامت، وتجريبية معزولة عن تحديث الإنتاج
   assert.match(app, /\/v1\/hlaly\/delta/);
   assert.match(app, /تحديث بيانات الإنترنت/);
-  assert.match(app, /اعتماد وتطبيق مرة واحدة/);
+  assert.match(app, /confirmAndApplySyncItem/);
+  assert.match(app, /التأكيد الأول — فرق الإضافة/);
+  assert.match(app, /التأكيد الثاني — تطبيق هذه الإضافة فقط/);
+  assert.doesNotMatch(app, /applyStagedSync|sync_apply/); // لا تطبيق جماعي صامت
+  const items = L.syncPlanItems(plan);
+  assert.equal(items.length, 2);
+  assert.match(items.find(i => i.entity === 'approvals').diffAr, /طلب إضافة مولود/);
+  assert.equal(L.syncPlanItems(again).length, 0);
   assert.match(app, /notifyApprovalDecision\(req, true\)/);
   assert.doesNotMatch(app, /mrahi_sync_settings'.*BACKUP|BACKUP_SETTING_KEYS = \[[^\]]*mrahi_sync/);
   assert.match(upd, /MRAH_TRIAL/);

@@ -7560,8 +7560,21 @@ function screenApprovals() {
           <button class="btn sm danger" data-reject="${esc(r.id)}">رفض</button>
         </div></div>`).join('') : '<div class="center-empty">لا طلبات اعتماد معلقة.</div>');
   view().querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
+    // قيد مالك: تأكيد أول لعرض الفرق وتأكيد ثانٍ صريح قبل التطبيق، والإلغاء يبقي الجهاز كما هو
+    const req = loadApprovals().find(r => r.id === b.dataset.approve && r.status === 'pending');
+    if (!req) return;
+    const mother = (C.animals || []).find(x => MrahiLogic.sameAnimalId(x.id, req.obj && req.obj.mother_id));
+    const diffAr = MrahiLogic.approvalDiffAr(req, mother ? displayText(mother) : '—');
+    if (!await confirm2(diffAr + '\n\nهذا تأكيد أول لعرض الفرق فقط — لم يُطبَّق شيء بعد. هل تتابع لاعتماد هذا المولود وحده؟',
+      { title: 'التأكيد الأول — فرق الإضافة', okText: 'متابعة للاعتماد', danger: false })) {
+      toast('أُلغي — بقي جهازك كما هو، ولم يُطبَّق شيء'); return;
+    }
+    if (!await confirm2('تأكيد ثانٍ صريح:\n' + diffAr + '\nسيُطبَّق هذا المولود وحده الآن على جهازك ويدخل الأعداد. الإلغاء يبقي جهازك كما هو.',
+      { title: 'التأكيد الثاني — تطبيق هذه الإضافة فقط', okText: 'تطبيق هذه الإضافة فقط', danger: false })) {
+      toast('أُلغي قبل التطبيق — بقي جهازك كما هو'); return;
+    }
     const ok = await guard(async () => { await approveRequest(b.dataset.approve); });
-    if (ok) { toast('تم الاعتماد'); await loadAll(); screenApprovals(); }
+    if (ok) { toast('تم الاعتماد والتطبيق بعد تأكيدين ✅'); await loadAll(); screenApprovals(); }
   }));
   view().querySelectorAll('[data-reject]').forEach(b => b.addEventListener('click', async () => {
     if (!await confirm2('رفض هذا الطلب؟')) return;
@@ -7708,56 +7721,85 @@ async function runManualSync() {
   const incoming = await hlalyApi.pullDelta(settings, settings.lastCursor);
   if (!incoming || incoming.protocol !== 'hlaly-delta/1') throw new Error('رد غير مفهوم من عنوان الخدمة — لم يُطبَّق شيء');
   const plan = MrahiLogic.planSyncApply(syncCollections(), incoming, loadSyncApplied());
-  _stagedSync = { delta: incoming, plan, outgoingTotal: outgoing.total };
+  const items = MrahiLogic.syncPlanItems(plan);
+  items.forEach(it => {
+    if (it.entity === 'approvals') {
+      const m = (C.animals || []).find(x => MrahiLogic.sameAnimalId(x.id, it.row.obj && it.row.obj.mother_id));
+      it.motherLabel = m ? displayText(m) : '—';
+      it.diffAr = MrahiLogic.syncItemDiffAr(it);
+    }
+  });
+  _stagedSync = { delta: incoming, plan, items, outgoingTotal: outgoing.total };
   return _stagedSync;
 }
-async function applyStagedSync() {
-  if (!_stagedSync) throw new Error('لا تحديث مرحَّل للاعتماد — اضغط «تحديث بيانات الإنترنت» أولاً');
-  const { delta, plan } = _stagedSync;
+/* قيد مالك 2026-12-28: لا تحديث للجهاز من النت إلا إضافة معتمدة
+   وحدها وبأكثر من رسالة تأكيدية: تأكيد أول لعرض الفرق بالعربية،
+   وتأكيد ثانٍ صريح قبل تطبيقها وحدها. لا تلقائي ولا جماعي صامت،
+   والرفض/الإلغاء في أي خطوة يبقي الجهاز كما هو. */
+async function applySyncItem(item) {
   const applied = loadSyncApplied();
-  const idMap = {}; // رقم المرسل ← رقم هذا الجهاز، لإصلاح المراجع
+  if (applied.includes(item.id)) throw new Error('هذه الإضافة سبق حسمها — لا تُطبَّق مرتين');
   const refFields = ['mother_id', 'animal_id', 'offspring_id', 'mating_id', 'type_id'];
   const clean = (row) => {
     const out = Object.assign({}, row);
     delete out.id; delete out._sync_id; delete out._mother_sync_id;
-    refFields.forEach(f => { if (out[f] != null && idMap[out[f]] != null) out[f] = idMap[out[f]]; });
+    // مرجع لأم/بهيمة معروفة هنا بهويتها الثابتة يُعاد لرقم هذا الجهاز
+    refFields.forEach(f => {
+      if (out[f] == null) return;
+      const local = (C.animals || []).find(a => MrahiLogic.sameAnimalId(a.id, out[f]));
+      if (!local && f === 'mother_id') throw new Error('أم هذا السجل غير معروفة على جهازك — لم يُطبَّق شيء');
+    });
     return out;
   };
   _internalWrite++;
   try {
-    for (const entity of MrahiLogic.SYNC_ENTITIES) {
-      for (const row of (plan.insert[entity] || [])) {
-        const { data, error } = await sb.from(SYNC_TABLES[entity]).insert(clean(row)).select().single();
-        if (error) throw error;
-        if (row.id != null && data && data.id != null) idMap[row.id] = data.id;
-        applied.push(String(row._sync_id || MrahiLogic.syncIdentity(entity, row)));
-      }
-      for (const u of (plan.update[entity] || [])) {
-        const { error } = await sb.from(SYNC_TABLES[entity]).update(clean(u.row)).eq('id', u.id);
-        if (error) throw error;
-        if (u.row.id != null) idMap[u.row.id] = u.id;
-        applied.push(String(u.row._sync_id || MrahiLogic.syncIdentity(entity, u.row)));
-      }
-    }
-    if (plan.messages.length) {
-      saveMessages(loadMessages().concat(plan.messages.map(m => { const c = Object.assign({}, m); delete c._sync_id; return c; })));
-      plan.messages.forEach(m => applied.push(String(m._sync_id || ('messages:' + m.id))));
-    }
-    if (plan.approvals.length) {
-      // طلبات مولود الراعي تدخل قائمة الاعتماد فقط — لا الأعداد قبل القبول
-      saveApprovals(loadApprovals().concat(plan.approvals.map(r => {
-        const c = Object.assign({}, r); delete c._sync_id; delete c._mother_sync_id; c.status = 'pending'; return c;
-      })));
-      plan.approvals.forEach(r => applied.push(String(r._sync_id || ('approvals:' + r.id))));
+    if (item.entity === 'messages') {
+      const c = Object.assign({}, item.row); delete c._sync_id;
+      saveMessages(loadMessages().concat([c]));
+    } else if (item.entity === 'approvals') {
+      // طلب مولود الراعي يدخل قائمة الاعتماد فقط — لا الأعداد قبل قبوله هناك بتأكيدين أيضاً
+      const c = Object.assign({}, item.row); delete c._sync_id; delete c._mother_sync_id; c.status = 'pending';
+      saveApprovals(loadApprovals().concat([c]));
+    } else if (item.kind === 'update') {
+      const { error } = await sb.from(SYNC_TABLES[item.entity]).update(clean(item.row)).eq('id', item.updateId);
+      if (error) throw error;
+    } else {
+      const { data, error } = await sb.from(SYNC_TABLES[item.entity]).insert(clean(item.row)).select().single();
+      if (error) throw error;
+      if (!data || data.id == null) throw new Error('لم يثبت تطبيق هذه الإضافة على جهازك');
     }
   } finally { _internalWrite--; }
-  saveSyncApplied(applied);
-  const settings = loadSyncSettings();
-  settings.lastCursor = String(delta.nextCursor || settings.lastCursor || '');
-  settings.lastSyncAt = new Date().toISOString();
-  saveSyncSettings(settings);
-  _stagedSync = null;
+  applied.push(item.id); saveSyncApplied(applied);
   markDataChanged();
+}
+function decideSyncItem(item, appliedNow) {
+  // الرفض حسم أيضاً: لا تعود الإضافة في تحديث لاحق، والجهاز كما هو
+  const decided = loadSyncApplied();
+  if (!decided.includes(item.id)) { decided.push(item.id); saveSyncApplied(decided); }
+  if (_stagedSync) {
+    _stagedSync.items = _stagedSync.items.filter(x => x.id !== item.id);
+    if (!_stagedSync.items.length) {
+      const settings = loadSyncSettings();
+      settings.lastCursor = String(_stagedSync.delta.nextCursor || settings.lastCursor || '');
+      settings.lastSyncAt = new Date().toISOString();
+      saveSyncSettings(settings);
+      _stagedSync = null;
+    }
+  }
+  return appliedNow;
+}
+async function confirmAndApplySyncItem(item) {
+  // تأكيد أول: عرض الفرق بالعربية
+  const first = await confirm2(item.diffAr + '\n\nهذا تأكيد أول لعرض الفرق فقط — لم يُطبَّق شيء بعد. هل تتابع لاعتماد هذه الإضافة وحدها؟',
+    { title: 'التأكيد الأول — فرق الإضافة', okText: 'متابعة للاعتماد', danger: false });
+  if (!first) { toast('أُلغي — بقي جهازك كما هو، ولم يُطبَّق شيء'); return false; }
+  // تأكيد ثانٍ صريح قبل التطبيق
+  const second = await confirm2('تأكيد ثانٍ صريح:\n' + item.labelAr + '\nسيُطبَّق هذا البند وحده الآن على جهازك، لا غيره. الإلغاء يبقي جهازك كما هو.',
+    { title: 'التأكيد الثاني — تطبيق هذه الإضافة فقط', okText: 'تطبيق هذه الإضافة فقط', danger: false });
+  if (!second) { toast('أُلغي قبل التطبيق — بقي جهازك كما هو'); return false; }
+  await applySyncItem(item);
+  decideSyncItem(item, true);
+  return true;
 }
 function screenSync() {
   const cur = currentMember();
@@ -7776,14 +7818,17 @@ function screenSync() {
       </div>
       <div class="muted" style="font-size:.82rem;margin-top:6px">${s.lastSyncAt ? 'آخر تطبيق معتمد: ' + esc(s.lastSyncAt.slice(0, 16).replace('T', ' ')) : 'لم يُطبَّق أي تحديث إنترنت بعد.'}</div>
     </div>
-    ${staged ? `<div class="card"><h3>📩 فرق التحديث الوارد — بانتظار اعتمادك</h3>
-      <div style="white-space:pre-wrap">${esc(MrahiLogic.syncDiffSummaryAr(staged.plan, staged.delta))}</div>
-      <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
-        <button class="btn sm" id="sync_apply">اعتماد وتطبيق مرة واحدة</button>
-        <button class="btn sm danger" id="sync_discard">تجاهل هذا التحديث</button>
-      </div></div>` : ''}
+    ${staged ? `<div class="card"><h3>📩 إضافات واردة — كل إضافة وحدها بتأكيدين</h3>
+      <div style="white-space:pre-wrap">${esc(MrahiLogic.syncDiffSummaryAr(staged.plan, staged.delta))}</div></div>
+      ${staged.items.length ? staged.items.map((it, i) => `<div class="card" style="margin:8px 0">
+        <div class="li-title">${esc(it.labelAr)}</div>
+        <div class="li-sub">لا تُطبَّق إلا بتأكيد أول لعرض فرقها وتأكيد ثانٍ صريح قبل تطبيقها وحدها.</div>
+        <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+          <button class="btn sm" data-sync-item="${i}">عرض الفرق — التأكيد الأول</button>
+          <button class="btn sm danger" data-sync-reject="${i}">رفض هذه الإضافة</button>
+        </div></div>`).join('') : '<div class="center-empty">لا إضافات بانتظار الحسم.</div>'}` : ''}
     <div class="card"><h3>كيف يعمل؟</h3>
-      <div class="muted">١) الراعي يطّلع على الحظيرة ويرسل ملاحظاته ورسائله ويضيف مولوداً طلباً معلّقاً. ٢) عند ضغط الزر يدوياً تُرسل الدلتا وتُجلب دلتا الطرف الآخر. ٣) يظهر لك الفرق بالعربية، ولا يُطبَّق إلا باعتمادك ومرة واحدة، وطلب المولود ينتظر قبولك في «طلبات الاعتماد» قبل دخول الأعداد. نسختك الاحتياطية الحقيقية تُستعاد من «النسخ الاحتياطي» كالمعتاد، والنت يبقى مغلقاً بعدها.</div>
+      <div class="muted">١) الراعي يطّلع على الحظيرة ويرسل ملاحظاته ورسائله ويضيف مولوداً طلباً معلّقاً. ٢) عند ضغط الزر يدوياً تُرسل الدلتا وتُجلب دلتا الطرف الآخر. ٣) كل إضافة وحدها برسالة عربية بالفرق: تأكيد أول لعرض الفرق وتأكيد ثانٍ صريح قبل تطبيقها، لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو. وطلب المولود ينتظر قبولك في «طلبات الاعتماد» قبل دخول الأعداد. نسختك الاحتياطية الحقيقية تُستعاد من «النسخ الاحتياطي» كالمعتاد، والنت يبقى مغلقاً بعدها.</div>
     </div>`;
   document.getElementById('sync_save').addEventListener('click', () => {
     const enabled = document.getElementById('sync_enabled').checked;
@@ -7798,13 +7843,25 @@ function screenSync() {
     try { await runManualSync(); toast('وصل الفرق — راجعه واعتمده قبل أي تطبيق'); screenSync(); }
     catch (e) { toast((e && e.message) || 'تعذّر تحديث بيانات الإنترنت — لم يُطبَّق شيء', 6500); }
   });
-  const applyBtn = document.getElementById('sync_apply');
-  if (applyBtn) applyBtn.addEventListener('click', async () => {
-    try { await applyStagedSync(); toast('تم الاعتماد والتطبيق مرة واحدة ✅'); await loadAll(); screenSync(); }
-    catch (e) { toast('تعذّر التطبيق: ' + ((e && e.message) || e), 6500); }
-  });
-  const discardBtn = document.getElementById('sync_discard');
-  if (discardBtn) discardBtn.addEventListener('click', () => { _stagedSync = null; toast('تُجاهل التحديث — لم يُطبَّق شيء'); screenSync(); });
+  view().querySelectorAll('[data-sync-item]').forEach(b => b.addEventListener('click', async () => {
+    const item = _stagedSync && _stagedSync.items[Number(b.dataset.syncItem)];
+    if (!item) return;
+    try {
+      const done = await confirmAndApplySyncItem(item);
+      if (done) { toast('طُبّقت هذه الإضافة وحدها بعد تأكيدين ✅'); await loadAll(); }
+      screenSync();
+    } catch (e) { toast('تعذّر تطبيق هذه الإضافة: ' + ((e && e.message) || e) + ' — بقي جهازك كما هو', 6500); }
+  }));
+  view().querySelectorAll('[data-sync-reject]').forEach(b => b.addEventListener('click', async () => {
+    const item = _stagedSync && _stagedSync.items[Number(b.dataset.syncReject)];
+    if (!item) return;
+    if (!await confirm2('رفض هذه الإضافة وحدها؟\n' + item.diffAr + '\nلن تُطبَّق، ويبقى جهازك كما هو.', { title: 'رفض إضافة', okText: 'رفضها' })) {
+      toast('أُلغي الرفض — بقي جهازك كما هو'); return;
+    }
+    decideSyncItem(item, false);
+    toast('رُفضت هذه الإضافة — بقي جهازك كما هو');
+    screenSync();
+  }));
 }
 
 /* ===== المودال ===== */
