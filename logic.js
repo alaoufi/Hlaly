@@ -1818,18 +1818,26 @@
     };
   }
 
-  // تسجيل سهل (1.0.365): تطبيع ردود API الحي بأشكالها المحتملة، بلا شبكة.
-  // افتراض العقد: {member:{client_number,role}} أو الحقول مباشرة أو تحت data.
+  // تسجيل سهل: رقم الاشتراك الظاهر عدد بسيط متسلسل من 101 فقط (قرار مالك
+  // 2026-12-29). المعرف الداخلي HL-... لا يُعرض للعميل أبداً ولا يُحفظ
+  // للعرض؛ يُسقَط هنا حتى لا يتسرب لأي شاشة أو شريط أو رسالة.
+  function subscriptionNumberOf(v) {
+    var n = Number(v);
+    return (Number.isInteger(n) && n >= 101) ? n : null;
+  }
   function normalizeLiveMember(data) {
     var d = (data && typeof data === 'object') ? data : {};
     var m = d.member || (d.data && d.data.member) || d.data || d;
     if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
-    var cn = m.client_number || m.clientNumber || m.subscription_number || d.client_number || d.subscription_number || '';
+    var sub = subscriptionNumberOf(m.subscription_number != null ? m.subscription_number : d.subscription_number);
+    // توافق قديم: client_number رقمي بسيط فقط؛ أي HL-... يُرفض كرقم اشتراك
+    if (sub == null && /^[0-9]+$/.test(String(m.client_number || ''))) sub = subscriptionNumberOf(m.client_number);
     var role = m.role || d.role || '';
-    if (!cn && !role) return null;
+    if (sub == null && !role) return null;
     var out = {};
-    Object.keys(m).forEach(function (k) { out[k] = m[k]; });
-    out.client_number = String(cn);
+    Object.keys(m).forEach(function (k) { if (k !== 'client_number') out[k] = m[k]; });
+    out.subscription_number = sub;
+    out.client_number = sub == null ? '' : String(sub); // للعرض فقط: الرقم البسيط
     out.role = String(role);
     return out;
   }
@@ -1864,7 +1872,7 @@
   }
   function extractRecoveryCode(data) {
     var d = (data && typeof data === 'object') ? data : {};
-    return String(d.recovery_code || (d.data && d.data.recovery_code) || '').trim();
+    return String(d.backup_number || d.recovery_code || (d.data && (d.data.backup_number || d.data.recovery_code)) || '').trim();
   }
   // رسائل عربية واضحة لحماية المحاولات: الخادم هو السلطة (429 + retry_after)
   function authErrorAr(status, data, fallback) {
@@ -1874,8 +1882,8 @@
       return 'محاولات كثيرة — توقّف مؤقتاً لحماية حسابك' + (secs > 0 ? '، حاول بعد ' + (secs >= 60 ? Math.ceil(secs / 60) + ' دقيقة' : secs + ' ثانية') : ' وحاول لاحقاً');
     }
     if (status === 401) return 'رقم الجوال أو كلمة المرور غير صحيحة';
-    if (status === 409) return 'هذا الجوال مسجّل من قبل — سجّل الدخول أو استرجع كلمة المرور برمز الاسترجاع';
-    if (status === 403) return 'غير مصرّح — تأكد من رمز الدعوة أو رمز الاسترجاع';
+    if (status === 409) return 'هذا الجوال مسجّل من قبل — سجّل الدخول أو استرجع كلمة المرور بالرقم الاحتياطي';
+    if (status === 403) return 'غير مصرّح — تأكد من رمز الدعوة أو الرقم الاحتياطي';
     return d.message_ar || fallback || d.message || d.error || 'تعذّر إتمام الطلب — حاول مرة أخرى';
   }
   function syncRowTime(row) {
