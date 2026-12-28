@@ -1823,10 +1823,12 @@ test('تجريبية بجانب الحالية ونت مغلق افتراضيا�
   assert.match(L.approvalDiffAr({ member_name: 'راعٍ', obj: { sex: 'female', birth: '2026-12-28' } }, '34'),
     /طلب إضافة مولود من راعٍ[\s\S]*الأم: 34[\s\S]*مرة واحدة فقط/);
   // واجهة API بلا مفتاح، وزر يدوي، ولا تطبيق صامت، وتجريبية معزولة عن تحديث الإنتاج
-  assert.match(app, /\/v1\/hlaly\/delta/);
+  assert.match(app, /\/sync\/manual-update/);
+  assert.match(app, /\/device-updates\//);
+  assert.match(app, /sign-in\/email/);
   assert.match(app, /تحديث بيانات الإنترنت/);
-  assert.match(app, /confirmAndApplySyncItem/);
-  assert.match(app, /التأكيد الأول — فرق الإضافة/);
+  assert.match(app, /confirmAndApplyDeviceUpdate/);
+  assert.match(app, /التأكيد الأول — عرض الفرق/);
   assert.match(app, /التأكيد الثاني — تطبيق هذه الإضافة فقط/);
   assert.doesNotMatch(app, /applyStagedSync|sync_apply/); // لا تطبيق جماعي صامت
   const items = L.syncPlanItems(plan);
@@ -1862,4 +1864,36 @@ test('إعلانات محاكاة فقط: باتصال النت والموافق
   assert.match(app, /addEventListener\('offline'/);
   assert.doesNotMatch(app, /adsbygoogle|admob|googlesyndication|doubleclick/i); // لا شبكة إعلانات حقيقية
   assert.doesNotMatch(app, /BACKUP_SETTING_KEYS = \[[^\]]*mrahi_ads/);
+});
+
+test('ربط API الحي: عمليات دلتا بهائم/حظائر متغيرة فقط بهويات UUID ثابتة', () => {
+  const input = {
+    animals: [
+      { id: 1, code: '34', type: 'goat', sex: 'female', status: 'present', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-28T10:00:00Z' },
+      { id: 2, code: '35', type: 'goat', sex: 'male', status: 'present', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-10T10:00:00Z' },
+    ],
+    pens: [{ id: 9, name: 'حظيرة الماعز', type: 'goat' }],
+    pensUpdatedAt: '2026-12-28T09:00:00Z',
+    cursor: '2026-12-20T00:00:00Z',
+  };
+  const r = L.buildLiveOperations(input);
+  assert.equal(r.operations.length, 2); // بهيمة متغيرة + حظيرة، لا القديمة ولا snapshot
+  assert.ok(r.operations.every(op => /^[0-9a-f-]{36}$/.test(op.op_id) && /^[0-9a-f-]{36}$/.test(op.entity_id)));
+  assert.equal(r.operations[1].action, 'update');
+  assert.equal(r.operations[1].changed_fields.tag_number, '34');
+  assert.equal(L.buildLiveOperations(input).operations[1].op_id, r.operations[1].op_id); // تكرار = مكرر خادمياً
+  assert.equal(r.nextCursor, '2026-12-28T10:00:00Z');
+});
+
+test('ربط API الحي: حمولة مولود الراعي وخطة تطبيق الإضافة المعتمدة', () => {
+  const mother = { id: 5, code: '34', type: 'goat', sex: 'female', status: 'present' };
+  const payload = L.shepherdNewbornPayload(
+    { obj: { type: 'goat', sex: 'female', mother_id: 5, birth: '2026-12-28' } }, mother);
+  assert.equal(payload.mother_tag, '34');
+  const plan = L.deviceDeltaPlan({ species: 'goat', sex: 'female', mother_tag: '34', birth_date: '2026-12-28' }, [mother]);
+  assert.equal(plan.action, 'insert_newborn');
+  assert.equal(plan.animal.mother_id, 5);
+  assert.equal(L.deviceDeltaPlan({ species: 'goat', sex: 'male', mother_tag: '99' }, [mother]).mother, null);
+  assert.equal(L.deviceDeltaPlan({ note_ar: 'مريضة' }, []).action, 'add_note');
+  assert.equal(L.deviceDeltaPlan({}, []).action, 'unknown');
 });

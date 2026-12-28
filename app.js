@@ -1993,9 +1993,33 @@ function screenHome() {
           <button class="btn sm outline" data-go="#/messages">مراسلة الأعضاء</button>
           <button class="btn sm outline" id="shepherdBackOwner">الرجوع للمالك</button>
         </div></div>
+      ${window.MRAH_TRIAL && loadSyncSettings().enabled ? `<div class="card"><h3>🌐 إرسال للمالك عبر النت</h3>
+        <div class="muted">يرسل طلبات المولود المعلقة وملاحظاتك فقط، ولا يغيّر بيانات المالك. المولود ينتظر اعتماد المشرف أو المالك.</div>
+        ${_liveMe ? `<div class="muted">مسجّل الدخول: ${esc(_liveMe.client_number || '')}</div>`
+          : `<div class="field"><label>البريد</label><input class="input" id="sh_email" dir="ltr" type="email"></div>
+        <div class="field"><label>কلمة المرور / পাসওয়ার্ড</label><input class="input" id="sh_password" dir="ltr" type="password"></div>
+        <button class="btn sm outline" id="sh_signin">تسجيل الدخول</button>`}
+        <button class="btn sm" id="sh_send" style="margin-top:8px">إرسال للمالك</button>
+        <div class="muted" id="sh_mirror" style="font-size:.82rem;margin-top:6px"></div></div>` : ''}
       <div class="search"><input id="q" placeholder="ابحث برقم/وسم/شريحة/اسم البهيمة"></div><div id="qr"></div>`;
     view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
     document.getElementById('shepherdBackOwner').addEventListener('click', () => switchMember('owner'));
+    { const si = document.getElementById('sh_signin');
+      if (si) si.addEventListener('click', async () => {
+        try { const me = await hlalyApi.signIn(document.getElementById('sh_email').value.trim(),
+          document.getElementById('sh_password').value); _liveMe = me.member; toast('সাইন ইন হয়েছে ✅'); screenHome(); }
+        catch (e) { toast('تعذّر تسجيل الدخول: ' + ((e && e.message) || e), 6500); }
+      });
+      const send = document.getElementById('sh_send');
+      if (send) send.addEventListener('click', async () => {
+        toast('انتظر لحظات… جارٍ الإرسال للمالك');
+        try { const r = await shepherdSendToOwner();
+          document.getElementById('sh_mirror').textContent =
+            'أُرسل ' + r.sent + ' — مرآة المالك: ' + ((r.mirror.counts || {}).animal || 0)
+            + ' بهيمة، آخر تحديث جهاز ' + (r.mirror.last_device_update_at || '—');
+          toast('أُرسل للمالك ✅ المولود بانتظار الاعتماد');
+        } catch (e) { toast((e && e.message) || 'تعذّر الإرسال', 6500); }
+      }); }
     bindHomeSearch();
     return;
   }
@@ -7654,17 +7678,19 @@ function rejectRequest(id) {
 /* ===== تحديث بيانات الإنترنت — دلتا يدوية فقط (قرار مالك 2026-12-28) =====
    قاعدة الجهاز هي الأصل. الخيار مغلق افتراضياً، ولا نداء شبكة إلا
    بضغط «تحديث بيانات الإنترنت» يدوياً. لا مفتاح قاعدة بيانات في
-   التطبيق: العنوان المنشور لاحقاً يقدّم واجهة API خاصة به:
-     POST {العنوان}/v1/hlaly/delta        جسمه دلتا hlaly-delta/1
-     GET  {العنوان}/v1/hlaly/delta?since=<مؤشر>&device=<جهاز>
-   المصادقة عند النشر تكون جلسة خادم (دخول مالك) لا مفتاح قاعدة
-   مخزناً هنا. إعدادات النت والمؤشر وسجل المطبَّق خاصة بالجهاز،
+   التطبيق مربوط بالAPI التجريبي الحي المنشور على Neon (53/53):
+   دخول Better Auth بجلسة JWT في الذاكرة فقط، رفع يدوي دلتا
+   /sync/manual-update، اعتماد طلبات راعٍ، وتحديث جهاز فقط بإضافات
+   معتمدة كل واحدة بتأكيدين. لا مفتاح قاعدة مخزناً هنا. إعدادات النت والمؤشر وسجل المطبَّق خاصة بالجهاز،
    لا تدخل النسخ الاحتياطية حتى لا يرجع المؤشر للخلف عند الاستعادة
    فيتكرر التطبيق؛ استعادة نسخة حقيقية تبقي النت مغلقاً كما هو. */
 const SYNC_TABLES = Object.assign({}, TABLES, { notes: 'mrahi_notes', tips: 'mrahi_tips' });
 function loadSyncSettings() {
-  try { return MrahiLogic.normalizeSyncSettings(localStorage.getItem('mrahi_sync_settings') || '{}'); }
-  catch (e) { return MrahiLogic.normalizeSyncSettings(null); }
+  let norm;
+  try { norm = MrahiLogic.normalizeSyncSettings(localStorage.getItem('mrahi_sync_settings') || '{}'); }
+  catch (e) { norm = MrahiLogic.normalizeSyncSettings(null); }
+  if (!norm.baseUrl && window.MRAH_TRIAL && window.MRAH_API_BASE) norm.baseUrl = window.MRAH_API_BASE;
+  return norm;
 }
 function saveSyncSettings(next) {
   guardWrite('admin');
@@ -7687,118 +7713,238 @@ function syncCollections() {
   cols.approvals = loadApprovals();
   return cols;
 }
-// واجهة API قابلة لعنوان منشور لاحقاً — بلا أي مفتاح قاعدة
+// API التجريبي الحي المنشور (Neon Function + Better Auth، 53/53):
+// دخول بريد/كلمة مرور ← جلسة ← JWT في الذاكرة فقط، بلا مفتاح قاعدة.
+let _liveJwt = '';
+let _liveMe = null;
+let _liveInbox = null;
+let _liveApprovals = [];
+let _liveDeviceUpdates = [];
+let _liveAdsConfig = null;
+function liveDeviceUuid() {
+  const s = loadSyncSettings();
+  if (/^[0-9a-f-]{36}$/i.test(s.deviceId)) return s.deviceId;
+  const id = MrahiLogic.deterministicUuid('device:' + (s.deviceId || 'hlaly') + ':' + Date.now());
+  saveSyncSettings(Object.assign({}, s, { deviceId: id }));
+  return id;
+}
+function randomUuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return MrahiLogic.deterministicUuid('rand:' + Date.now() + ':' + Math.random());
+}
+async function httpJson(method, url, body, headers) {
+  const P = window.Capacitor && window.Capacitor.Plugins;
+  const hdrs = Object.assign({ 'Content-Type': 'application/json' }, headers || {});
+  if (P && P.CapacitorHttp) {
+    const r = method === 'GET' ? await P.CapacitorHttp.get({ url, headers: hdrs })
+      : method === 'PATCH' ? await P.CapacitorHttp.patch({ url, headers: hdrs, data: body })
+      : await P.CapacitorHttp.post({ url, headers: hdrs, data: body });
+    const data = typeof r.data === 'string' ? JSON.parse(r.data || '{}') : (r.data || {});
+    if (r.status >= 400) throw new Error(data.error || ('رد الخادم ' + r.status));
+    return { data, headers: r.headers || {} };
+  }
+  const resp = await fetch(url, { method, headers: hdrs, credentials: 'include',
+    body: body ? JSON.stringify(body) : undefined });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || ('رد الخادم ' + resp.status));
+  return { data, headers: {} };
+}
 const hlalyApi = {
-  async request(settings, method, path, body) {
-    if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله أولاً من شاشة تحديث بيانات الإنترنت');
-    const url = settings.baseUrl + path;
-    const headers = { 'Content-Type': 'application/json', 'X-Hlaly-Device': settings.deviceId || '', 'X-Hlaly-Protocol': 'hlaly-delta/1' };
-    const P = window.Capacitor && window.Capacitor.Plugins;
-    if (P && P.CapacitorHttp) {
-      const r = method === 'GET'
-        ? await P.CapacitorHttp.get({ url, headers })
-        : await P.CapacitorHttp.post({ url, headers, data: body });
-      if (r.status >= 400) throw new Error('رد الخادم ' + r.status);
-      return typeof r.data === 'string' ? JSON.parse(r.data || '{}') : (r.data || {});
-    }
-    const resp = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
-    if (!resp.ok) throw new Error('رد الخادم ' + resp.status);
-    return resp.json();
+  base(settings) { return (settings && settings.baseUrl) || window.MRAH_API_BASE || ''; },
+  authBase() { return window.MRAH_AUTH_BASE || ''; },
+  async signIn(email, password) {
+    const auth = this.authBase();
+    if (!auth) throw new Error('عنوان الدخول غير مضبوط في هذه النسخة');
+    const origin = auth.replace(/\/neondb\/auth$/, '');
+    const first = await httpJson('POST', auth + '/sign-in/email',
+      { email, password }, { Origin: origin });
+    const cookie = first.headers['set-cookie'] || first.headers['Set-Cookie'] || '';
+    const tok = await httpJson('GET', auth + '/token', null,
+      Object.assign({ Origin: origin }, cookie ? { Cookie: Array.isArray(cookie) ? cookie.join('; ') : cookie } : {}));
+    if (!tok.data.token) throw new Error('تعذّر الحصول على جلسة الدخول');
+    _liveJwt = tok.data.token;
+    return this.request(loadSyncSettings(), 'GET', '/me');
   },
-  pushDelta(settings, delta) { return this.request(settings, 'POST', '/v1/hlaly/delta', delta); },
-  pullDelta(settings, since) {
-    return this.request(settings, 'GET', '/v1/hlaly/delta?since=' + encodeURIComponent(since || '') + '&device=' + encodeURIComponent(settings.deviceId || ''));
+  signOut() { _liveJwt = ''; _liveMe = null; },
+  async request(settings, method, path, body) {
+    if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله أولاً، ولن يُرسل شيء قبل ذلك');
+    if (!_liveJwt) throw new Error('سجّل الدخول أولاً ببريدك وكلمة مرورك');
+    const base = this.base(settings);
+    if (!base) throw new Error('عنوان خدمة الإنترنت غير مضبوط');
+    const r = await httpJson(method, base + path, body, { Authorization: 'Bearer ' + _liveJwt });
+    return r.data;
   },
 };
-let _stagedSync = null; // {delta, plan} بانتظار اعتماد المالك — لا تطبيق صامت
+let _stagedSync = null;
 async function runManualSync() {
   const settings = loadSyncSettings();
-  if (!settings.enabled) throw new Error('خيار الإنترنت مغلق افتراضياً — فعّله واكتب عنوان الخدمة المنشور أولاً، ولن يُرسل شيء قبل ذلك');
-  // ١) إرسال دلتا الجهاز فقط (ما تغيّر بعد المؤشر)
-  const outgoing = MrahiLogic.buildSyncDelta(syncCollections(), settings.lastCursor, { deviceId: settings.deviceId });
-  if (outgoing.total) await hlalyApi.pushDelta(settings, outgoing);
-  // ٢) جلب دلتا الوارد وترحيلها للمعاينة فقط
-  const incoming = await hlalyApi.pullDelta(settings, settings.lastCursor);
-  if (!incoming || incoming.protocol !== 'hlaly-delta/1') throw new Error('رد غير مفهوم من عنوان الخدمة — لم يُطبَّق شيء');
-  const plan = MrahiLogic.planSyncApply(syncCollections(), incoming, loadSyncApplied());
-  const items = MrahiLogic.syncPlanItems(plan);
-  items.forEach(it => {
-    if (it.entity === 'approvals') {
-      const m = (C.animals || []).find(x => MrahiLogic.sameAnimalId(x.id, it.row.obj && it.row.obj.mother_id));
-      it.motherLabel = m ? displayText(m) : '—';
-      it.diffAr = MrahiLogic.syncItemDiffAr(it);
+  if (!settings.enabled) throw new Error('خيار الإنترنت مغلق افتراضياً — فعّله أولاً، ولن يُرسل شيء قبل ذلك');
+  if (!_liveJwt) throw new Error('سجّل الدخول أولاً ببريدك وكلمة مرورك');
+  // المالك وحده يشغّل خيار النت خادمياً؛ التشغيل وحده لا يرفع شيئاً
+  const me = await hlalyApi.request(settings, 'GET', '/me');
+  _liveMe = me.member;
+  if (_liveMe.role === 'owner' && !_liveMe.internet_enabled) {
+    await hlalyApi.request(settings, 'PATCH', '/settings/internet', { internet_enabled: true });
+  }
+  let uploaded = 0, duplicates = 0;
+  if (_liveMe.role === 'owner' || _liveMe.role === 'supervisor') {
+    // رفع يدوي دلتا عمليات بهائم/حظائر متغيرة فقط — لا snapshot ولا تنزيل
+    const built = MrahiLogic.buildLiveOperations({
+      animals: C.animals || [], pens: allPens(),
+      pensUpdatedAt: settings.lastCursor || new Date().toISOString(),
+      cursor: settings.lastCursor,
+    });
+    const ops = built.operations;
+    for (let i = 0; i < ops.length; i += 200) {
+      const chunk = ops.slice(i, i + 200);
+      const r = await hlalyApi.request(settings, 'POST', '/sync/manual-update', {
+        manual: true, batch_id: randomUuid(), device_id: liveDeviceUuid(), operations: chunk,
+        device_update_ids: loadSyncApplied().filter(id => id.startsWith('uploaded:')).map(id => id.slice(9)),
+      });
+      uploaded += r.uploaded || 0; duplicates += r.duplicates || 0;
     }
-  });
-  _stagedSync = { delta: incoming, plan, items, outgoingTotal: outgoing.total };
+    if (!ops.length) {
+      const r = await hlalyApi.request(settings, 'POST', '/sync/manual-update', {
+        manual: true, batch_id: randomUuid(), device_id: liveDeviceUuid(), operations: [],
+        device_update_ids: loadSyncApplied().filter(id => id.startsWith('uploaded:')).map(id => id.slice(9)),
+      });
+      uploaded += r.uploaded || 0; duplicates += r.duplicates || 0;
+    }
+    settings.lastCursor = built.nextCursor;
+    settings.lastSyncAt = new Date().toISOString();
+    saveSyncSettings(settings);
+    const approvals = await hlalyApi.request(settings, 'GET', '/approvals');
+    _liveApprovals = (approvals.approvals || []).filter(a => a.status === 'pending');
+    const updates = await hlalyApi.request(settings, 'GET', '/device-updates');
+    _liveDeviceUpdates = updates.device_updates || [];
+  }
+  const inbox = await hlalyApi.request(settings, 'GET', '/inbox');
+  _liveInbox = inbox;
+  _liveAdsConfig = await hlalyApi.request(settings, 'GET', '/ads/config').catch(() => null);
+  _stagedSync = { uploaded, duplicates };
   return _stagedSync;
 }
-/* قيد مالك 2026-12-28: لا تحديث للجهاز من النت إلا إضافة معتمدة
-   وحدها وبأكثر من رسالة تأكيدية: تأكيد أول لعرض الفرق بالعربية،
-   وتأكيد ثانٍ صريح قبل تطبيقها وحدها. لا تلقائي ولا جماعي صامت،
-   والرفض/الإلغاء في أي خطوة يبقي الجهاز كما هو. */
-async function applySyncItem(item) {
-  const applied = loadSyncApplied();
-  if (applied.includes(item.id)) throw new Error('هذه الإضافة سبق حسمها — لا تُطبَّق مرتين');
-  const refFields = ['mother_id', 'animal_id', 'offspring_id', 'mating_id', 'type_id'];
-  const clean = (row) => {
-    const out = Object.assign({}, row);
-    delete out.id; delete out._sync_id; delete out._mother_sync_id;
-    // مرجع لأم/بهيمة معروفة هنا بهويتها الثابتة يُعاد لرقم هذا الجهاز
-    refFields.forEach(f => {
-      if (out[f] == null) return;
-      const local = (C.animals || []).find(a => MrahiLogic.sameAnimalId(a.id, out[f]));
-      if (!local && f === 'mother_id') throw new Error('أم هذا السجل غير معروفة على جهازك — لم يُطبَّق شيء');
+// إرسال الراعي يدوياً: طلبات مولود معلقة وملاحظات ورسائل — لا بهائم
+async function shepherdSendToOwner() {
+  const settings = loadSyncSettings();
+  if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله المالك أولاً');
+  if (!_liveJwt) throw new Error('سجّل الدخول أولاً');
+  const me = await hlalyApi.request(settings, 'GET', '/me');
+  _liveMe = me.member;
+  let sent = 0;
+  for (const req of loadApprovals().filter(r => r.status === 'pending')) {
+    const mother = (C.animals || []).find(a => MrahiLogic.sameAnimalId(a.id, req.obj && req.obj.mother_id));
+    await hlalyApi.request(settings, 'POST', '/approvals/newborn', {
+      payload: MrahiLogic.shepherdNewbornPayload(req, mother),
+      client_mutation_id: 'local-' + req.id,
     });
-    return out;
-  };
+    sent++;
+  }
+  for (const n of (C.notes || [])) {
+    await hlalyApi.request(settings, 'POST', '/notes', {
+      text: [n.title, n.detail].filter(Boolean).join(' — '),
+      client_mutation_id: 'note-' + n.id,
+    });
+    sent++;
+  }
+  const mirror = await hlalyApi.request(settings, 'GET', '/mirror/status');
+  return { sent, mirror };
+}
+/* قيد مالك 2026-12-28: لا تحديث للجهاز من النت إلا إضافة معتمدة
+   وحدها وبأكثر من رسالة تأكيدية: تأكيد أول لعرض الفرق بالعربية
+   (خادمياً review) وتأكيد ثانٍ صريح قبل تطبيقها وحدها محلياً ثم
+   إبلاغ الخادم applied. لا تلقائي ولا جماعي صامت، والرفض/الإلغاء
+   في أي خطوة يبقي الجهاز كما هو. */
+async function applyDeviceDeltaLocally(update, delta) {
+  const decided = loadSyncApplied();
+  if (decided.includes('device:' + update.id)) return { already: true };
+  const plan = MrahiLogic.deviceDeltaPlan(delta, C.animals || []);
   _internalWrite++;
   try {
-    if (item.entity === 'messages') {
-      const c = Object.assign({}, item.row); delete c._sync_id;
-      saveMessages(loadMessages().concat([c]));
-    } else if (item.entity === 'approvals') {
-      // طلب مولود الراعي يدخل قائمة الاعتماد فقط — لا الأعداد قبل قبوله هناك بتأكيدين أيضاً
-      const c = Object.assign({}, item.row); delete c._sync_id; delete c._mother_sync_id; c.status = 'pending';
-      saveApprovals(loadApprovals().concat([c]));
-    } else if (item.kind === 'update') {
-      const { error } = await sb.from(SYNC_TABLES[item.entity]).update(clean(item.row)).eq('id', item.updateId);
-      if (error) throw error;
-    } else {
-      const { data, error } = await sb.from(SYNC_TABLES[item.entity]).insert(clean(item.row)).select().single();
-      if (error) throw error;
-      if (!data || data.id == null) throw new Error('لم يثبت تطبيق هذه الإضافة على جهازك');
+    if (plan.action === 'insert_newborn') {
+      if (!plan.mother) throw new Error('أم المولود غير معروفة على جهازك — لم يُطبَّق شيء');
+      const row = await dbInsert('animals', Object.assign({}, plan.animal,
+        { client_token: 'live-' + update.id }));
+      await closeMotherMonitoringPregnancy(plan.mother.id);
+      decided.push('device:' + update.id); saveSyncApplied(decided);
+      return { animal_id: row.id };
     }
+    if (plan.action === 'add_note') {
+      const { error } = await sb.from('mrahi_notes').insert(
+        { title: plan.title, detail: plan.detail, author_name: 'راعٍ' });
+      if (error) throw error;
+      decided.push('device:' + update.id); saveSyncApplied(decided);
+      return { note: true };
+    }
+    if (plan.action === 'update_animal') {
+      if (!plan.target) throw new Error('البهيمة غير معروفة على جهازك — لم يُطبَّق شيء');
+      const { error } = await sb.from(TABLES.animals).update(plan.patch).eq('id', plan.target.id);
+      if (error) throw error;
+      decided.push('device:' + update.id); saveSyncApplied(decided);
+      return { animal_id: plan.target.id };
+    }
+    throw new Error('إضافة غير مفهومة — لم يُطبَّق شيء');
   } finally { _internalWrite--; }
-  applied.push(item.id); saveSyncApplied(applied);
-  markDataChanged();
 }
-function decideSyncItem(item, appliedNow) {
-  // الرفض حسم أيضاً: لا تعود الإضافة في تحديث لاحق، والجهاز كما هو
-  const decided = loadSyncApplied();
-  if (!decided.includes(item.id)) { decided.push(item.id); saveSyncApplied(decided); }
-  if (_stagedSync) {
-    _stagedSync.items = _stagedSync.items.filter(x => x.id !== item.id);
-    if (!_stagedSync.items.length) {
-      const settings = loadSyncSettings();
-      settings.lastCursor = String(_stagedSync.delta.nextCursor || settings.lastCursor || '');
-      settings.lastSyncAt = new Date().toISOString();
-      saveSyncSettings(settings);
-      _stagedSync = null;
-    }
+async function confirmAndApplyDeviceUpdate(update) {
+  const settings = loadSyncSettings();
+  // تأكيد أول: عرض الفرق — الخادم يخفيه حتى هذا التأكيد
+  if (!await confirm2('تأكيد أول لعرض فرق هذه الإضافة وحدها بالعربية؟\nلم يُطبَّق شيء بعد، والإلغاء يبقي جهازك كما هو.',
+    { title: 'التأكيد الأول — عرض الفرق', okText: 'عرض الفرق', danger: false })) {
+    toast('أُلغي — بقي جهازك كما هو، ولم يُطبَّق شيء'); return false;
   }
-  return appliedNow;
+  const reviewed = await hlalyApi.request(settings, 'POST',
+    '/device-updates/' + update.id + '/review', { confirm_view: true });
+  const du = reviewed.device_update || {};
+  // تأكيد ثانٍ صريح قبل التطبيق، والفرق العربي ظاهر فيه
+  if (!await confirm2((du.body_ar || du.title_ar || 'إضافة معتمدة')
+    + '\n\nتأكيد ثانٍ صريح: سيُطبَّق هذا البند وحده الآن على جهازك، لا غيره. الإلغاء يبقي جهازك كما هو.',
+    { title: 'التأكيد الثاني — تطبيق هذه الإضافة فقط', okText: 'تطبيق هذه الإضافة فقط', danger: false })) {
+    toast('أُلغي قبل التطبيق — بقي جهازك كما هو'); return false;
+  }
+  const localResult = await applyDeviceDeltaLocally(update, du.delta || {});
+  await hlalyApi.request(settings, 'POST', '/device-updates/' + update.id + '/applied', {
+    confirm_apply: true, review_token: reviewed.review_token,
+    device_id: liveDeviceUuid(), local_result: localResult,
+  });
+  const decided = loadSyncApplied();
+  decided.push('uploaded:' + update.id); saveSyncApplied(decided);
+  _liveDeviceUpdates = _liveDeviceUpdates.filter(x => x.id !== update.id);
+  markDataChanged();
+  return true;
 }
-async function confirmAndApplySyncItem(item) {
-  // تأكيد أول: عرض الفرق بالعربية
-  const first = await confirm2(item.diffAr + '\n\nهذا تأكيد أول لعرض الفرق فقط — لم يُطبَّق شيء بعد. هل تتابع لاعتماد هذه الإضافة وحدها؟',
-    { title: 'التأكيد الأول — فرق الإضافة', okText: 'متابعة للاعتماد', danger: false });
-  if (!first) { toast('أُلغي — بقي جهازك كما هو، ولم يُطبَّق شيء'); return false; }
-  // تأكيد ثانٍ صريح قبل التطبيق
-  const second = await confirm2('تأكيد ثانٍ صريح:\n' + item.labelAr + '\nسيُطبَّق هذا البند وحده الآن على جهازك، لا غيره. الإلغاء يبقي جهازك كما هو.',
-    { title: 'التأكيد الثاني — تطبيق هذه الإضافة فقط', okText: 'تطبيق هذه الإضافة فقط', danger: false });
-  if (!second) { toast('أُلغي قبل التطبيق — بقي جهازك كما هو'); return false; }
-  await applySyncItem(item);
-  decideSyncItem(item, true);
+async function cancelDeviceUpdate(update) {
+  const settings = loadSyncSettings();
+  if (!await confirm2('رفض/إلغاء هذه الإضافة وحدها؟\nلن تُطبَّق، ويبقى جهازك كما هو.',
+    { title: 'إلغاء إضافة', okText: 'إلغاؤها' })) {
+    toast('أُلغي الرفض — بقي جهازك كما هو'); return false;
+  }
+  await hlalyApi.request(settings, 'POST', '/device-updates/' + update.id + '/cancel',
+    { confirm_cancel: true });
+  _liveDeviceUpdates = _liveDeviceUpdates.filter(x => x.id !== update.id);
+  return true;
+}
+async function reviewServerApproval(approval, approve) {
+  const settings = loadSyncSettings();
+  const p = approval.payload || {};
+  const diffAr = 'طلب راعٍ (' + approval.kind + '): ' + JSON.stringify(p);
+  if (approve) {
+    if (!await confirm2(diffAr + '\n\nتأكيد أول لعرض الفرق — الاعتماد ينشئ رسالة تحديث لجهاز المالك ولا يغيّر الجهاز بعد.',
+      { title: 'التأكيد الأول — فرق الطلب', okText: 'متابعة للاعتماد', danger: false })) {
+      toast('أُلغي — بقي جهازك كما هو'); return false;
+    }
+    if (!await confirm2('تأكيد ثانٍ صريح لاعتماد هذا الطلب وحده؟\nستصلك رسالة عربية بالفرق لتطبيقها على الجهاز بتأكيدين منفصلين.',
+      { title: 'التأكيد الثاني — اعتماد هذا الطلب فقط', okText: 'اعتماد هذا الطلب فقط', danger: false })) {
+      toast('أُلغي قبل الاعتماد — بقي جهازك كما هو'); return false;
+    }
+  } else if (!await confirm2('رفض هذا الطلب وحده؟\n' + diffAr, { title: 'رفض طلب', okText: 'رفضه' })) {
+    toast('أُلغي الرفض — بقي جهازك كما هو'); return false;
+  }
+  await hlalyApi.request(settings, 'POST',
+    '/approvals/' + approval.id + (approve ? '/approve' : '/reject'), {});
+  _liveApprovals = _liveApprovals.filter(x => x.id !== approval.id);
+  const updates = await hlalyApi.request(settings, 'GET', '/device-updates');
+  _liveDeviceUpdates = updates.device_updates || [];
   return true;
 }
 
@@ -7848,30 +7994,43 @@ function screenSync() {
   const cur = currentMember();
   if (cur.role !== 'owner' && cur.role !== 'supervisor') { view().innerHTML = noPerm(); return; }
   const s = loadSyncSettings();
-  const staged = _stagedSync;
   view().innerHTML = `
     <div class="card"><h3>🌐 تحديث بيانات الإنترنت</h3>
-      <div class="muted">قاعدة جهازك هي الأصل، والإنترنت ناقل نسخة لا سيد عليها. الخيار <b>مغلق افتراضياً</b>، ولا يُرسل ولا يُجلب شيء إلا بضغطك الزر يدوياً، ودلتا فقط (ما تغيّر) لا نسخة كاملة. لا مفتاح قاعدة بيانات في التطبيق؛ العنوان المنشور لاحقاً يقدّم واجهة API خاصة به.</div>
+      <div class="muted">قاعدة جهازك هي الأصل، والإنترنت ناقل نسخة لا سيد عليها. الخيار <b>مغلق افتراضياً</b>، ولا يُرسل ولا يُجلب شيء إلا بضغطك الزر يدوياً، ودلتا فقط (ما تغيّر) لا نسخة كاملة ولا تنزيل بهائم أو حظائر. الدخول ببريدك وكلمة مرورك (جلسة فقط، بلا مفتاح قاعدة بيانات في التطبيق).</div>
       <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="sync_enabled" ${s.enabled ? 'checked' : ''}> تفعيل خيار الإنترنت</label>
-      <div class="field"><label>عنوان خدمة الإنترنت (يُنشر لاحقاً — اتركه فارغاً الآن فيبقى مغلقاً)</label>
+      <div class="field"><label>عنوان خدمة الإنترنت المنشور</label>
       <input class="input" id="sync_url" dir="ltr" placeholder="https://…" value="${esc(s.baseUrl)}"></div>
+      ${_liveMe ? `<div class="muted" style="margin:6px 0">مسجّل الدخول: ${esc(_liveMe.client_number || '')} — الدور ${esc(_liveMe.role || '')} <button class="btn sm outline" id="live_signout">خروج</button></div>`
+        : `<div class="field"><label>البريد</label><input class="input" id="live_email" dir="ltr" type="email" autocomplete="username"></div>
+      <div class="field"><label>كلمة المرور</label><input class="input" id="live_password" dir="ltr" type="password" autocomplete="current-password"></div>
+      <button class="btn sm outline" id="live_signin">تسجيل الدخول</button>`}
       <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
         <button class="btn sm outline" id="sync_save">حفظ الإعداد</button>
         <button class="btn sm" id="sync_run">تحديث بيانات الإنترنت</button>
       </div>
-      <div class="muted" style="font-size:.82rem;margin-top:6px">${s.lastSyncAt ? 'آخر تطبيق معتمد: ' + esc(s.lastSyncAt.slice(0, 16).replace('T', ' ')) : 'لم يُطبَّق أي تحديث إنترنت بعد.'}</div>
+      <div class="muted" style="font-size:.82rem;margin-top:6px">${s.lastSyncAt ? 'آخر رفع يدوي: ' + esc(s.lastSyncAt.slice(0, 16).replace('T', ' ')) : 'لم يُرفع أي تحديث إنترنت بعد.'}</div>
     </div>
-    ${staged ? `<div class="card"><h3>📩 إضافات واردة — كل إضافة وحدها بتأكيدين</h3>
-      <div style="white-space:pre-wrap">${esc(MrahiLogic.syncDiffSummaryAr(staged.plan, staged.delta))}</div></div>
-      ${staged.items.length ? staged.items.map((it, i) => `<div class="card" style="margin:8px 0">
-        <div class="li-title">${esc(it.labelAr)}</div>
-        <div class="li-sub">لا تُطبَّق إلا بتأكيد أول لعرض فرقها وتأكيد ثانٍ صريح قبل تطبيقها وحدها.</div>
+    ${_liveApprovals.length ? `<div class="card"><h3>🧑‍🌾 طلبات راعٍ بانتظار الاعتماد</h3>
+      ${_liveApprovals.map((a, i) => `<div class="card" style="margin:8px 0">
+        <div class="li-title">طلب ${esc(a.kind)} — معلّق، لا يدخل الأعداد</div>
         <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
-          <button class="btn sm" data-sync-item="${i}">عرض الفرق — التأكيد الأول</button>
-          <button class="btn sm danger" data-sync-reject="${i}">رفض هذه الإضافة</button>
-        </div></div>`).join('') : '<div class="center-empty">لا إضافات بانتظار الحسم.</div>'}` : ''}
+          <button class="btn sm" data-live-approve="${i}">عرض الفرق — التأكيد الأول</button>
+          <button class="btn sm danger" data-live-reject="${i}">رفض هذا الطلب</button>
+        </div></div>`).join('')}</div>` : ''}
+    ${_liveDeviceUpdates.length ? `<div class="card"><h3>📩 إضافات معتمدة — كل إضافة وحدها بتأكيدين</h3>
+      ${_liveDeviceUpdates.map((u, i) => `<div class="card" style="margin:8px 0">
+        <div class="li-title">${esc(u.title_ar || 'تحديثها على الجهاز')}</div>
+        <div class="li-sub">الفرق مخفي حتى التأكيد الأول، ولا تُطبَّق إلا بتأكيد ثانٍ صريح وحدها.</div>
+        <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+          <button class="btn sm" data-live-update="${i}">عرض الفرق — التأكيد الأول</button>
+          <button class="btn sm danger" data-live-cancel="${i}">رفض هذه الإضافة</button>
+        </div></div>`).join('')}</div>` : ''}
+    ${_liveInbox && ((_liveInbox.notes || []).length || (_liveInbox.messages || []).length) ? `<div class="card"><h3>📥 ملاحظات ورسائل الراعي (اطلاع)</h3>
+      ${(_liveInbox.notes || []).slice(0, 20).map(n => `<div class="li-sub">ملاحظة: ${esc(n.translated_text || n.original_text || '')}</div>`).join('')}
+      ${(_liveInbox.messages || []).slice(0, 20).map(m => `<div class="li-sub">رسالة: ${esc(m.translated_text || m.original_text || '')}</div>`).join('')}
+    </div>` : ''}
     <div class="card"><h3>📣 مواضع الإعلان — محاكاة فقط بالتجريبية</h3>
-      <div class="muted">لا إعلانات حقيقية ولا حساب إعلانات ولا أي نداء شبكة إعلاني في هذه التجريبية. المحاكاة تظهر فقط إذا شبك الجهاز بالنت وبموافقتك، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن. مواضعها أسفل الرئيسية والإعدادات فقط فلا تعيق الحظيرة ولا الحفظ. أي شبكة إعلانات حقيقية لاحقاً تحتاج حساباً وقرار مالك وموافقة خصوصية قبلها.</div>
+      <div class="muted">لا إعلانات حقيقية ولا حساب إعلانات ولا أي نداء شبكة إعلاني في هذه التجريبية${_liveAdsConfig ? ' — الخادم يؤكد show_ads=false' : ''}. المحاكاة تظهر فقط إذا شبك الجهاز بالنت وبموافقتك، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن. مواضعها أسفل الرئيسية والإعدادات فقط فلا تعيق الحظيرة ولا الحفظ. أي شبكة إعلانات حقيقية لاحقاً تحتاج حساباً وقرار مالك وموافقة خصوصية قبلها.</div>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_simulation" ${loadAdsSettings().simulation ? 'checked' : ''}> إظهار مواضع المحاكاة عند الاتصال بالنت فقط</label>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_consent" ${loadAdsSettings().consent ? 'checked' : ''}> موافقة الخصوصية (شرط قبل أي شبكة إعلانات حقيقية لاحقاً)</label>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="ads_owner_paid_off" ${loadAdsSettings().ownerPaidNoAds ? 'checked' : ''}> إيقاف الإعلانات للمالك/المدفوع (إن قررت لاحقاً)</label>
@@ -7879,7 +8038,7 @@ function screenSync() {
       <div class="muted" style="font-size:.82rem;margin-top:6px">حالة الاتصال الآن: ${navigator.onLine ? 'متصل بالنت' : 'غير متصل — لا يظهر أي إعلان ولا مخزّن'}.</div>
     </div>
     <div class="card"><h3>كيف يعمل؟</h3>
-      <div class="muted">١) الراعي يطّلع على الحظيرة ويرسل ملاحظاته ورسائله ويضيف مولوداً طلباً معلّقاً. ٢) عند ضغط الزر يدوياً تُرسل الدلتا وتُجلب دلتا الطرف الآخر. ٣) كل إضافة وحدها برسالة عربية بالفرق: تأكيد أول لعرض الفرق وتأكيد ثانٍ صريح قبل تطبيقها، لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو. وطلب المولود ينتظر قبولك في «طلبات الاعتماد» قبل دخول الأعداد. نسختك الاحتياطية الحقيقية تُستعاد من «النسخ الاحتياطي» كالمعتاد، والنت يبقى مغلقاً بعدها.</div>
+      <div class="muted">١) الراعي يطّلع على المرآة ويرسل ملاحظاته ورسائله ويضيف مولوداً طلباً معلّقاً. ٢) ضغط الزر يدوياً يرفع دلتا ما تغيّر من جهازك فقط. ٣) طلب الراعي ينتظر اعتمادك بتأكيدين، فينشأ تحديث جهاز برسالة عربية بالفرق. ٤) كل إضافة وحدها: تأكيد أول لعرض الفرق وتأكيد ثانٍ صريح قبل تطبيقها محلياً مرة واحدة، لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو. نسختك الاحتياطية الحقيقية تُستعاد من «النسخ الاحتياطي» كالمعتاد، والنت يبقى مغلقاً بعدها.</div>
     </div>`;
   document.getElementById('sync_save').addEventListener('click', () => {
     const enabled = document.getElementById('sync_enabled').checked;
@@ -7889,38 +8048,73 @@ function screenSync() {
     toast(next.enabled ? 'فُعّل خيار الإنترنت — لن يعمل إلا بزر التحديث اليدوي' : 'خيار الإنترنت مغلق');
     screenSync();
   });
-  document.getElementById('ads_save').addEventListener('click', () => {
-    saveAdsSettings({
+  const signin = document.getElementById('live_signin');
+  if (signin) signin.addEventListener('click', async () => {
+    const enabled = document.getElementById('sync_enabled').checked;
+    const baseUrl = document.getElementById('sync_url').value.trim();
+    if (!enabled || !MrahiLogic.isValidSyncBaseUrl(baseUrl)) { toast('فعّل خيار الإنترنت أولاً واحفظه'); return; }
+    saveSyncSettings(Object.assign({}, loadSyncSettings(), { enabled, baseUrl }));
+    toast('انتظر لحظات… جارٍ تسجيل الدخول');
+    try {
+      const me = await hlalyApi.signIn(document.getElementById('live_email').value.trim(),
+        document.getElementById('live_password').value);
+      _liveMe = me.member;
+      toast('سُجّل الدخول ✅ ' + (_liveMe.client_number || ''));
+      screenSync();
+    } catch (e) { toast('تعذّر تسجيل الدخول: ' + ((e && e.message) || e), 6500); }
+  });
+  const signout = document.getElementById('live_signout');
+  if (signout) signout.addEventListener('click', () => { hlalyApi.signOut(); screenSync(); });
+  document.getElementById('ads_save').addEventListener('click', async () => {
+    const ads = {
       simulation: document.getElementById('ads_simulation').checked,
       consent: document.getElementById('ads_consent').checked,
       ownerPaidNoAds: document.getElementById('ads_owner_paid_off').checked,
-    });
+    };
+    saveAdsSettings(ads);
+    if (_liveJwt && loadSyncSettings().enabled) {
+      try {
+        await hlalyApi.request(loadSyncSettings(), 'POST', '/settings/ads/consent',
+          { consent: ads.consent, version: 'trial-1' });
+        if (_liveMe && _liveMe.role === 'owner') {
+          _liveAdsConfig = await hlalyApi.request(loadSyncSettings(), 'PATCH', '/settings/ads',
+            { ads_owner_enabled: !ads.ownerPaidNoAds });
+        }
+      } catch (e) { /* تفضيل محلي محفوظ؛ الخادم لا يفعّل إعلانات حقيقية أصلاً */ }
+    }
     toast('حُفظ إعداد مواضع الإعلان — محاكاة فقط، بلا إعلانات حقيقية');
     screenSync();
   });
   document.getElementById('sync_run').addEventListener('click', async () => {
     toast('انتظر لحظات… جارٍ تحديث بيانات الإنترنت (دلتا فقط)');
-    try { await runManualSync(); toast('وصل الفرق — راجعه واعتمده قبل أي تطبيق'); screenSync(); }
-    catch (e) { toast((e && e.message) || 'تعذّر تحديث بيانات الإنترنت — لم يُطبَّق شيء', 6500); }
-  });
-  view().querySelectorAll('[data-sync-item]').forEach(b => b.addEventListener('click', async () => {
-    const item = _stagedSync && _stagedSync.items[Number(b.dataset.syncItem)];
-    if (!item) return;
     try {
-      const done = await confirmAndApplySyncItem(item);
+      const r = await runManualSync();
+      toast('تم التحديث اليدوي: رُفع ' + r.uploaded + ' تغييراً، مكرر ' + r.duplicates);
+      screenSync();
+    } catch (e) { toast((e && e.message) || 'تعذّر تحديث بيانات الإنترنت — لم يُطبَّق شيء', 6500); }
+  });
+  view().querySelectorAll('[data-live-approve]').forEach(b => b.addEventListener('click', async () => {
+    const a = _liveApprovals[Number(b.dataset.liveApprove)]; if (!a) return;
+    try { if (await reviewServerApproval(a, true)) toast('اعتُمد الطلب — طبّق رسالة التحديث بتأكيدين'); screenSync(); }
+    catch (e) { toast('تعذّر الاعتماد: ' + ((e && e.message) || e), 6500); }
+  }));
+  view().querySelectorAll('[data-live-reject]').forEach(b => b.addEventListener('click', async () => {
+    const a = _liveApprovals[Number(b.dataset.liveReject)]; if (!a) return;
+    try { if (await reviewServerApproval(a, false)) toast('رُفض الطلب — بقي جهازك كما هو'); screenSync(); }
+    catch (e) { toast('تعذّر الرفض: ' + ((e && e.message) || e), 6500); }
+  }));
+  view().querySelectorAll('[data-live-update]').forEach(b => b.addEventListener('click', async () => {
+    const u = _liveDeviceUpdates[Number(b.dataset.liveUpdate)]; if (!u) return;
+    try {
+      const done = await confirmAndApplyDeviceUpdate(u);
       if (done) { toast('طُبّقت هذه الإضافة وحدها بعد تأكيدين ✅'); await loadAll(); }
       screenSync();
-    } catch (e) { toast('تعذّر تطبيق هذه الإضافة: ' + ((e && e.message) || e) + ' — بقي جهازك كما هو', 6500); }
+    } catch (e) { toast('تعذّر تطبيق هذه الإضافة: ' + ((e && e.message) || e), 6500); }
   }));
-  view().querySelectorAll('[data-sync-reject]').forEach(b => b.addEventListener('click', async () => {
-    const item = _stagedSync && _stagedSync.items[Number(b.dataset.syncReject)];
-    if (!item) return;
-    if (!await confirm2('رفض هذه الإضافة وحدها؟\n' + item.diffAr + '\nلن تُطبَّق، ويبقى جهازك كما هو.', { title: 'رفض إضافة', okText: 'رفضها' })) {
-      toast('أُلغي الرفض — بقي جهازك كما هو'); return;
-    }
-    decideSyncItem(item, false);
-    toast('رُفضت هذه الإضافة — بقي جهازك كما هو');
-    screenSync();
+  view().querySelectorAll('[data-live-cancel]').forEach(b => b.addEventListener('click', async () => {
+    const u = _liveDeviceUpdates[Number(b.dataset.liveCancel)]; if (!u) return;
+    try { if (await cancelDeviceUpdate(u)) toast('رُفضت هذه الإضافة — بقي جهازك كما هو'); screenSync(); }
+    catch (e) { toast('تعذّر الإلغاء: ' + ((e && e.message) || e), 6500); }
   }));
 }
 

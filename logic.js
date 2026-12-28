@@ -1798,6 +1798,96 @@
 
 
 
+  /* ربط API التجريبي الحي (Neon، 53/53 في 2026-12-28): دخول Better
+     Auth بجلسة JWT، بلا مفتاح قاعدة في التطبيق. الرفع يدوي دلتا
+     عمليات بهائم/حظائر فقط، والتنزيل لا بهائم ولا حظائر — تحديث
+     الجهاز فقط بإضافات معتمدة كل واحدة بتأكيدين خادميين ومحليين. */
+  function deterministicUuid(seed) {
+    var str = String(seed || ''), h1 = 0x811c9dc5, h2 = 0x01000193, out = '';
+    for (var round = 0; round < 4; round++) {
+      for (var i = 0; i < str.length; i++) {
+        h1 = Math.imul(h1 ^ str.charCodeAt(i), 0x01000193) >>> 0;
+        h2 = Math.imul(h2 + str.charCodeAt(i) + round, 0x85ebca6b) >>> 0;
+      }
+      out += ('0000000' + (h1 ^ h2).toString(16)).slice(-8);
+    }
+    return out.slice(0, 8) + '-' + out.slice(8, 12) + '-4' + out.slice(13, 16)
+      + '-a' + out.slice(17, 20) + '-' + out.slice(20, 32);
+  }
+  function liveAnimalFields(a) {
+    a = a || {};
+    return { tag_number: String(a.code || ''), name: String(a.name || ''), species: String(a.type || ''),
+      sex: String(a.sex || ''), status: String(a.status || ''), source: String(a.source || ''),
+      birth_date: a.birth || null, mother_id: a.mother_id != null ? String(a.mother_id) : null,
+      father_name: String(a.father_name || ''), pen_id: a.pen_id != null ? String(a.pen_id) : null,
+      tag_color: String(a.tag_color || ''), tag_shape: String(a.tag_shape || ''),
+      purpose: String(a.purpose || a.designation || ''), notes: String(a.notes || ''),
+      local_id: a.id != null ? String(a.id) : null, client_token: String(a.client_token || '') };
+  }
+  function livePenFields(p) {
+    p = p || {};
+    return { name: String(p.name || ''), species: String(p.type || ''),
+      parent_id: p.parentId != null ? String(p.parentId) : null, local_id: p.id != null ? String(p.id) : null };
+  }
+  function buildLiveOperations(input) {
+    input = input || {};
+    var since = String(input.cursor || ''), ops = [], maxTime = since;
+    var add = function (entityType, row, fields) {
+      var t = syncRowTime(row);
+      if (!t || t <= since) return;
+      var version = Math.max(1, Math.floor(Date.parse(t) / 1000) || 1);
+      var entityId = deterministicUuid(entityType + ':' + (row.client_token || row.id) + ':' + (row.created_at || ''));
+      ops.push({ op_id: deterministicUuid('op:' + entityId + ':' + version),
+        device_seq: ops.length + 1, entity_type: entityType, entity_id: entityId,
+        action: since && row.created_at && row.created_at <= since ? 'update' : 'create',
+        base_version: Math.max(0, version - 1), new_version: version, changed_fields: fields });
+      if (t > maxTime) maxTime = t;
+    };
+    (input.pens || []).forEach(function (p) {
+      add('pen', Object.assign({ updated_at: p.updated_at || input.pensUpdatedAt || '' }, p), livePenFields(p));
+    });
+    (input.animals || []).forEach(function (a) { add('animal', a, liveAnimalFields(a)); });
+    ops.forEach(function (op, i) { op.device_seq = i + 1; });
+    return { operations: ops, nextCursor: maxTime };
+  }
+  function shepherdNewbornPayload(req, mother) {
+    var o = (req && req.obj) || {};
+    return { species: String(o.type || (mother && mother.type) || ''), sex: String(o.sex || ''),
+      mother_tag: mother ? String(mother.code || mother.name || '') : '',
+      mother_local_id: o.mother_id != null ? String(o.mother_id) : null,
+      birth_date: o.birth || null, tag_number: String(o.code || ''), name: String(o.name || ''),
+      father_name: String(o.father_name || '') };
+  }
+  function deviceDeltaPlan(delta, animals) {
+    delta = delta || {};
+    if (delta.species && delta.sex) {
+      var mother = (animals || []).filter(function (a) {
+        return a.status === 'present' && a.sex === 'female'
+          && (String(a.code || '') === String(delta.mother_tag || '')
+            || String(a.id) === String(delta.mother_local_id || ''));
+      })[0] || null;
+      return { action: 'insert_newborn', mother: mother,
+        animal: { type: delta.species, sex: delta.sex, source: 'born', status: 'present',
+          birth: delta.birth_date || null, code: String(delta.tag_number || ''),
+          name: String(delta.name || ''), father_name: String(delta.father_name || ''),
+          mother_id: mother ? mother.id : null } };
+    }
+    if (delta.note_ar) return { action: 'add_note', title: 'ملاحظة راعٍ معتمدة', detail: String(delta.note_ar) };
+    if (delta.changed_fields) {
+      var target = (animals || []).filter(function (a) {
+        return String(a.code || '') === String(delta.animal_tag || '')
+          || String(a.id) === String(delta.animal_id || '');
+      })[0] || null;
+      var patch = {}, cf = delta.changed_fields;
+      var val = function (v) { return v && typeof v === 'object' && v.to != null ? v.to : v; };
+      if (cf.tag_number != null) patch.code = String(val(cf.tag_number));
+      if (cf.name != null) patch.name = String(val(cf.name));
+      if (cf.note != null) patch.notes = String(val(cf.note));
+      return { action: 'update_animal', target: target, patch: patch };
+    }
+    return { action: 'unknown' };
+  }
+
   /* هدف مالك 2026-12-28 — إعلانات مستقبلية: تظهر فقط إذا شبك الجهاز
      بالنت، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن. بالتجريبية
      مواضع/محاكاة واضحة فقط، بلا تفعيل إعلانات حقيقية وبلا حساب وبلا
@@ -2042,6 +2132,11 @@
     AD_ROUTES: AD_ROUTES,
     normalizeAdsSettings: normalizeAdsSettings,
     adsDecision: adsDecision,
+    deterministicUuid: deterministicUuid,
+    liveAnimalFields: liveAnimalFields,
+    buildLiveOperations: buildLiveOperations,
+    shepherdNewbornPayload: shepherdNewbornPayload,
+    deviceDeltaPlan: deviceDeltaPlan,
     syncItemDiffAr: syncItemDiffAr,
   };
 });
