@@ -919,7 +919,7 @@ function animalAlertFormModal(a, existing, fromAlerts) {
 
 
 // إضافة تنبيه بهيمة من شاشة التنبيهات العامة: اختيار البهيمة أولاً
-// (قرار مالك 2026-12-27: لا زر تنبيهات في بطاقة البهيمة نفسها)
+// (قرار مالك 2026-12-28: أيقونة جرس واضحة بجانب اسم/رقم البهيمة في بطاقتها، لا شريط عنوان)
 function bellAddModal() {
   const present = C.animals.filter(x => x.status === 'present')
     .sort((x, y) => (arOf(TYPES, x.type) + displayText(x)).localeCompare(arOf(TYPES, y.type) + displayText(y), 'ar'));
@@ -3513,7 +3513,7 @@ function screenAnimalDetail(arg) {
   })();
   const withItems = exited ? [] : [...treats, ...vaccs].filter(r => r.withdrawal_end && daysUntil(r.withdrawal_end) >= 0).sort((x, y) => (y.withdrawal_end || '').localeCompare(x.withdrawal_end || ''));
   const summary = `<div class="card" style="display:flex;flex-wrap:wrap;gap:6px">
-      <div style="flex:1 1 100%;font-size:1.35rem;font-weight:800">${display(a)}</div>
+      <div style="flex:1 1 100%;display:flex;align-items:center;gap:8px"><div style="flex:1;font-size:1.35rem;font-weight:800">${display(a)}</div><button type="button" id="animalBell" aria-label="تنبيهات هذه البهيمة" title="تنبيهات هذه البهيمة" style="flex:0 0 auto;width:48px;height:48px;border-radius:50%;border:1px solid var(--border,#ddd);background:#ede7f6;font-size:1.55rem;line-height:1;cursor:pointer">🔔</button></div>
       ${ageTextOf(a) ? `<span class="badge">🎂 ${esc(ageLineOf(a))}</span>` : ''}
       <span class="badge">${esc(sexTerm(a))}</span>
       ${offCount ? `<span class="badge alink" data-reclink="lineage" role="link" tabindex="0">👶 ${offCount} مولود</span>` : ''}
@@ -3675,6 +3675,7 @@ function screenAnimalDetail(arg) {
 
   view().innerHTML = summary + recChips + `<div id="recBody">${REC[animalRecTab] || ''}</div><div style="height:30px"></div>`;
   bindCards(view());
+  { const bell = document.getElementById('animalBell'); if (bell) bell.addEventListener('click', () => animalAlertsModal(a)); }
   view().querySelectorAll('[data-rec]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.rec; screenAnimalDetail(String(id)); }));
   view().querySelectorAll('[data-reclink]').forEach(c => c.addEventListener('click', () => { animalRecTab = c.dataset.reclink; screenAnimalDetail(String(id)); }));
   if (animalRecTab === 'media') {

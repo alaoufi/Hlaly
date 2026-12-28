@@ -1213,8 +1213,9 @@ test('تنبيهات البهيمة: ترقية قديمة ناقصة بلا ف�
   const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
   assert.ok(app.includes("'mrahi_animal_alerts'"), 'تنبيهات البهائم تدخل النسخ الاحتياطية');
   assert.ok(app.includes('animal_id: idMap[x.animal_id]'), 'الاستعادة تعيد تعيين بهيمة التنبيه');
-  assert.ok(!app.includes('animalBell'), 'لا زر تنبيهات في بطاقة البهيمة');
-  assert.ok(!app.includes('تنبيهات هذه البهيمة'), 'لا عبارة تنبيهات هذه البهيمة');
+  assert.ok(app.includes('id="animalBell"') && app.includes('>🔔</button>'), 'أيقونة جرس واضحة بجانب اسم/رقم البهيمة');
+  assert.ok(app.includes("aria-label=\"تنبيهات هذه البهيمة\""), 'الجرس موصوف لقارئ الشاشة');
+  assert.ok(app.includes('animalAlertsModal(a)'), 'ضغط الجرس يفتح تنبيهات هذه البهيمة');
   assert.ok(app.includes('id="bellAdd"') && app.includes('function bellAddModal'), 'إضافة تنبيه من شاشة التنبيهات العامة باختيار البهيمة');
   assert.ok(app.includes('data-bellanimal'), 'إدارة تنبيهات البهيمة من شاشة التنبيهات العامة');
   assert.ok(app.includes('alertOccurrences(x, Date.now(), 12, 180)'), 'إشعارات جهاز مجدولة');
