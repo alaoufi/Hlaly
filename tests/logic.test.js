@@ -1872,7 +1872,7 @@ test('ربط API الحي: عمليات دلتا بهائم/حظائر متغي�
       { id: 1, code: '34', type: 'goat', sex: 'female', status: 'present', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-28T10:00:00Z' },
       { id: 2, code: '35', type: 'goat', sex: 'male', status: 'present', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-10T10:00:00Z' },
     ],
-    pens: [{ id: 9, name: 'حظيرة الماعز', type: 'goat' }],
+    pens: [{ id: 9, name: 'حظيرة الماعز', type: 'goat', updated_at: '2026-12-28T09:00:00Z' }],
     pensUpdatedAt: '2026-12-28T09:00:00Z',
     cursor: '2026-12-20T00:00:00Z',
   };
@@ -1883,6 +1883,21 @@ test('ربط API الحي: عمليات دلتا بهائم/حظائر متغي�
   assert.equal(r.operations[1].changed_fields.tag_number, '34');
   assert.equal(L.buildLiveOperations(input).operations[1].op_id, r.operations[1].op_id); // تكرار = مكرر خادمياً
   assert.equal(r.nextCursor, '2026-12-28T10:00:00Z');
+});
+
+test('أول رفع بعد استعادة: بلا تواريخ يدخل، والدفعات بعدد وحجم، وسبب الخادم العربي يظهر', () => {
+  const animals = Array.from({ length: 250 }, (_, i) => ({ id: i + 1, code: String(i + 1), type: 'goat', sex: 'female', status: 'present', notes: 'س'.repeat(2000) }));
+  const r = L.buildLiveOperations({ animals, pens: [{ id: 1, name: 'الماعز الأولى', type: 'goat' }], cursor: '' });
+  assert.equal(r.operations.length, 251); // لا إسقاط صامت لقديم بلا تاريخ
+  assert.ok(r.operations.every(op => op.new_version >= 1 && op.new_version > op.base_version));
+  const chunks = L.chunkLiveOperations(r.operations, 100, 120000);
+  assert.ok(chunks.length >= 3);
+  assert.ok(chunks.every(c => c.length <= 100 && JSON.stringify(c).length <= 121000));
+  assert.equal(chunks.flat().length, 251);
+  // بعد مؤشر: حظيرة بلا تاريخ لا تُعاد كل ضغطة
+  assert.equal(L.buildLiveOperations({ animals: [], pens: [{ id: 1, name: 'أ' }], cursor: '2026-12-28T00:00:00Z' }).operations.length, 0);
+  assert.equal(L.authErrorAr(400, { message_ar: 'عملية رقم ٣ غير صالحة' }, ''), 'عملية رقم ٣ غير صالحة');
+  assert.match(L.authErrorAr(413, {}, ''), /تُقسَّم/);
 });
 
 test('ربط API الحي: حمولة مولود الراعي وخطة تطبيق الإضافة المعتمدة', () => {
