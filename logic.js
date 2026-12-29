@@ -1975,6 +1975,43 @@
     var l = SHEPHERD_UI[lang] ? lang : 'ar';
     return SHEPHERD_UI[l][key] || SHEPHERD_UI.ar[key] || key;
   }
+  // رابط تحميل ثابت للتجريبية: اسم أصل واحد على وسم apk-trial يُستبدل
+  // مع كل بناء، فلا ينتهي كرابط تخزين مؤقت ولا يتغير بتغير رقم الإصدار.
+  var SHEPHERD_APP_URL = 'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/hlaly-trial.apk';
+  // رسالة جاهزة يرسلها المالك للراعي بلغته: رابط التطبيق + رقم الاشتراك
+  // + اسم المستخدم + خطوات أول دخول. كلمة المرور لا تُقبل ولا تُخرج أبداً.
+  function shepherdAppShareMessage(input) {
+    var o = input || {};
+    var lang = isShepherdLang(o.lang) ? o.lang : 'bn';
+    var username = String(o.username || '').trim();
+    var sub = subscriptionNumberOf(o.subscriptionNumber != null ? o.subscriptionNumber : o.subscription_number);
+    var url = String(o.url || SHEPHERD_APP_URL).trim();
+    var pending = !!o.pending;
+    var T = {
+      bn: ['হালালি অ্যাপটি এখান থেকে ডাউনলোড করে ইনস্টল করুন:', 'মালিকের সাবস্ক্রিপশন নম্বর', 'আপনার ব্যবহারকারীর নাম',
+        'প্রথমবার: অ্যাপ খুলুন, «রাখাল» বেছে নিন, তারপর ব্যবহারকারীর নাম ও আপনার ৪ অক্ষরের পাসওয়ার্ড দিয়ে লগ ইন করুন।',
+        'আপনার অনুরোধ অনুমোদনের অপেক্ষায় আছে; অনুমোদনের পর একই নাম ও পাসওয়ার্ড দিয়ে লগ ইন করুন।',
+        'সাবস্ক্রিপশন নম্বরটি শুধু প্রথম নিবন্ধনের জন্য; পরে শুধু ব্যবহারকারীর নাম ও পাসওয়ার্ড লাগবে। পাসওয়ার্ড এই বার্তায় নেই — মালিকের কাছ থেকে নিন।'],
+      hi: ['हलाली ऐप यहाँ से डाउनलोड करके इंस्टॉल करें:', 'मालिक का सदस्यता नंबर', 'आपका उपयोगकर्ता नाम',
+        'पहली बार: ऐप खोलें, «चरवाहा» चुनें, फिर उपयोगकर्ता नाम और अपने ४ अक्षरों के पासवर्ड से लॉग इन करें।',
+        'आपका अनुरोध मंज़ूरी की प्रतीक्षा में है; मंज़ूरी के बाद उसी नाम और पासवर्ड से लॉग इन करें।',
+        'सदस्यता नंबर केवल पहले पंजीकरण के लिए है; बाद में केवल उपयोगकर्ता नाम और पासवर्ड चाहिए। पासवर्ड इस संदेश में नहीं है — मालिक से लें।'],
+      am: ['የሀላሊ መተግበሪያውን ከዚህ አውርደው ይጫኑ:', 'የባለቤቱ የደንበኝነት ቁጥር', 'የእርስዎ የተጠቃሚ ስም',
+        'ለመጀመሪያ ጊዜ: መተግበሪያውን ይክፈቱ፣ «እረኛ» ይምረጡ፣ ከዚያ በተጠቃሚ ስምዎና በ4 ፊደል የይለፍ ቃልዎ ይግቡ።',
+        'ጥያቄዎ ፈቃድ በመጠባበቅ ላይ ነው፤ ከፈቃዱ በኋላ በተመሳሳይ ስምና የይለፍ ቃል ይግቡ።',
+        'የደንበኝነት ቁጥሩ ለመጀመሪያ ምዝገባ ብቻ ነው፤ ከዚያ በኋላ የተጠቃሚ ስምና የይለፍ ቃል ብቻ ያስፈልጋሉ። የይለፍ ቃሉ በዚህ መልእክት ውስጥ የለም — ከባለቤቱ ይውሰዱት።'],
+      ur: ['حلالی ایپ یہاں سے ڈاؤن لوڈ کر کے انسٹال کریں:', 'مالک کا اشتراک نمبر', 'آپ کا صارف نام',
+        'پہلی بار: ایپ کھولیں، «چرواہا» منتخب کریں، پھر صارف نام اور اپنے ٤ خانوں والے پاس ورڈ سے لاگ ان کریں۔',
+        'آپ کی درخواست منظوری کے انتظار میں ہے؛ منظوری کے بعد اسی نام اور پاس ورڈ سے لاگ ان کریں۔',
+        'اشتراک نمبر صرف پہلی رجسٹریشن کے لیے ہے؛ بعد میں صرف صارف نام اور پاس ورڈ چاہیے۔ پاس ورڈ اس پیغام میں نہیں ہے — مالک سے لیں۔'],
+      so: ['Ka soo deji oo ku rakib app-ka Xalaali halkan:', 'Lambarka is-diiwaangelinta milkiilaha', 'Magacaaga isticmaalaha',
+        'Marka ugu horreysa: fur app-ka, dooro «ari-jir», ka dibna ku gal magaca isticmaalaha iyo furahaaga sirta ah ee 4 xaraf.',
+        'Codsigaagu wuxuu sugayaa ogolaansho; ogolaanshaha ka dib ku gal isla magaca iyo furaha sirta ah.',
+        'Lambarka is-diiwaangelintu waa diiwaangelinta ugu horreysa oo keliya; ka dib magaca isticmaalaha iyo furaha sirta ah oo keliya ayaa loo baahan yahay. Furaha sirta ah kuma jiro fariintan — ka qaado milkiilaha.'],
+    }[lang];
+    return [T[0], url, T[1] + ': ' + (sub == null ? '' : sub), T[2] + ': ' + username,
+      T[3], pending ? T[4] : '', T[5]].filter(Boolean).join('\n');
+  }
   function rowsOf(data, keys) {
     if (Array.isArray(data)) return data;
     var d = (data && typeof data === 'object') ? data : {};
@@ -2512,6 +2549,8 @@
     memberStatusErrorAr: memberStatusErrorAr,
     shepherdPendingMessage: shepherdPendingMessage,
     shepherdText: shepherdText,
+    SHEPHERD_APP_URL: SHEPHERD_APP_URL,
+    shepherdAppShareMessage: shepherdAppShareMessage,
     normalizeMemberRequests: normalizeMemberRequests,
     normalizeShepherdMembers: normalizeShepherdMembers,
     mirrorSummary: mirrorSummary,
