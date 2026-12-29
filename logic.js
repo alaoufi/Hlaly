@@ -1185,10 +1185,22 @@
     (cats || []).forEach(function (c) {
       (c.items || []).forEach(function (it) {
         var hay = normalizeSearch(it[0] + ' ' + c.title + ' ' + (it[2] || ''));
-        if (words.every(function (w) { return hay.indexOf(w) >= 0; }) && !seen[it[1]]) { seen[it[1]] = 1; out.push([it[0], it[1], c.title]); }
+        if (words.every(function (w) { return hay.indexOf(w) >= 0; }) && !seen[it[1]]) { seen[it[1]] = 1; out.push([it[0], it[1], c.title, c.key || '']); }
       });
     });
     return out;
+  }
+
+  // حالة طيّ أقسام القوائم: المحفوظ صريح يغلب، وإلا الافتراضي (أول قسم مفتوح)
+  function menuSectionOpen(state, id, defaultOpen) {
+    if (state && typeof state[id] === 'boolean') return state[id];
+    return !!defaultOpen;
+  }
+  function toggleMenuSection(state, id, defaultOpen) {
+    var next = {};
+    Object.keys(state || {}).forEach(function (k) { next[k] = state[k]; });
+    next[id] = !menuSectionOpen(state, id, defaultOpen);
+    return next;
   }
 
   // مقارنة إصدارات دلالية بسيطة: 1.1.0 أحدث من 1.0.999، و2.0 أحدث من 1.9.9
@@ -2556,6 +2568,8 @@
     animalOpenDecision: animalOpenDecision,
     normalizeSearch: normalizeSearch,
     searchMenuItems: searchMenuItems,
+    menuSectionOpen: menuSectionOpen,
+    toggleMenuSection: toggleMenuSection,
     compareVersions: compareVersions,
     isNewerVersion: isNewerVersion,
     SYNC_ENTITIES: SYNC_ENTITIES,
