@@ -1201,6 +1201,17 @@
       });
     });
     if (!out.settings || typeof out.settings !== 'object') out.settings = {};
+    // حقول إعدادات/نت جديدة غائبة من نسخة قديمة تُضاف بصمت بقيم آمنة:
+    // نسخة الإنترنت مخفية وملغاة التنشيط، ولا أعضاء/رسائل/طلبات مفترضة.
+    var settingDefaults = {
+      mrahi_internet_version_visible: '0',
+      mrahi_members_local: '[]', mrahi_current_member: 'owner',
+      mrahi_messages_local: '[]', mrahi_approval_requests: '[]',
+      mrahi_text_overrides_bn: '{}', mrahi_edit_unlock_permanent: '0'
+    };
+    Object.keys(settingDefaults).forEach(function (k) {
+      if (typeof out.settings[k] !== 'string') { out.settings[k] = settingDefaults[k]; report.addedFields++; }
+    });
     report.counts = restoreCounts(out);
     return { payload: out, report: report };
   }
@@ -2084,9 +2095,9 @@
     var l = SHEPHERD_UI[lang] ? lang : 'ar';
     return SHEPHERD_UI[l][key] || SHEPHERD_UI.ar[key] || key;
   }
-  // رابط تحميل ثابت للتجريبية: اسم أصل واحد على وسم apk-trial يُستبدل
+  // رابط تحميل ثابت للأساسية: اسم أصل واحد على وسم apk-latest يُستبدل
   // مع كل بناء، فلا ينتهي كرابط تخزين مؤقت ولا يتغير بتغير رقم الإصدار.
-  var SHEPHERD_APP_URL = 'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/hlaly-trial.apk';
+  var SHEPHERD_APP_URL = 'https://github.com/alaoufi/Hlaly/releases/download/apk-latest/hlaly.apk';
   // رسالة جاهزة يرسلها المالك للراعي بلغته: رابط التطبيق + رقم الاشتراك
   // + اسم المستخدم + خطوات أول دخول. كلمة المرور لا تُقبل ولا تُخرج أبداً.
   function shepherdAppShareMessage(input) {
@@ -2100,26 +2111,31 @@
       bn: ['হালালি অ্যাপটি এখান থেকে ডাউনলোড করে ইনস্টল করুন:', 'মালিকের সাবস্ক্রিপশন নম্বর', 'আপনার ব্যবহারকারীর নাম',
         'প্রথমবার: অ্যাপ খুলুন, «রাখাল» বেছে নিন, তারপর ব্যবহারকারীর নাম ও আপনার ৪ অক্ষরের পাসওয়ার্ড দিয়ে লগ ইন করুন।',
         'আপনার অনুরোধ অনুমোদনের অপেক্ষায় আছে; অনুমোদনের পর একই নাম ও পাসওয়ার্ড দিয়ে লগ ইন করুন।',
-        'সাবস্ক্রিপশন নম্বরটি শুধু প্রথম নিবন্ধনের জন্য; পরে শুধু ব্যবহারকারীর নাম ও পাসওয়ার্ড লাগবে। পাসওয়ার্ড এই বার্তায় নেই — মালিকের কাছ থেকে নিন।'],
+        'সাবস্ক্রিপশন নম্বরটি শুধু প্রথম নিবন্ধনের জন্য; পরে শুধু ব্যবহারকারীর নাম ও পাসওয়ার্ড লাগবে। পাসওয়ার্ড এই বার্তায় নেই — মালিকের কাছ থেকে নিন।',
+        'প্রথমবার লগ ইন পর্দা খুলতে: অ্যাপে ☰ খুলুন, নিচে সংস্করণ নম্বরে ৭ বার চাপুন, তারপর «রাখাল» বেছে লগ ইন করুন।'],
       hi: ['हलाली ऐप यहाँ से डाउनलोड करके इंस्टॉल करें:', 'मालिक का सदस्यता नंबर', 'आपका उपयोगकर्ता नाम',
         'पहली बार: ऐप खोलें, «चरवाहा» चुनें, फिर उपयोगकर्ता नाम और अपने ४ अक्षरों के पासवर्ड से लॉग इन करें।',
         'आपका अनुरोध मंज़ूरी की प्रतीक्षा में है; मंज़ूरी के बाद उसी नाम और पासवर्ड से लॉग इन करें।',
-        'सदस्यता नंबर केवल पहले पंजीकरण के लिए है; बाद में केवल उपयोगकर्ता नाम और पासवर्ड चाहिए। पासवर्ड इस संदेश में नहीं है — मालिक से लें।'],
+        'सदस्यता नंबर केवल पहले पंजीकरण के लिए है; बाद में केवल उपयोगकर्ता नाम और पासवर्ड चाहिए। पासवर्ड इस संदेश में नहीं है — मालिक से लें।',
+        'पहली बार लॉग इन स्क्रीन खोलने के लिए: ऐप में ☰ खोलें, नीचे संस्करण नंबर पर ७ बार दबाएँ, फिर «चरवाहा» चुनकर लॉग इन करें।'],
       am: ['የሀላሊ መተግበሪያውን ከዚህ አውርደው ይጫኑ:', 'የባለቤቱ የደንበኝነት ቁጥር', 'የእርስዎ የተጠቃሚ ስም',
         'ለመጀመሪያ ጊዜ: መተግበሪያውን ይክፈቱ፣ «እረኛ» ይምረጡ፣ ከዚያ በተጠቃሚ ስምዎና በ4 ፊደል የይለፍ ቃልዎ ይግቡ።',
         'ጥያቄዎ ፈቃድ በመጠባበቅ ላይ ነው፤ ከፈቃዱ በኋላ በተመሳሳይ ስምና የይለፍ ቃል ይግቡ።',
-        'የደንበኝነት ቁጥሩ ለመጀመሪያ ምዝገባ ብቻ ነው፤ ከዚያ በኋላ የተጠቃሚ ስምና የይለፍ ቃል ብቻ ያስፈልጋሉ። የይለፍ ቃሉ በዚህ መልእክት ውስጥ የለም — ከባለቤቱ ይውሰዱት።'],
+        'የደንበኝነት ቁጥሩ ለመጀመሪያ ምዝገባ ብቻ ነው፤ ከዚያ በኋላ የተጠቃሚ ስምና የይለፍ ቃል ብቻ ያስፈልጋሉ። የይለፍ ቃሉ በዚህ መልእክት ውስጥ የለም — ከባለቤቱ ይውሰዱት።',
+        'ለመጀመሪያ ጊዜ የመግቢያ ገጹን ለመክፈት: በመተግበሪያው ☰ ይክፈቱ፣ ከታች ባለው የስሪት ቁጥር ላይ 7 ጊዜ ይጫኑ፣ ከዚያ «እረኛ» መርጠው ይግቡ።'],
       ur: ['حلالی ایپ یہاں سے ڈاؤن لوڈ کر کے انسٹال کریں:', 'مالک کا اشتراک نمبر', 'آپ کا صارف نام',
         'پہلی بار: ایپ کھولیں، «چرواہا» منتخب کریں، پھر صارف نام اور اپنے ٤ خانوں والے پاس ورڈ سے لاگ ان کریں۔',
         'آپ کی درخواست منظوری کے انتظار میں ہے؛ منظوری کے بعد اسی نام اور پاس ورڈ سے لاگ ان کریں۔',
-        'اشتراک نمبر صرف پہلی رجسٹریشن کے لیے ہے؛ بعد میں صرف صارف نام اور پاس ورڈ چاہیے۔ پاس ورڈ اس پیغام میں نہیں ہے — مالک سے لیں۔'],
+        'اشتراک نمبر صرف پہلی رجسٹریشن کے لیے ہے؛ بعد میں صرف صارف نام اور پاس ورڈ چاہیے۔ پاس ورڈ اس پیغام میں نہیں ہے — مالک سے لیں۔',
+        'پہلی بار لاگ ان اسکرین کھولنے کے لیے: ایپ میں ☰ کھولیں، نیچے ورژن نمبر پر ٧ بار دبائیں، پھر «چرواہا» منتخب کر کے لاگ ان کریں۔'],
       so: ['Ka soo deji oo ku rakib app-ka Xalaali halkan:', 'Lambarka is-diiwaangelinta milkiilaha', 'Magacaaga isticmaalaha',
         'Marka ugu horreysa: fur app-ka, dooro «ari-jir», ka dibna ku gal magaca isticmaalaha iyo furahaaga sirta ah ee 4 xaraf.',
         'Codsigaagu wuxuu sugayaa ogolaansho; ogolaanshaha ka dib ku gal isla magaca iyo furaha sirta ah.',
-        'Lambarka is-diiwaangelintu waa diiwaangelinta ugu horreysa oo keliya; ka dib magaca isticmaalaha iyo furaha sirta ah oo keliya ayaa loo baahan yahay. Furaha sirta ah kuma jiro fariintan — ka qaado milkiilaha.'],
+        'Lambarka is-diiwaangelintu waa diiwaangelinta ugu horreysa oo keliya; ka dib magaca isticmaalaha iyo furaha sirta ah oo keliya ayaa loo baahan yahay. Furaha sirta ah kuma jiro fariintan — ka qaado milkiilaha.',
+        'Si aad markii ugu horreysay u furto shaashadda gelitaanka: app-ka ka fur ☰, lambarka nooca ee hoose 7 jeer riix, ka dibna dooro «ari-jir» oo gal.'],
     }[lang];
     return [T[0], url, T[1] + ': ' + (sub == null ? '' : sub), T[2] + ': ' + username,
-      T[3], pending ? T[4] : '', T[5]].filter(Boolean).join('\n');
+      T[3], pending ? T[4] : '', T[5], T[6]].filter(Boolean).join('\n');
   }
   function rowsOf(data, keys) {
     if (Array.isArray(data)) return data;
