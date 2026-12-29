@@ -2038,6 +2038,28 @@ test('توزيع القائمتين: ☰ إدارية بحتة و⋮ إدارة 
 });
 
 
+test('ترتيب الرئيسية والقائمتين 1.0.377: الحساب أعلى ☰ والبطاقات الثلاث تحت وبلا فارغ', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const home = app.slice(app.indexOf('function screenHome()'), app.indexOf('/* ===== النصائح والمعلومات ===== */'));
+  // معلومات الحساب/الاتصال ليست في الرئيسية، وأعلى ☰ فقط لا ⋮
+  assert.ok(!home.includes('subscriptionBannerHtml()'), 'no account banner on home');
+  assert.match(app, /menuKey === 'settings' \? subscriptionBannerHtml\(\) : ''/);
+  // الراعي بلا ☰: حالته أعلى لوحة الراعي في sync
+  assert.match(app, /isShepherdLive \? subscriptionBannerHtml\(\) : ''/);
+  // البطاقات الثلاث تحت (بعد بحث/ولادات جديدة) وبألوانها، وكل فارغة مخفية
+  for (const [cond, label, cls] of [['births.length','ولادات قادمة','amber'],['vaccs.length','تطعيمات قادمة','blue'],['treats.length','علاجات حالية','red']]) {
+    assert.ok(home.includes(cond + " ? stat('data-go=\"#/alerts\"', " + cond + ", '" + label + "', '" + cls + "')"), label);
+  }
+  assert.match(home, /upcomingCards\.length \? statRow\(upcomingCards\.length, upcomingCards\) : ''/);
+  assert.ok(home.indexOf('${hasHerd ? upcomingRow') > home.indexOf('الولادات الجديدة'), 'upcoming cards below recent births');
+  assert.ok(home.indexOf("'موجود كله'") < home.indexOf('${hasHerd ? upcomingRow'), 'present card above upcoming cards');
+  // إدارة الحلال في ⋮ والإدارة في ☰ باقية
+  assert.equal(L.menuVisibility('shepherd', 'shepherd').settings, false);
+  assert.equal(L.menuVisibility('owner', '').quick, true);
+});
+
+
 test('كلمة مرور الحساب ٤ أرقام فقط أيّ خانات وصفحة بسيطة 1.0.370', () => {
   const fs = require('node:fs');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
