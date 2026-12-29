@@ -790,7 +790,7 @@
   }
   function menuVisibility(localRole, liveRole) {
     var manager = localRole === 'owner' || localRole === 'supervisor' || liveRole === 'owner' || liveRole === 'supervisor';
-    return { manager: manager, quick: manager, settings: manager, homeServices: manager, shepherdLimited: !manager };
+    return { manager: manager, quick: manager, settings: manager, shepherdLimited: !manager };
   }
   function memberCan(member, act) {
     if (!member || member.is_active === false) return false;
