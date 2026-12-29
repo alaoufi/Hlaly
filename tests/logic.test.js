@@ -2103,3 +2103,38 @@ test('واجهة العميل تسجيل وتحديث وحلاله فقط بلا
   assert.match(sync, /تحديث بيانات الإنترنت/);
   assert.match(sync, /لا ترى إلا حلالك ودخولك/);
 });
+
+test('أقسام القائمتين تتمدد وتنكمش وحالتها محفوظة والبحث يفتح المطابق 1.0.379', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  // منطق الطيّ: المحفوظ يغلب الافتراضي، والتبديل لا يمس بقية الأقسام
+  assert.equal(L.menuSectionOpen({}, 'quick:breeding', true), true);
+  assert.equal(L.menuSectionOpen({}, 'quick:health', false), false);
+  assert.equal(L.menuSectionOpen({ 'quick:health': true }, 'quick:health', false), true);
+  assert.equal(L.menuSectionOpen({ 'quick:breeding': false }, 'quick:breeding', true), false);
+  const s1 = L.toggleMenuSection({}, 'quick:health', false);
+  assert.deepEqual(s1, { 'quick:health': true });
+  const s2 = L.toggleMenuSection(s1, 'settings:data', false);
+  assert.deepEqual(s2, { 'quick:health': true, 'settings:data': true });
+  assert.equal(L.toggleMenuSection(s2, 'quick:health', false)['quick:health'], false);
+  // البحث يرجع مفتاح القسم ليُفتح ويُبرز
+  const cats = [
+    { key: 'breeding', title: '🐑 إدارة الحلال', items: [['🐑 الحلال', '#/animals', 'حلال']] },
+    { key: 'health', title: '💉 الصحة', items: [['💉 إعطاء تطعيم', '#/vaccinate/0', 'لقاح']] },
+  ];
+  const m = L.searchMenuItems(cats, 'تطعيم');
+  assert.equal(m.length, 1);
+  assert.equal(m[0][3], 'health');
+  // الواجهة: عنوان القسم زر بسهم وحالة محفوظة محلياً، والبحث يبرز النتيجة
+  assert.match(app, /button type="button" class="menu-section menu-toggle"/);
+  assert.match(app, /aria-expanded=/);
+  assert.match(app, /mrahi_menu_sections/);
+  assert.match(app, /toggleMenuSection\(loadMenuSections\(\)/);
+  assert.match(app, /menu-row menu-hit/);
+  assert.match(css, /button\.menu-section/);
+  assert.match(css, /\.menu-row\.menu-hit/);
+  // الصلاحيات كما هي: القائمتان من تعريفيهما دون تغيير
+  assert.match(app, /function quickMenuCats\(\)/);
+  assert.match(app, /function settingsMenuCats\(\)/);
+});
