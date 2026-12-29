@@ -1987,7 +1987,7 @@ function screenHome() {
       <div class="muted">أهلاً ${esc(me.full_name || '')} • راعي</div>
       <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="stat green" data-go="#/animals" style="cursor:pointer"><div class="n">${pres.length}</div><div class="l">موجود كله</div></div>
-        <div class="stat" data-go="#/newborns" style="cursor:pointer"><div class="n">${born.length}</div><div class="l">مجموع المواليد</div></div>
+        <div class="stat lavender" data-go="#/newborns" style="cursor:pointer"><div class="n">${born.length}</div><div class="l">مجموع المواليد</div></div>
       </div>
       <div class="card"><h3>صلاحياتي</h3><div class="muted">اطلاع الحظيرة، إضافة مولود باعتماد المشرف أو المالك، وإرسال ملاحظاتي ورسائلي.</div>
         <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
@@ -2051,22 +2051,21 @@ function screenHome() {
   view().innerHTML = `
     <div class="title-lg">حلالي</div>
     <div class="muted">أهلاً ${esc(me.full_name || '')} • ${roleLabel}</div>
-    <div class="card click hl" data-go="#/quick" style="background:#e3f2fd;border:1px solid var(--green)"><div class="li-title">⋮ الخدمات والعمليات</div><div class="li-sub">الحظائر والحلال والمواليد والفحول والإناث والأرشيف والصحة والمال</div></div>
     ${hasHerd ? `<div class="muted" style="font-size:.8rem;margin:2px 0 4px">اضغط أي بطاقة لعرض محتواها</div>
     ${statRow(1, [
       stat('data-sfilter="present"', pres.length, 'موجود كله' + (speciesCountText(pres) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres) + '</span>' : '') + '<br><span style="font-size:.72rem">بالحظيرة ' + hs.counted.length + ' • تابع لأمه ' + hs.following.length + (hs.other.length ? ' • غير محتسَب أخرى ' + hs.other.length : '') + '</span>', 'green'),
     ])}
-    ${statRow(3, [
-      stat('data-born="male"', bornM, '👦 مواليد ذكور' + (speciesCountText(born.filter(a => a.sex === 'male')) ? '<br><span style="font-size:.72rem">' + speciesCountText(born.filter(a => a.sex === 'male')) + '</span>' : '')),
-      stat('data-born="female"', bornF, '👧 مواليد إناث' + (speciesCountText(born.filter(a => a.sex === 'female')) ? '<br><span style="font-size:.72rem">' + speciesCountText(born.filter(a => a.sex === 'female')) + '</span>' : '')),
-      stat('data-born="all"', born.length, '📦 مجموع المواليد' + (speciesCountText(born) ? '<br><span style="font-size:.72rem">' + speciesCountText(born) + '</span>' : '')),
-    ])}
-    ${statRow(4, [
-      stat('data-sale="1"', forSale, '💰 معدّ للبيع' + (speciesCountText(pres.filter(a => MrahiLogic.isForSale(a, loadPens()))) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres.filter(a => MrahiLogic.isForSale(a, loadPens()))) + '</span>' : '')),
-      stat('data-sfilter="sold"', sold, 'مباعة' + (speciesCountText(C.animals.filter(a => a.status === 'sold')) ? '<br><span style="font-size:.72rem">' + speciesCountText(C.animals.filter(a => a.status === 'sold')) + '</span>' : '')),
-      stat('data-sfilter="dead"', dead, 'نافقة' + (speciesCountText(C.animals.filter(a => a.status === 'dead')) ? '<br><span style="font-size:.72rem">' + speciesCountText(C.animals.filter(a => a.status === 'dead')) + '</span>' : '')),
-      stat('data-go="#/inspect"', '📊', 'إحصائيات'),
-    ])}` : ''}
+    ${(() => { const cards = [
+      bornM ? stat('data-born="male"', bornM, '👦 مواليد ذكور' + (speciesCountText(born.filter(a => a.sex === 'male')) ? '<br><span style="font-size:.72rem">' + speciesCountText(born.filter(a => a.sex === 'male')) + '</span>' : ''), 'blue') : '',
+      bornF ? stat('data-born="female"', bornF, '👧 مواليد إناث' + (speciesCountText(born.filter(a => a.sex === 'female')) ? '<br><span style="font-size:.72rem">' + speciesCountText(born.filter(a => a.sex === 'female')) + '</span>' : ''), 'pink') : '',
+      born.length ? stat('data-born="all"', born.length, '📦 مجموع المواليد' + (speciesCountText(born) ? '<br><span style="font-size:.72rem">' + speciesCountText(born) + '</span>' : ''), 'lavender') : '',
+    ].filter(Boolean); return cards.length ? statRow(cards.length, cards) : ''; })()}
+    ${(() => { const cards = [
+      forSale ? stat('data-sale="1"', forSale, '💰 معدّ للبيع' + (speciesCountText(pres.filter(a => MrahiLogic.isForSale(a, loadPens()))) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres.filter(a => MrahiLogic.isForSale(a, loadPens()))) + '</span>' : ''), 'amber') : '',
+      sold ? stat('data-sfilter="sold"', sold, 'مباعة' + (speciesCountText(C.animals.filter(a => a.status === 'sold')) ? '<br><span style="font-size:.72rem">' + speciesCountText(C.animals.filter(a => a.status === 'sold')) + '</span>' : ''), 'mint') : '',
+      dead ? stat('data-sfilter="dead"', dead, 'نافقة' + (speciesCountText(C.animals.filter(a => a.status === 'dead')) ? '<br><span style="font-size:.72rem">' + speciesCountText(C.animals.filter(a => a.status === 'dead')) + '</span>' : ''), 'sand') : '',
+      stat('data-go="#/inspect"', '📊', 'إحصائيات', 'teal'),
+    ].filter(Boolean); return statRow(cards.length, cards); })()}` : ''}
     ${hasHerd && can('animals', 'edit') && C.animals.length === 0 ? `<div class="card click hl" data-go="#/animal-edit/0"><div class="li-title">➕ أضف أول بهيمة</div><div class="li-sub">ابدأ بإضافة حلالك — تختار النوع (إبل/غنم/ماعز/بقر) داخل النموذج</div></div>` : ''}
     ${hasHerd ? `<div class="search"><input id="q" placeholder="ابحث برقم/وسم/شريحة/اسم البهيمة"></div><div id="qr"></div>` : ''}
     ${hasHerd && recent.total ? `<div class="card"><button type="button" class="births-head" id="birthsToggle" aria-expanded="false" aria-controls="birthsBody"><h3>👶 الولادات الجديدة (${recent.total})</h3><span class="births-arrow" id="birthsArrow">▾</span></button><div class="muted" style="margin-bottom:6px">👦 ذكور ${recent.male} • 👧 إناث ${recent.female}${recent.total - recent.male - recent.female > 0 ? ' • غير محدّد الجنس ' + (recent.total - recent.male - recent.female) : ''}</div><div class="births-body" id="birthsBody" hidden>${recent.total > recent.items.length ? `<div class="muted" style="margin-bottom:6px">أحدث ${recent.items.length} ظاهرة</div>` : ''}${recent.items.map(a => { const mom = motherAnimalOf(a); return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + animalLink(mom) : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('') + (recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : '')}</div></div>` : ''}
