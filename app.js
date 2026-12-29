@@ -7724,7 +7724,10 @@ function syncCollections() {
 // API التجريبي الحي المنشور (Neon Function + Better Auth، 53/53):
 // دخول بريد/كلمة مرور ← جلسة ← JWT في الذاكرة فقط، بلا مفتاح قاعدة.
 let _liveJwt = '';
+let _liveRefresh = '';
+let _liveAccessExpiresAt = 0;
 let _liveMe = null;
+let _sessionRefreshPromise = null;
 let _liveInbox = null;
 let _liveApprovals = [];
 let _liveDeviceUpdates = [];
@@ -7836,11 +7839,12 @@ function subscriptionBannerHtml() {
   const settings = loadSyncSettings();
   if (!m && !settings.enabled) return '';
   const online = navigator.onLine !== false;
-  const linked = !!(settings.enabled && _liveJwt && online);
+  const hasSession = !!(_liveJwt || _liveRefresh);
+  const linked = !!(settings.enabled && hasSession && online);
   const last = settings.lastSyncAt ? settings.lastSyncAt.slice(0, 16).replace('T', ' ') : 'لا يوجد بعد';
   const inbox = inboxCount();
   return `<div class="card click" data-go="#/sync" data-no-texts="1" style="background:${linked ? '#e8f5e9' : '#fff8e1'};border:1px solid ${linked ? 'var(--green)' : '#e0a800'};padding:10px 14px">
-    <div class="li-title">${linked ? '🟢 مربوط بالنت' : '🟡 غير مربوط بالنت'}${m ? (m.client_number ? ` • رقم الاشتراك: <span dir="ltr">${esc(m.client_number)}</span>` : ` • <span dir="auto">${esc(m.username || '')}</span>`) + ` • ${esc(MrahiLogic.liveRoleAr(m.role))}` : ' • سجّل الدخول بجوالك'}</div>
+    <div class="li-title">${linked ? '🟢 أنت الآن متصل بالإنترنت' : hasSession ? '🟡 غير متصل الآن — جلستك محفوظة' : '🟡 غير متصل الآن'}${m ? (m.client_number ? ` • رقم الاشتراك: <span dir="ltr">${esc(m.client_number)}</span>` : ` • <span dir="auto">${esc(m.username || '')}</span>`) + ` • ${esc(MrahiLogic.liveRoleAr(m.role))}` : ' • سجّل الدخول مرة واحدة وستبقى جلستك'}</div>
     <div class="li-sub">آخر تحديث يدوي: ${esc(last)} • تغييرات معلّقة: ${pendingSyncCount()} • وارد الراعي: ${inbox}${inbox ? ' 🔔' : ''}</div></div>`;
 }
 // إشعار صوتي لوارد الراعي: فحص كل دقيقة والتطبيق مفتوح ومربوط، بلا تكرار
@@ -7872,7 +7876,9 @@ async function deviceNotify(title, body) {
 }
 async function checkInboxAlerts() {
   const settings = loadSyncSettings();
-  if (!settings.enabled || !_liveJwt) return;
+  if (!settings.enabled) return;
+  await ensureLiveSession();
+  if (!_liveJwt) return;
   try {
     const [approvals, updates, inbox, memberReqs] = await Promise.all([
       hlalyApi.request(settings, 'GET', '/approvals').catch(() => null),
@@ -7937,6 +7943,77 @@ function authGuardOk() { try { localStorage.removeItem('mrahi_auth_guard'); } ca
 function authFailAr(e) {
   return MrahiLogic.authErrorAr(e && e.status, e && e.data, e && e.message);
 }
+// جلسة ثابتة: تُحفظ على الجهاز فقط (لا نسخ احتياطية) وتُستعاد عند كل
+// فتح؛ access ساعة وrefresh دوّار ٩٠ يوماً يُجدَّد صامتاً، فلا طلب دخول
+// كل مرة إلا خروج صريح أو إيقاف أو انتهاء أمني. انقطاع النت لا يفقدها.
+function persistLiveSession() {
+  try {
+    if (!_liveJwt && !_liveRefresh) { localStorage.removeItem('mrahi_live_session'); return; }
+    localStorage.setItem('mrahi_live_session', JSON.stringify({
+      access_token: _liveJwt, refresh_token: _liveRefresh,
+      access_expires_at: _liveAccessExpiresAt,
+      member: _liveMe ? { client_number: _liveMe.client_number || '', role: _liveMe.role || '',
+        username: _liveMe.username || '', lang: _liveMe.lang || '' } : null }));
+  } catch (e) {}
+}
+function clearLiveSession() {
+  _liveJwt = ''; _liveRefresh = ''; _liveAccessExpiresAt = 0; _liveMe = null;
+  try { localStorage.removeItem('mrahi_live_session'); } catch (e) {}
+}
+function restoreLiveSession() {
+  try {
+    const sess = MrahiLogic.normalizeLiveSession(localStorage.getItem('mrahi_live_session'));
+    if (!sess) return false;
+    _liveJwt = sess.access_token; _liveRefresh = sess.refresh_token;
+    _liveAccessExpiresAt = sess.access_expires_at;
+    const stored = storedLiveMember();
+    _liveMe = (sess.member && (sess.member.client_number || sess.member.role)) ? sess.member : stored;
+    if (_liveMe) { syncLocalMemberFromLive(_liveMe); refreshHeaderMenus(); }
+    return true;
+  } catch (e) { return false; }
+}
+async function refreshLiveSession() {
+  if (_sessionRefreshPromise) return _sessionRefreshPromise;
+  if (!_liveRefresh) return false;
+  _sessionRefreshPromise = (async () => {
+    const settings = loadSyncSettings();
+    const base = hlalyApi.base(settings);
+    if (!base) return false;
+    try {
+      const r = await httpJson('POST', base + '/auth/refresh', { refresh_token: _liveRefresh }, {});
+      const token = MrahiLogic.extractAuthToken(r.data);
+      const refresh = MrahiLogic.extractRefreshToken(r.data);
+      if (!token) return false;
+      _liveJwt = token; if (refresh) _liveRefresh = refresh;
+      _liveAccessExpiresAt = Date.now() + (Number(r.data.expires_in) || 3600) * 1000;
+      const member = MrahiLogic.normalizeLiveMember(r.data);
+      if (member && (member.client_number || member.role)) { _liveMe = member; storeLiveMember(member); }
+      persistLiveSession();
+      if (_liveMe) { syncLocalMemberFromLive(_liveMe); refreshHeaderMenus(); }
+      startInboxWatch();
+      return true;
+    } catch (e) {
+      // إيقاف/انتهاء أمني فقط ينهي الجلسة؛ انقطاع النت يبقيها محفوظة
+      if (e && (e.status === 401 || e.status === 403)) {
+        clearLiveSession();
+        try { localStorage.removeItem('mrahi_live_member'); } catch (x) {}
+      }
+      return false;
+    } finally { _sessionRefreshPromise = null; }
+  })();
+  return _sessionRefreshPromise;
+}
+async function ensureLiveSession() {
+  const sess = { access_token: _liveJwt, refresh_token: _liveRefresh, access_expires_at: _liveAccessExpiresAt };
+  if (MrahiLogic.liveSessionNeedsRefresh(sess)) await refreshLiveSession();
+  return !!_liveJwt;
+}
+let _connListenersBound = false;
+function bindConnectionListeners() {
+  if (_connListenersBound) return; _connListenersBound = true;
+  window.addEventListener('online', async () => { await ensureLiveSession(); render(); });
+  window.addEventListener('offline', () => render());
+}
 const hlalyApi = {
   base(settings) { return (window.MRAH_TRIAL && window.MRAH_API_BASE) || (settings && settings.baseUrl) || window.MRAH_API_BASE || ''; },
   async accountCall(path, body) {
@@ -7953,11 +8030,15 @@ const hlalyApi = {
   adoptAccount(data, phone) {
     const token = MrahiLogic.extractAuthToken(data);
     if (token) _liveJwt = token;
+    const refresh = MrahiLogic.extractRefreshToken(data);
+    if (refresh) _liveRefresh = refresh;
+    _liveAccessExpiresAt = Date.now() + (Number(data && data.expires_in) || 3600) * 1000;
     const statusErr = MrahiLogic.memberStatusErrorAr(data);
     if (statusErr) throw new Error(statusErr);
     _liveMe = MrahiLogic.normalizeLiveMember(data);
     if (!_liveMe || (!_liveMe.client_number && !_liveMe.role)) throw new Error('تم الطلب لكن لم يصل رقم الاشتراك — سجّل الدخول بجوالك');
     storeLiveMember(_liveMe, MrahiLogic.normalizePhone(phone));
+    persistLiveSession();
     if (typeof syncLocalMemberFromLive === 'function') syncLocalMemberFromLive(_liveMe);
     if (typeof refreshHeaderMenus === 'function') refreshHeaderMenus();
     startInboxWatch();
@@ -7994,19 +8075,34 @@ const hlalyApi = {
     const data = await this.accountCall('/auth/login', built.body);
     return this.adoptAccount(data, built.body.username);
   },
-  signOut() {
-    _liveJwt = ''; _liveMe = null; _recoveryCodeOnce = ''; _shepherdMirror = null; _liveMemberRequests = []; _liveShepherdMembers = []; _memberAdminLoaded = false;
+  async signOut() {
+    const refresh = _liveRefresh;
+    clearLiveSession();
+    _recoveryCodeOnce = ''; _shepherdMirror = null; _liveMemberRequests = []; _liveShepherdMembers = []; _memberAdminLoaded = false;
     try { localStorage.removeItem('mrahi_live_member'); } catch (e) {}
+    if (refresh) {
+      try { await httpJson('POST', this.base(loadSyncSettings()) + '/auth/logout', { refresh_token: refresh }, {}); } catch (e) {}
+    }
   },
   async request(settings, method, path, body) {
     if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله أولاً، ولن يُرسل شيء قبل ذلك');
-    if (!_liveJwt) throw new Error('سجّل الدخول أولاً بجوالك وكلمة مرورك');
+    await ensureLiveSession();
+    if (!_liveJwt) throw new Error('سجّل الدخول مرة واحدة وستبقى جلستك محفوظة');
     const base = this.base(settings);
     if (!base) throw new Error('خدمة الإنترنت غير مضمّنة في هذه النسخة');
     try {
       const r = await httpJson(method, base + path, body, { Authorization: 'Bearer ' + _liveJwt });
       return r.data;
-    } catch (e) { throw new Error(authFailAr(e)); }
+    } catch (e) {
+      // انتهاء access أثناء العمل: تجديد صامت مرة وإعادة الطلب نفسه
+      if (e && e.status === 401 && _liveRefresh && await refreshLiveSession()) {
+        try {
+          const r2 = await httpJson(method, base + path, body, { Authorization: 'Bearer ' + _liveJwt });
+          return r2.data;
+        } catch (e2) { throw new Error(authFailAr(e2)); }
+      }
+      throw new Error(authFailAr(e));
+    }
   },
   // للمالك/المشرف: طلبات انضمام الرعاة والرعاة الحاليون (إدارة عربي فقط)
   async refreshMemberAdmin() {
@@ -8060,7 +8156,8 @@ let _stagedSync = null;
 async function runManualSync() {
   const settings = loadSyncSettings();
   if (!settings.enabled) throw new Error('خيار الإنترنت مغلق افتراضياً — فعّله أولاً، ولن يُرسل شيء قبل ذلك');
-  if (!_liveJwt) throw new Error('سجّل الدخول أولاً بجوالك وكلمة مرورك');
+  await ensureLiveSession();
+  if (!_liveJwt) throw new Error('سجّل الدخول مرة واحدة وستبقى جلستك محفوظة');
   // المالك وحده يشغّل خيار النت خادمياً؛ التشغيل وحده لا يرفع شيئاً
   const me = await hlalyApi.request(settings, 'GET', '/me');
   _liveMe = MrahiLogic.normalizeLiveMember(me) || me.member; storeLiveMember(_liveMe);
@@ -8124,7 +8221,8 @@ async function runManualSync() {
 async function shepherdSendToOwner() {
   const settings = loadSyncSettings();
   if (!settings.enabled) throw new Error('خيار الإنترنت مغلق — فعّله المالك أولاً');
-  if (!_liveJwt) throw new Error('سجّل الدخول أولاً');
+  await ensureLiveSession();
+  if (!_liveJwt) throw new Error('سجّل الدخول مرة واحدة وستبقى جلستك محفوظة');
   const me = await hlalyApi.request(settings, 'GET', '/me');
   _liveMe = MrahiLogic.normalizeLiveMember(me) || me.member; storeLiveMember(_liveMe);
   let sent = 0;
@@ -8552,7 +8650,7 @@ function screenSync() {
   const recSaved = $('recovery_saved');
   if (recSaved) recSaved.addEventListener('click', () => { _recoveryCodeOnce = ''; screenSync(); });
   const signout = $('live_signout');
-  if (signout) signout.addEventListener('click', () => { hlalyApi.signOut(); screenSync(); });
+  if (signout) signout.addEventListener('click', async () => { await hlalyApi.signOut(); toast('سجّلت الخروج — جلستك أُلغيت'); screenSync(); });
   const syncSave = $('sync_save');
   const applySyncCheckbox = () => {
     const box = $('sync_enabled');
@@ -8786,6 +8884,8 @@ function refreshSettingsBadge() {
 async function startLocalMode() {
   window.MRAH_LOCAL = true;
   bindAdsConnectionListeners();
+  bindConnectionListeners();
+  restoreLiveSession();
   sb = window.createMrahLocalClient();
   const _storedLive = (typeof storedLiveMember === 'function') ? storedLiveMember() : null;
   const _m = _storedLive ? syncLocalMemberFromLive(_storedLive) : applyCurrentMember();
@@ -8794,6 +8894,10 @@ async function startLocalMode() {
   showLoading(true);
   try { await loadAll(); _internalWrite++; try { await fixStaleMonitoringPregnancies(); } finally { _internalWrite--; } } catch (e) { toast('خطأ تحميل: ' + e.message); }
   buildNav();
+  // تجديد صامت عند الفتح إن انتهى access؛ بلا طلب دخول وبلا حجب الشاشة
+  if (_liveRefresh && loadSyncSettings().enabled) {
+    ensureLiveSession().then(ok => { if (ok) { startInboxWatch(); render(); } }).catch(() => {});
+  } else if (_liveJwt && loadSyncSettings().enabled) startInboxWatch();
   showLoading(false);
   if (!location.hash) location.hash = '#/home';
   render();
