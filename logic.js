@@ -1873,6 +1873,36 @@
     var d = (data && typeof data === 'object') ? data : {};
     return String(d.token || d.access_token || d.jwt || (d.data && (d.data.token || d.data.access_token)) || '');
   }
+  function extractRefreshToken(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    return String(d.refresh_token || (d.data && d.data.refresh_token) || '');
+  }
+  // جلسة ثابتة بعد أول دخول (قرار مالك 2026-12-29): access قصير وrefresh
+  // دوّار ٩٠ يوماً خادمياً؛ التجديد صامت ولا دخول كل فتح إلا خروج صريح
+  // أو إيقاف أو انتهاء أمني. الجلسة على الجهاز فقط ولا تدخل النسخ.
+  function normalizeLiveSession(raw, nowMs) {
+    var s = raw;
+    if (typeof s === 'string') { try { s = JSON.parse(s || 'null'); } catch (e) { s = null; } }
+    if (!s || typeof s !== 'object') return null;
+    var access = String(s.access_token || s.token || '');
+    var refresh = String(s.refresh_token || '');
+    if (!access && !refresh) return null;
+    var exp = Number(s.access_expires_at || 0);
+    if (!exp && s.expires_in) exp = (nowMs || Date.now()) + Number(s.expires_in) * 1000;
+    return { access_token: access, refresh_token: refresh, access_expires_at: exp || 0,
+      member: (s.member && typeof s.member === 'object') ? s.member : null };
+  }
+  function liveSessionNeedsRefresh(session, nowMs) {
+    if (!session || !session.refresh_token) return false;
+    if (!session.access_token) return true;
+    return !session.access_expires_at || session.access_expires_at - (nowMs || Date.now()) < 5 * 60 * 1000;
+  }
+  function connectionState(input) {
+    var o = input || {};
+    if (!o.hasSession) return 'no-session';
+    if (!o.enabled || o.online === false) return 'offline-session-kept';
+    return o.accessValid ? 'connected' : 'refreshing';
+  }
   function extractRecoveryCode(data) {
     var d = (data && typeof data === 'object') ? data : {};
     return String(d.backup_number || d.recovery_code || (d.data && (d.data.backup_number || d.data.recovery_code)) || '').trim();
@@ -2539,6 +2569,10 @@
     isValidPhone: isValidPhone,
     isValidPin4: isValidPin4,
     extractAuthToken: extractAuthToken,
+    extractRefreshToken: extractRefreshToken,
+    normalizeLiveSession: normalizeLiveSession,
+    liveSessionNeedsRefresh: liveSessionNeedsRefresh,
+    connectionState: connectionState,
     extractRecoveryCode: extractRecoveryCode,
     authErrorAr: authErrorAr,
     normalizeUsername: normalizeUsername,
