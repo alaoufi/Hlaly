@@ -8373,6 +8373,7 @@ function screenSync() {
           <div class="li-sub">اللغة: ${esc(shepherdLangLabel(r.lang))}${r.created_at ? ' • ' + esc(r.created_at.slice(0, 16).replace('T', ' ')) : ''} • بانتظار اعتمادك</div>
           <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
             <button class="btn sm" data-member-approve="${i}">اعتماد الراعي</button>
+            <button class="btn sm outline" data-member-share-request="${i}">📨 إرسال رابط التطبيق للراعي</button>
             <button class="btn sm danger" data-member-reject="${i}">رفض الطلب</button>
           </div></div>`).join('')
         : '<div class="muted">لا طلبات انضمام معلّقة الآن.</div>'}
@@ -8381,6 +8382,7 @@ function screenSync() {
           <div class="li-title" dir="auto">${esc(m.username || 'راعٍ')}</div>
           <div class="li-sub">اللغة: ${esc(shepherdLangLabel(m.lang))} • ${m.stopped ? '⛔ موقوف' : '✅ مفعّل'}</div>
           <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+            <button class="btn sm outline" data-member-share="${i}">📨 إرسال رابط التطبيق للراعي</button>
             ${m.stopped
               ? `<button class="btn sm" data-member-reactivate="${i}">تفعيل الراعي</button>`
               : `<button class="btn sm danger" data-member-stop="${i}">إيقاف الراعي</button>`}
@@ -8456,7 +8458,7 @@ function screenSync() {
       ${(_liveInbox.messages || []).slice(0, 20).map(m => `<div class="li-sub">رسالة: ${esc(m.translated_text || m.original_text || '')}</div>`).join('')}
     </div>` : ''}
     ${isShepherdLive ? '' : `<div class="card"><h3>كيف يعمل؟</h3>
-      <div class="muted">١) المالك: أنشئ حسابك بجوالك وكلمة مرور ٤ أرقام فقط وبلا رقم تحقق، فينشأ رقم اشتراكك (يبدأ بـ101) ودورك مالكاً تلقائياً، ويظهر لك رقم احتياطي (رقم اشتراكك + رقمين) مرة واحدة احفظه خارج الجوال. ٢) الراعي أول مرة فقط: رقم اشتراك المالك + اسم مستخدم (اسم أو جوال) + كلمة مرور ٤ خانات + لغته، فيصلك طلب انضمامه هنا لتعتمده أو ترفضه، وبعدها يدخل باسم مستخدمه وكلمة مروره فقط ويرى مرآة حلالك ويرسل مولوداً وملاحظة ورسالة فقط — بلا تعديل أو حذف أو إدارة أو مالية أو نسخ. ٣) لا ترى إلا حلالك ودخولك. ٤) زر التحديث يدوياً يرفع دلتا ما تغيّر من جهازك فقط، وطلب مولود الراعي ينتظر اعتمادك بتأكيدين، وكل إضافة وحدها بتأكيدين قبل تطبيقها محلياً مرة واحدة — لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.</div>
+      <div class="muted">١) المالك: أنشئ حسابك بجوالك وكلمة مرور ٤ أرقام فقط وبلا رقم تحقق، فينشأ رقم اشتراكك (يبدأ بـ101) ودورك مالكاً تلقائياً، ويظهر لك رقم احتياطي (رقم اشتراكك + رقمين) مرة واحدة احفظه خارج الجوال. ٢) الراعي أول مرة فقط: رقم اشتراك المالك + اسم مستخدم (اسم أو جوال) + كلمة مرور ٤ خانات + لغته، فيصلك طلب انضمامه هنا لتعتمده أو ترفضه، وبعدها يدخل باسم مستخدمه وكلمة مروره فقط ويرى مرآة حلالك ويرسل مولوداً وملاحظة ورسالة فقط — بلا تعديل أو حذف أو إدارة أو مالية أو نسخ. زر «إرسال رابط التطبيق للراعي» في طلبات الانضمام وقائمة الرعاة يفتح مشاركة واتساب برسالة جاهزة بلغة الراعي فيها رابط تحميل التطبيق ورقم اشتراكك واسم مستخدمه وخطوات أول دخول، بلا كلمة مرور. ٣) لا ترى إلا حلالك ودخولك. ٤) زر التحديث يدوياً يرفع دلتا ما تغيّر من جهازك فقط، وطلب مولود الراعي ينتظر اعتمادك بتأكيدين، وكل إضافة وحدها بتأكيدين قبل تطبيقها محلياً مرة واحدة — لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.</div>
     </div>`}`;
   const $ = id => document.getElementById(id);
   const val = id => ($(id) ? $(id).value.trim() : '');
@@ -8583,6 +8585,29 @@ function screenSync() {
     try { await fn(); _memberAdminError = ''; toast(doneText); screenSync(); }
     catch (e) { toast('تعذّر التنفيذ: ' + ((e && e.message) || e), 6500); }
   };
+  // إرسال رابط التطبيق للراعي: مشاركة أندرويد/واتساب برسالة جاهزة
+  // بلغة الراعي (رابط ثابت + رقم الاشتراك + اسم المستخدم + خطوات أول
+  // دخول) وبلا كلمة مرور أبداً؛ النسخ احتياط معلن إن تعذرت المشاركة.
+  const shareShepherdApp = async (person, pending) => {
+    if (!person || !_liveMe) return;
+    const text = MrahiLogic.shepherdAppShareMessage({
+      lang: person.lang, username: person.username,
+      subscriptionNumber: _liveMe.client_number, pending });
+    if (await nativeShareText('حلالي — رابط التطبيق للراعي', text)) {
+      toast('فتحت قائمة المشاركة — اختر واتساب وأرسلها للراعي 📨'); return;
+    }
+    if (navigator.share) {
+      try { await navigator.share({ title: 'حلالي — رابط التطبيق للراعي', text }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    toast(await copyText(text)
+      ? 'لا مشاركة مباشرة هنا — نُسخت رسالة الراعي، الصقها في واتساب وأرسلها ✅'
+      : 'تعذّرت المشاركة والنسخ', 6500);
+  };
+  view().querySelectorAll('[data-member-share-request]').forEach(b => b.addEventListener('click', () =>
+    shareShepherdApp(_liveMemberRequests[Number(b.dataset.memberShareRequest)], true)));
+  view().querySelectorAll('[data-member-share]').forEach(b => b.addEventListener('click', () =>
+    shareShepherdApp(_liveShepherdMembers[Number(b.dataset.memberShare)], false)));
   view().querySelectorAll('[data-member-approve]').forEach(b => b.addEventListener('click', () => {
     const r = _liveMemberRequests[Number(b.dataset.memberApprove)]; if (!r) return;
     memberAction('اعتماد انضمام الراعي «' + r.username + '»؟\nسيستطيع الدخول باسم مستخدمه وكلمة مروره ورؤية مرآة حلالك وإرسال مولود وملاحظة ورسالة فقط.',
