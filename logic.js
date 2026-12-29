@@ -561,6 +561,125 @@
     });
     return out;
   }
+  // لغات الراعي (قرار مالك 2026-12-28): हिन्दी، አማርኛ، اردو، Soomaali،
+  // বাংলা. الإدارة عربي فقط. اردو RTL وغيرها LTR. لا ترجمة أسماء بهائم:
+  // الترجمة مطابقة مقاطع واجهة/عبارات كاملة بحدود كلمات فقط.
+  var SHEPHERD_LANGS = [
+    { k: 'bn', label: 'বাংলা', dir: 'ltr' },
+    { k: 'hi', label: 'हिन्दी', dir: 'ltr' },
+    { k: 'am', label: 'አማርኛ', dir: 'ltr' },
+    { k: 'ur', label: 'اردو', dir: 'rtl' },
+    { k: 'so', label: 'Soomaali', dir: 'ltr' },
+  ];
+  function isShepherdLang(lang) {
+    return SHEPHERD_LANGS.some(function (x) { return x.k === lang; });
+  }
+  function langDir(lang) {
+    var found = SHEPHERD_LANGS.filter(function (x) { return x.k === lang; })[0];
+    return found ? found.dir : 'rtl'; // العربية والأوردو RTL
+  }
+  // [عربي, বাংলা, हिन्दी, አማርኛ, اردو, Soomaali]
+  var SHEPHERD_PHRASES = [
+    ['حلالي','হালালি','हलाली','ሀላሊ','حلالی','Xalaali'],
+    ['الحلال','পশু','पशु','ከብት','مویشی','Xoolaha'],
+    ['الحظيرة','খামার','बाड़ा','ጋጣ','باڑہ','Xerada'],
+    ['موجود كله','সব উপস্থিত','सभी मौजूद','ሁሉም አለ','تمام موجود','Dhammaan way joogaan'],
+    ['بالحظيرة','খামারে','बाड़े में','በጋጣ ውስጥ','باڑے میں','Xerada ku jira'],
+    ['تابع لأمه','মায়ের সাথে','माँ के साथ','ከእናቱ ጋር','ماں کے ساتھ','Hooyadiis la socda'],
+    ['تابعة لأمها','মায়ের সাথে','माँ के साथ','ከእናቷ ጋር','ماں کے ساتھ','Hooyadeed la socda'],
+    ['مجموع المواليد','মোট নবজাতক','कुल नवजात','ጠቅላላ አዲስ የተወለዱ','کل نوزائیدہ','Wadarta dhalashada'],
+    ['المواليد','নবজাতক','नवजात','አዲስ የተወለዱ','نوزائیدہ','Dhalashada'],
+    ['مولود','নবজাতক','नवजात','አዲስ የተወለደ','نوزائیدہ','Dhalasho'],
+    ['إضافة مولود','নবজাতক যোগ করুন','नवजात जोड़ें','አዲስ የተወለደ ጨምር','نوزائیدہ شامل کریں','Ku dar dhalasho'],
+    ['صلاحياتي','আমার অনুমতি','मेरी अनुमतियाँ','ፈቃዶቼ','میری اجازتیں','Ogolaanshahayga'],
+    ['دفتر الملاحظات','নোটের খাতা','नोटबुक','ማስታወሻ ደብተር','نوٹس کی کتاب','Buugga qoraallada'],
+    ['ملاحظاتي','আমার নোট','मेरे नोट','ማስታወሻዎቼ','میرے نوٹس','Qoraalladayda'],
+    ['ملاحظة','নোট','नोट','ማስታወሻ','نوٹ','Qoraal'],
+    ['مراسلة الأعضاء','সদস্যদের বার্তা','सदस्यों को संदेश','አባላትን ማግኘት','ارکان کو پیغام','Farriin xubnaha'],
+    ['الرسائل','বার্তা','संदेश','መልእክቶች','پیغامات','Farriimaha'],
+    ['رسالة','বার্তা','संदेश','መልእክት','پیغام','Farriin'],
+    ['إرسال','পাঠান','भेजें','ላክ','بھیجیں','Dir'],
+    ['حفظ','সংরক্ষণ','सहेजें','አስቀምጥ','محفوظ کریں','Kaydi'],
+    ['إلغاء','বাতিল','रद्द करें','ሰርዝ','منسوخ','Jooji'],
+    ['رجوع','ফিরে যান','वापस','ተመለስ','واپس','Noqo'],
+    ['الرجوع للمالك','মালিকের কাছে ফিরুন','मालिक पर वापस','ወደ ባለቤቱ ተመለስ','مالک کی طرف واپس','U noqo milkiilaha'],
+    ['المالك','মালিক','मालिक','ባለቤት','مالک','Milkiilaha'],
+    ['راعي','রাখাল','चरवाहा','እረኛ','چرواہا','Ari-jir'],
+    ['مشرف','তত্ত্বাবধায়ক','पर्यवेक्षक','ተቆጣጣሪ','نگران','Kormeeraha'],
+    ['إبل','উট','ऊँट','ግመል','اونٹ','Geel'],
+    ['غنم','ভেড়া','भेड़','በግ','بھیڑ','Ido'],
+    ['ماعز','ছাগল','बकरी','ፍየል','بکری','Riyo'],
+    ['بقر','গরু','गाय','ላም','گائے','Lo'],
+    ['أنثى','মাদী','मादा','ሴት','مادہ','Dheddig'],
+    ['ذكر','নর','नर','ወንድ','نر','Lab'],
+    ['فحل','প্রজনন পুরুষ','प्रजनन नर','ወንድ አራቢ','نسل کش نر','Awr'],
+    ['الأم','মা','माँ','እናት','ماں','Hooyada'],
+    ['الرقم','নম্বর','नंबर','ቁጥር','نمبر','Lambarka'],
+    ['الاسم','নাম','नाम','ስም','نام','Magaca'],
+    ['العمر','বয়স','उम्र','እድሜ','عمر','Da’da'],
+    ['النوع','ধরন','प्रकार','አይነት','قسم','Nooca'],
+    ['الجنس','লিঙ্গ','लिंग','ጾታ','جنس','Jinsiga'],
+    ['تاريخ الميلاد','জন্ম তারিখ','जन्म तिथि','የትውልድ ቀን','پیدائش کی تاریخ','Taariikhda dhalashada'],
+    ['الحالة','অবস্থা','स्थिति','ሁኔታ','حالت','Xaaladda'],
+    ['موجودة','উপস্থিত','मौजूद','አለች','موجود','Way joogtaa'],
+    ['مباعة','বিক্রি হয়েছে','बेची गई','ተሽጣለች','فروخت شدہ','Waa la iibiyay'],
+    ['نافقة','মারা গেছে','मर गई','ሞታለች','مر گئی','Way dhimatay'],
+    ['مريضة','অসুস্থ','बीमार','ታምማለች','بیمار','Way xanuunsan tahay'],
+    ['مريض','অসুস্থ','बीमार','ታምሟል','بیمار','Wuu xanuunsan yahay'],
+    ['العلاج','চিকিৎসা','इलाज','ሕክምና','علاج','Daawaynta'],
+    ['التطعيم','টিকা','टीका','ክትባት','ٹیکہ','Tallaalka'],
+    ['الماء','পানি','पानी','ውሃ','پانی','Biyaha'],
+    ['العلف','খাদ্য','चारा','ምግብ','چارہ','Cuntada xoolaha'],
+    ['التبن','খড়','भूसा','ገለባ','بھوسا','Cawska'],
+    ['الحليب','দুধ','दूध','ወተት','دودھ','Caanaha'],
+    ['الولادة','প্রসব','प्रसव','ወሊድ','پیدائش','Dhalmada'],
+    ['اليوم','আজ','आज','ዛሬ','آج','Maanta'],
+    ['غدا','আগামীকাল','कल','ነገ','کل','Berri'],
+    ['غداً','আগামীকাল','कल','ነገ','کل','Berri'],
+    ['الآن','এখন','अभी','አሁን','ابھی','Hadda'],
+    ['السلام عليكم','আসসালামু আলাইকুম','अस्सलामु अलैकुम','ሰላም ለእናንተ ይሁን','السلام علیکم','Asalaamu calaykum'],
+    ['صباح الخير','শুভ সকাল','सुप्रभात','ምድረ ሰላም','صبح بخیر','Subax wanaagsan'],
+    ['مساء الخير','শুভ সন্ধ্যা','शुभ संध्या','ምሽት ሰላም','شام بخیر','Fiid wanaagsan'],
+    ['شكرا','ধন্যবাদ','धन्यवाद','አመሰግናለሁ','شکریہ','Mahadsanid'],
+    ['شكراً','ধন্যবাদ','धन्यवाद','አመሰግናለሁ','شکریہ','Mahadsanid'],
+    ['من فضلك','দয়া করে','कृपया','እባክዎ','براہ کرم','Fadlan'],
+    ['انتبه','সাবধান','ध्यान दें','ተጠንቀቅ','دھیان دیں','Ka digtoonow'],
+    ['تم','হয়ে গেছে','हो गया','ተፈጽሟል','ہو گیا','Waa dhammaaday'],
+    ['نعم','হ্যাঁ','हाँ','አዎ','ہاں','Haa'],
+    ['لا','না','नहीं','አይ','نہیں','Maya'],
+    ['جيد','ভালো','अच्छा','ጥሩ','اچھا','Wanaagsan'],
+    ['مشكلة','সমস্যা','समस्या','ችግር','مسئلہ','Dhibaato'],
+    ['افتح','খুলুন','खोलें','ክፈት','کھولیں','Fur'],
+    ['أغلق','বন্ধ করুন','बंद करें','ዝጋ','بند کریں','Xir'],
+    ['نظف','পরিষ্কার করুন','साफ करें','አጽዳ','صاف کریں','Nadiifi'],
+    ['أطعم','খাওয়ান','खिलाएं','መግብ','کھلائیں','Quudi'],
+    ['اسق','পানি দিন','पानी दें','ውሃ ስጥ','پانی دیں','Biyo sii'],
+    ['اتصل بي','আমাকে ফোন করুন','मुझे कॉल करें','ደውልልኝ','مجھے کال کریں','I soo wac'],
+    ['تعال','আসুন','आइए','ና','آئیں','Kaalay'],
+    ['انتظر','অপেক্ষা করুন','प्रतीक्षा करें','ጠብቅ','انتظار کریں','Sug'],
+    ['ابحث برقم/وسم/شريحة/اسم البهيمة','নম্বর/ট্যাগ/চিপ/পশুর নামে খুঁজুন','नंबर/टैग/चिप/पशु नाम से खोजें','በቁጥር/መለያ/ቺፕ/የከብት ስም ፈልግ','نمبر/ٹیگ/چپ/جانور کے نام سے تلاش کریں','Ku raadi lambar/cal­amad/chip/magaca xayawaanka'],
+    ['اطلاع الحظيرة، إضافة مولود باعتماد المشرف أو المالك، وإرسال ملاحظاتي ورسائلي.','খামার দেখা, তত্ত্বাবধায়ক বা মালিকের অনুমোদনে নবজাতক যোগ করা, এবং আমার নোট ও বার্তা পাঠানো।','बाड़ा देखना, पर्यवेक्षक या मालिक की मंज़ूरी से नवजात जोड़ना, और मेरे नोट व संदेश भेजना।','ጋጣውን ማየት፣ በተቆጣጣሪ ወይም በባለቤት ፈቃድ አዲስ የተወለደ መጨመር፣ እና ማስታወሻዎቼንና መልእክቶቼን መላክ።','باڑہ دیکھنا، نگران یا مالک کی منظوری سے نوزائیدہ شامل کرنا، اور میرے نوٹس اور پیغامات بھیجنا۔','Fiirinta xerada, ku darista dhalasho ogolaanshaha kormeeraha ama milkiilaha, iyo dirista qoraalladayda iyo farriimahayga.'],
+    ['اكتب رسالتك','আপনার বার্তা লিখুন','अपना संदेश लिखें','መልእክትዎን ይጻፉ','اپنا پیغام لکھیں','Qor farriintaada'],
+    ['إرسال مع الترجمة الفورية','তাৎক্ষণিক অনুবাদসহ পাঠান','तुरंत अनुवाद के साथ भेजें','ከፈጣን ትርጉም ጋር ላክ','فوری ترجمے کے ساتھ بھیجیں','Ku dir turjumaad degdeg ah'],
+    ['لا رسائل بعد.','এখনও কোনো বার্তা নেই।','अभी कोई संदेश नहीं।','እስካሁን መልእክት የለም።','ابھی کوئی پیغام نہیں۔','Weli farriimo ma jiraan.'],
+    ['اعتُمد طلبك','আপনার অনুরোধ অনুমোদিত হয়েছে','आपका अनुरोध मंज़ूर हुआ','ጥያቄዎ ተቀባይነት አግኝቷል','آپ کی درخواست منظور ہوئی','Codsigaaga waa la oggolaaday'],
+    ['رُفض طلبك','আপনার অনুরোধ প্রত্যাখ্যাত হয়েছে','आपका अनुरोध अस्वीकृत हुआ','ጥያቄዎ ውድቅ ተደርጓል','آپ کی درخواست مسترد ہوئی','Codsigaaga waa la diiday'],
+    ['طلب إضافة مولود','নবজাতক যোগের অনুরোধ','नवजात जोड़ने का अनुरोध','አዲስ የተወለደ የመጨመር ጥያቄ','نوزائیدہ شامل کرنے کی درخواست','Codsi ku darista dhalasho'],
+    ['بانتظار الاعتماد','অনুমোদনের অপেক্ষায়','मंज़ूरी की प्रतीक्षा में','ፈቃድ በመጠባበቅ ላይ','منظوری کے انتظار میں','Sugaya ogolaansho'],
+    ['تسجيل الدخول','লগ ইন','लॉग इन','ግባ','لاگ ان','Soo gal'],
+    ['البريد','ইমেইল','ईमेल','ኢሜይል','ای میل','Iimayl'],
+    ['كلمة المرور','পাসওয়ার্ড','पासवर्ड','የይለፍ ቃል','پاس ورڈ','Furaha sirta'],
+    ['إرسال للمالك','মালিকের কাছে পাঠান','मालिक को भेजें','ወደ ባለቤቱ ላክ','مالک کو بھیجیں','U dir milkiilaha'],
+    ['إرسال للمالك عبر النت','ইন্টারনেটে মালিকের কাছে পাঠান','इंटरनेट से मालिक को भेजें','በኢንተርኔት ወደ ባለቤቱ ላክ','انٹرنیٹ سے مالک کو بھیجیں','Internetka ugu dir milkiilaha'],
+    ['بحث','খুঁজুন','खोजें','ፈልግ','تلاش','Raadi'],
+    ['الكل','সব','सभी','ሁሉም','سب','Dhammaan'],
+    ['تفاصيل','বিস্তারিত','विवरण','ዝርዝር','تفصیل','Faahfaahin'],
+    ['العنوان','শিরোনাম','शीर्षक','ርዕስ','عنوان','Cinwaanka'],
+    ['إضافة ملاحظة','নোট যোগ করুন','नोट जोड़ें','ማስታወሻ ጨምር','نوٹ شامل کریں','Ku dar qoraal'],
+    ['لا ملاحظات بعد.','এখনও কোনো নোট নেই।','अभी कोई नोट नहीं।','እስካሁን ማስታወሻ የለም።','ابھی کوئی نوٹ نہیں۔','Weli qoraallo ma jiraan.'],
+  ];
+  var LANG_INDEX = { ar: 0, bn: 1, hi: 2, am: 3, ur: 4, so: 5 };
+
   function textOverridePairs(registry, overrides, bnOverrides, lang) {
     var ov = normalizeTextOverrides(overrides, registry, 'ar');
     var bov = normalizeTextOverrides(bnOverrides, registry, 'bn');
@@ -568,6 +687,12 @@
       return (registry || []).map(function (x) {
         return { key: x.k, from: x.d, to: bov[x.k] != null ? bov[x.k] : (x.b || x.d) };
       }).filter(function (x) { return x.from && x.to && x.from !== x.to; })
+        .sort(function (a, b) { return b.from.length - a.from.length; });
+    }
+    if (isShepherdLang(lang)) {
+      var idx = LANG_INDEX[lang];
+      return SHEPHERD_PHRASES.map(function (p) { return { from: p[0], to: p[idx] }; })
+        .filter(function (x) { return x.from && x.to && x.from !== x.to; })
         .sort(function (a, b) { return b.from.length - a.from.length; });
     }
     return (registry || []).filter(function (x) { return ov[x.k] != null; })
@@ -590,27 +715,24 @@
   }
   // ترجمة فورية بين العربية والبنغالية من سجل النصوص وقاموس عبارات الحظيرة.
   // تعيد translated=false عند تعذرها فيبقى الأصل ويُبيَّن ذلك للمستخدم.
-  var FARM_PHRASES = [
-    ['السلام عليكم','আসসালামু আলাইকুম'],['صباح الخير','শুভ সকাল'],['مساء الخير','শুভ সন্ধ্যা'],
-    ['شكرا','ধন্যবাদ'],['شكراً','ধন্যবাদ'],['من فضلك','দয়া করে'],['انتبه','সাবধান'],
-    ['الماء','পানি'],['العلف','খাদ্য'],['التبن','খড়'],['الحظيرة','খামার'],['البهيمة','পশু'],
-    ['مريضة','অসুস্থ'],['مريض','অসুস্থ'],['العلاج','চিকিৎসা'],['التطعيم','টিকা'],
-    ['اليوم','আজ'],['غدا','আগামীকাল'],['غداً','আগামীকাল'],['الآن','এখন'],
-    ['تم','হয়ে গেছে'],['نعم','হ্যাঁ'],['لا','না'],['جيد','ভালো'],['مشكلة','সমস্যা'],
-    ['الولادة','প্রসব'],['الحليب','দুধ'],['البيع','বিক্রি'],['الشراء','কেনা'],
-    ['افتح','খুলুন'],['أغلق','বন্ধ করুন'],['نظف','পরিষ্কার করুন'],['أطعم','খাওয়ান'],
-    ['اسق','পানি দিন'],['اتصل بي','আমাকে ফোন করুন'],['تعال','আসুন'],['انتظر','অপেক্ষা করুন']
-  ];
+  var FARM_PHRASES = SHEPHERD_PHRASES.map(function (p) { return [p[0], p[1]]; });
   function translateUiText(text, registry, fromLang, toLang, arOverrides, bnOverrides) {
     var s = String(text == null ? '' : text);
     if (!s.trim() || fromLang === toLang) return { text: s, translated: false };
     var pairs = [];
-    (registry || []).forEach(function (x) {
-      var ar = (arOverrides && arOverrides[x.k]) || x.d;
-      var bn = (bnOverrides && bnOverrides[x.k]) || x.b || '';
-      if (ar && bn) pairs.push(fromLang === 'bn' ? { from: bn, to: ar } : { from: ar, to: bn });
-    });
-    FARM_PHRASES.forEach(function (p) { pairs.push(fromLang === 'bn' ? { from: p[1], to: p[0] } : { from: p[0], to: p[1] }); });
+    if (fromLang === 'bn' || toLang === 'bn') {
+      (registry || []).forEach(function (x) {
+        var ar = (arOverrides && arOverrides[x.k]) || x.d;
+        var bn = (bnOverrides && bnOverrides[x.k]) || x.b || '';
+        if (ar && bn) pairs.push(fromLang === 'bn' ? { from: bn, to: ar } : { from: ar, to: bn });
+      });
+    }
+    var fi = LANG_INDEX[fromLang], ti = LANG_INDEX[toLang];
+    if (fi != null && ti != null) {
+      SHEPHERD_PHRASES.forEach(function (p) {
+        if (p[fi] && p[ti] && p[fi] !== p[ti]) pairs.push({ from: p[fi], to: p[ti] });
+      });
+    }
     pairs.sort(function (a, b) { return b.from.length - a.from.length; });
     var out = applyTextOverrides(s, pairs);
     if (out !== s) return { text: out, translated: true };
@@ -622,7 +744,7 @@
       while (idx >= 0) {
         var before = idx ? out[idx - 1] : ' ';
         var after = out[idx + p.from.length] || ' ';
-        if (!/[\u0600-\u06FF\u0980-\u09FF]/.test(before) && !/[\u0600-\u06FF\u0980-\u09FF]/.test(after)) {
+        if (!/[\u0600-\u06FF\u0980-\u09FF\u0900-\u097F\u1200-\u137F]/.test(before) && !/[\u0600-\u06FF\u0980-\u09FF\u0900-\u097F\u1200-\u137F]/.test(after)) {
           out = out.slice(0, idx) + p.to + out.slice(idx + p.from.length); changed = true; break;
         }
         idx = out.indexOf(p.from, idx + 1);
@@ -633,11 +755,47 @@
   // قرار مالك 2026-12-28: الإدارة عربي فقط، وবাংলা للراعي وحده في
   // اطلاع الحظيرة وإضافة مولود وملاحظاته/رسائله فقط. اللغة مشتقة من
   // الدور لا اختيار جهاز، وصلاحيات الراعي سقف ضيق لا تتجاوزه خانات.
-  function memberLang(member) { return member && member.role === 'shepherd' ? 'bn' : 'ar'; }
-  var SHEPHERD_ROUTES = ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages'];
+  function memberLang(member) { return member && member.role === 'shepherd' && isShepherdLang(member.lang) ? member.lang : (member && member.role === 'shepherd' ? 'bn' : 'ar'); }
+  var SHEPHERD_ROUTES = ['sync']; // أونلاين فقط (قرار مالك 2026-12-29): لوحة النت وحدها، لا قاعدة حلال محلية
   function shepherdRouteAllowed(route) { return SHEPHERD_ROUTES.indexOf(route) >= 0; }
+  // أونلاين فقط: مفاتيح بيانات الحلال المحلية التي تُمسح عند دخول الراعي.
+  // الجلسة وعضوية الدخول وحالة القوائم ليست بيانات حلال فتبقى.
+  var SHEPHERD_WIPE_KEYS = [
+    'mrahi_approval_requests', 'mrahi_messages_local', 'mrahi_seen_inbox',
+    'mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders',
+    'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals',
+    'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts',
+    'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag',
+    'mrahi_text_overrides', 'mrahi_text_overrides_bn', 'mrahi_owner_pin_hash',
+    'mrahi_edit_unlock_permanent', 'mrahi_lib_version', 'mrahi_last_open_error',
+    'mrahi_ads_settings', 'mrahi_auto_backup_day', 'mrahi_edit_unlock_until',
+    'mrahi_f_nopen', 'mrahi_f_pen', 'mrahi_f_prod', 'mrahi_f_sale', 'mrahi_f_sex',
+    'mrahi_f_source', 'mrahi_f_unnumbered', 'mrahi_lang', 'mrahi_last_animal',
+    'mrahi_last_pen', 'mrahi_last_save_error', 'mrahi_lib_online_ver',
+    'mrahi_pens_id_migrated', 'mrahi_sort', 'mrahi_sort_dir', 'mrahi_sync_applied',
+    'mrahi_treatment_types_seeded', 'mrahi_types_seeded', 'mrahi_vaccine_types_seeded',
+  ];
+  var SHEPHERD_WIPE_STORES = [
+    'mrahi_animals', 'mrahi_matings', 'mrahi_pregnancies', 'mrahi_births',
+    'mrahi_vaccine_types', 'mrahi_vaccinations', 'mrahi_treatments', 'mrahi_treatment_types',
+    'mrahi_backups', 'mrahi_trash', 'mrahi_tips', 'mrahi_types', 'mrahi_expenses',
+    'mrahi_med_stock', 'mrahi_media', 'mrahi_edit_log', 'mrahi_notes',
+    'mrahi_settings', 'mrahi_counters',
+  ];
+  // نسخة الإنترنت (قرار مالك 2026-12-29): تبويب إخفاء/إظهار، الافتراضي
+  // مخفي الآن للتركيز على الجهاز فقط بلا راعٍ ولا لغات ولا صلاحيات.
+  // الإخفاء إلغاء تنشيط لا حذف: الجلسة والبيانات تبقى للإظهار السهل.
+  function internetVersionVisible(raw) { return raw === true || raw === '1' || raw === 'true'; }
+  // تحكم نسخة الإنترنت لا يظهر لأي عميل أُرسلت له النسخة؛ يظهر فقط
+  // لمالك النظام اشتراك 101 أو عميل فتحه مالك النظام برقم اشتراكه خادمياً.
+  function internetControlAllowed(member) {
+    if (!member || typeof member !== 'object') return false;
+    var sub = Number(member.subscription_number != null ? member.subscription_number : member.client_number);
+    return sub === 101 || member.internet_control_enabled === true;
+  }
+  var INTERNET_ROUTES = ['sync', 'members', 'messages', 'approvals'];
   function routeLang(member, route) {
-    return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? 'bn' : 'ar';
+    return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? memberLang(member) : 'ar';
   }
   function isNewbornInsert(key, obj) {
     return key === 'animals' && !!obj && obj.source === 'born' && obj.status === 'present'
@@ -653,7 +811,7 @@
         : (role0 === 'supervisor' ? { view: true, add: true, edit: true, delete: true, admin: true } : {});
       return {
         id: String(m.id), name: String(m.name).trim().slice(0, 80),
-        lang: role0 === 'shepherd' ? 'bn' : 'ar',
+        lang: role0 === 'shepherd' ? (isShepherdLang(m.lang) ? m.lang : 'bn') : 'ar',
         role: role0,
         is_active: m.is_active !== false, pin_hash: String(m.pin_hash || '').slice(0,128),
         perms: role0 === 'shepherd'
@@ -665,6 +823,10 @@
           }
       };
     });
+  }
+  function menuVisibility(localRole, liveRole) {
+    var manager = localRole === 'owner' || localRole === 'supervisor' || liveRole === 'owner' || liveRole === 'supervisor';
+    return { manager: manager, quick: manager, settings: manager, shepherdLimited: !manager };
   }
   function memberCan(member, act) {
     if (!member || member.is_active === false) return false;
@@ -686,7 +848,7 @@
     return src.filter(function (m) { return m && m.id && m.from_id && m.to_id && String(m.text || '').trim(); }).slice(-1000).map(function (m) {
       return { id: String(m.id), from_id: String(m.from_id), to_id: String(m.to_id),
         text: String(m.text).slice(0, 2000), translated: String(m.translated || '').slice(0, 2000),
-        from_lang: m.from_lang === 'bn' ? 'bn' : 'ar', to_lang: m.to_lang === 'bn' ? 'bn' : 'ar',
+        from_lang: isShepherdLang(m.from_lang) ? m.from_lang : 'ar', to_lang: isShepherdLang(m.to_lang) ? m.to_lang : 'ar',
         was_translated: !!m.was_translated, at: String(m.at || '') };
     });
   }
@@ -988,6 +1150,7 @@
     expenses: { animal_id:null, date:null, amount:0, title:'', notes:'', created_at:null, updated_at:null, kind:'', category:'', note:'', recurring:false },
     medstock: { name:'', qty:0, unit:'', expiry:null, notes:'', created_at:null, updated_at:null, low:null },
     notes: { title:'', detail:'', created_at:null, updated_at:null },
+    types: { key:'', ar:'', gest:null, puberty:null, weaning:null, sort:0, created_at:null, updated_at:null },
     tips: { kind:'', title:'', detail:'', created_at:null, updated_at:null },
   };
   var RESTORE_ALIASES = { gender:'sex', species:'type', birth_date:'birth', dob:'birth',
@@ -999,6 +1162,8 @@
     var out = {};
     Object.keys(rec || {}).forEach(function (k) {
       var nk = RESTORE_ALIASES[k] || k;
+      if ((k === 'mother' || k === 'father') && typeof rec[k] === 'number'
+          && Object.prototype.hasOwnProperty.call(defaults, k + '_id')) nk = k + '_id';
       if (nk !== k && !Object.prototype.hasOwnProperty.call(defaults, nk) && Object.prototype.hasOwnProperty.call(defaults, k)) nk = k;   // species في نوع التطعيم ليست type البهيمة
       if (nk !== k) report.upgraded++;
       // حقل مجهول من نسخة أحدث لا يُحذف بصمت — يُحفظ كما هو
@@ -1036,8 +1201,47 @@
       });
     });
     if (!out.settings || typeof out.settings !== 'object') out.settings = {};
+    // حقول إعدادات/نت جديدة غائبة من نسخة قديمة تُضاف بصمت بقيم آمنة:
+    // نسخة الإنترنت مخفية وملغاة التنشيط، ولا أعضاء/رسائل/طلبات مفترضة.
+    var settingDefaults = {
+      mrahi_internet_version_visible: '0',
+      mrahi_members_local: '[]', mrahi_current_member: 'owner',
+      mrahi_messages_local: '[]', mrahi_approval_requests: '[]',
+      mrahi_text_overrides_bn: '{}', mrahi_edit_unlock_permanent: '0'
+    };
+    Object.keys(settingDefaults).forEach(function (k) {
+      if (typeof out.settings[k] !== 'string') { out.settings[k] = settingDefaults[k]; report.addedFields++; }
+    });
     report.counts = restoreCounts(out);
     return { payload: out, report: report };
+  }
+
+  // ترحيل بيانات جهاز قديمة عند أول فتح فوق نسخة أقدم: إضافة الحقول
+  // الناقصة (الرقم وغيره) فارغة/آمنة وترقية الأسماء القديمة، مع حفظ
+  // الحقول المجهولة والسجلات كما هي عدداً وهوية؛ لا حذف ولا اختراع قيم.
+  var LOCAL_SCHEMA_VERSION = 1;
+  function migrateLocalTables(input) {
+    var src = (input && typeof input === 'object') ? input : {};
+    var report = { addedFields: 0, upgraded: 0, keptUnknownFields: 0, changedRecords: 0,
+      countsBefore: {}, countsAfter: {}, totalBefore: 0, totalAfter: 0 };
+    var out = {};
+    Object.keys(src).forEach(function (k) { out[k] = src[k]; });
+    Object.keys(RESTORE_DEFAULTS).forEach(function (key) {
+      if (!Array.isArray(src[key])) return;
+      report.countsBefore[key] = src[key].length;
+      report.totalBefore += src[key].length;
+      out[key] = src[key].map(function (r) {
+        if (!r || typeof r !== 'object') return r;
+        var before = JSON.stringify(r);
+        var rec = normalizeRestoreRecord(r, RESTORE_DEFAULTS[key], report);
+        if (JSON.stringify(rec) !== before) report.changedRecords++;
+        return rec;
+      });
+      report.countsAfter[key] = out[key].length;
+      report.totalAfter += out[key].length;
+    });
+    report.ok = report.totalBefore === report.totalAfter;
+    return { tables: out, report: report };
   }
 
   // تطبيع بحث عربي: همزات/تاء مربوطة/ألف مقصورة/تشكيل/تطويل/أرقام عربية لا تمنع الوصول
@@ -1055,14 +1259,26 @@
   function searchMenuItems(cats, query) {
     var words = normalizeSearch(query).split(' ').filter(Boolean);
     if (!words.length) return [];
-    var out = [];
+    var out = [], seen = {};
     (cats || []).forEach(function (c) {
       (c.items || []).forEach(function (it) {
         var hay = normalizeSearch(it[0] + ' ' + c.title + ' ' + (it[2] || ''));
-        if (words.every(function (w) { return hay.indexOf(w) >= 0; })) out.push([it[0], it[1], c.title]);
+        if (words.every(function (w) { return hay.indexOf(w) >= 0; }) && !seen[it[1]]) { seen[it[1]] = 1; out.push([it[0], it[1], c.title, c.key || '']); }
       });
     });
     return out;
+  }
+
+  // حالة طيّ أقسام القوائم: المحفوظ صريح يغلب، وإلا الافتراضي (أول قسم مفتوح)
+  function menuSectionOpen(state, id, defaultOpen) {
+    if (state && typeof state[id] === 'boolean') return state[id];
+    return !!defaultOpen;
+  }
+  function toggleMenuSection(state, id, defaultOpen) {
+    var next = {};
+    Object.keys(state || {}).forEach(function (k) { next[k] = state[k]; });
+    next[id] = !menuSectionOpen(state, id, defaultOpen);
+    return next;
   }
 
   // مقارنة إصدارات دلالية بسيطة: 1.1.0 أحدث من 1.0.999، و2.0 أحدث من 1.9.9
@@ -1652,6 +1868,667 @@
     return 'مرة واحدة';
   }
 
+  /* ===== تحديث بيانات الإنترنت (دلتا يدوية فقط) — قرار مالك 2026-12-28 =====
+     قاعدة الجهاز هي الأصل، والإنترنت ناقل نسخة لا سيد عليها:
+     - الخيار مغلق افتراضياً، ولا أي نداء شبكة إلا بزر يدوي صريح.
+     - لا مفتاح قاعدة بيانات في التطبيق أبداً؛ العنوان المنشور لاحقاً
+       يقدّم واجهة API خاصة به، والإعدادات لا تحمل أي سر.
+     - الدلتا: ما تغيّر بعد المؤشر فقط (updated_at/at)، لا نسخة كاملة.
+     - الوارد يُرحَّل للمعاينة برسالة عربية بالفرق، ولا يُطبَّق إلا
+       باعتماد المالك/المشرف، ومرة واحدة فقط (سجل المطبَّق + هوية ثابتة).
+     - تعارض (المحلي أحدث أو مساوٍ) لا يُطمس: يُتخطى ويُبلَّغ بالعربية.
+     هوية السجل عبر الأجهزة: client_token إن وجد، وإلا الرقم المحلي
+     مع تاريخ الإنشاء — لأن أرقام IndexedDB محلية وتتصادم بين جهازين. */
+  var SYNC_ENTITIES = ['animals', 'matings', 'pregnancies', 'births', 'vaccineTypes',
+    'vaccinations', 'treatments', 'treatmentTypes', 'expenses', 'medstock', 'types', 'notes', 'tips'];
+  var SYNC_ENTITY_AR = { animals: 'بهائم', matings: 'تلقيحات', pregnancies: 'حمل', births: 'ولادات',
+    vaccineTypes: 'أنواع تطعيم', vaccinations: 'تطعيمات', treatments: 'علاجات',
+    treatmentTypes: 'أنواع علاج', expenses: 'مصروفات/إيرادات', medstock: 'مخزون أدوية',
+    types: 'أنواع حلال', notes: 'ملاحظات', tips: 'نصائح', messages: 'رسائل', approvals: 'طلبات اعتماد' };
+  function isValidSyncBaseUrl(url) {
+    var u = String(url || '').trim();
+    if (!u) return false;
+    if (/^https:\/\/[^\s/$.?#].[^\s]*$/i.test(u)) return true;
+    return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/i.test(u); // تطوير محلي فقط
+  }
+  function normalizeSyncSettings(raw) {
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '{}'); } catch (e) { src = {}; } }
+    if (!src || typeof src !== 'object' || Array.isArray(src)) src = {};
+    var baseUrl = String(src.baseUrl || '').trim().replace(/\/+$/, '');
+    if (!isValidSyncBaseUrl(baseUrl)) baseUrl = '';
+    return {
+      // مغلق افتراضياً: لا يفتح إلا باختيار صريح وعنوان صالح معاً
+      enabled: src.enabled === true && !!baseUrl,
+      baseUrl: baseUrl,
+      deviceId: String(src.deviceId || '').slice(0, 64),
+      lastCursor: String(src.lastCursor || ''),
+      lastSyncAt: String(src.lastSyncAt || ''),
+      // أي حقل سر/مفتاح وارد يُسقَط هنا قصداً: لا مفتاح قاعدة في التطبيق
+    };
+  }
+
+  // تسجيل سهل: رقم الاشتراك الظاهر عدد بسيط متسلسل من 101 فقط (قرار مالك
+  // 2026-12-29). المعرف الداخلي HL-... لا يُعرض للعميل أبداً ولا يُحفظ
+  // للعرض؛ يُسقَط هنا حتى لا يتسرب لأي شاشة أو شريط أو رسالة.
+  function subscriptionNumberOf(v) {
+    var n = Number(v);
+    return (Number.isInteger(n) && n >= 101) ? n : null;
+  }
+  function normalizeLiveMember(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    var m = d.member || (d.data && d.data.member) || d.data || d;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    var sub = subscriptionNumberOf(m.subscription_number != null ? m.subscription_number : d.subscription_number);
+    // توافق قديم: client_number رقمي بسيط فقط؛ أي HL-... يُرفض كرقم اشتراك
+    if (sub == null && /^[0-9]+$/.test(String(m.client_number || ''))) sub = subscriptionNumberOf(m.client_number);
+    var role = m.role || d.role || '';
+    if (sub == null && !role) return null;
+    var out = {};
+    Object.keys(m).forEach(function (k) { if (k !== 'client_number') out[k] = m[k]; });
+    out.subscription_number = sub;
+    out.client_number = sub == null ? '' : String(sub); // للعرض فقط: الرقم البسيط
+    out.role = String(role);
+    out.lang = isShepherdLang(m.lang || m.locale || m.language || d.lang || d.locale) ? (m.lang || m.locale || m.language || d.lang || d.locale) : (out.role === 'shepherd' ? 'bn' : 'ar');
+    out.username = String(m.username || d.username || m.phone || '');
+    out.status = String(m.status || d.status || '');
+    return out;
+  }
+  // افتراض العقد: {invite:{code}} أو {code} أو {invite_code}
+  function normalizeInviteCode(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    var inv = d.invite || (d.data && d.data.invite) || {};
+    return String(inv.code || d.code || d.invite_code || (d.data && d.data.code) || '').trim();
+  }
+  function liveRoleAr(role) {
+    return { owner: 'المالك', supervisor: 'مشرف', shepherd: 'راعي' }[role] || String(role || '');
+  }
+  // جوال فقط بلا بريد (1.0.365): تطبيع سعودي 05/5/+966 إلى +9665…، ودولي +… كما هو
+  function normalizePhone(phone) {
+    var v = String(phone || '').replace(/[\s\-()]/g, '');
+    if (/^05\d{8}$/.test(v)) return '+966' + v.slice(1);
+    if (/^5\d{8}$/.test(v)) return '+966' + v;
+    if (/^9665\d{8}$/.test(v)) return '+' + v;
+    if (/^00966\d{9}$/.test(v)) return '+' + v.slice(2);
+    return v;
+  }
+  function isValidPhone(phone) {
+    return /^\+\d{8,15}$/.test(normalizePhone(phone));
+  }
+  // كلمة مرور الحساب ٤ أرقام فقط، أيّ أربع خانات (قرار مالك 2026-12-29: لا تضييق)
+  function isValidPin4(pin) {
+    return /^[0-9]{4}$/.test(String(pin || ''));
+  }
+  function extractAuthToken(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    return String(d.token || d.access_token || d.jwt || (d.data && (d.data.token || d.data.access_token)) || '');
+  }
+  function extractRefreshToken(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    return String(d.refresh_token || (d.data && d.data.refresh_token) || '');
+  }
+  // جلسة ثابتة بعد أول دخول (قرار مالك 2026-12-29): access قصير وrefresh
+  // دوّار ٩٠ يوماً خادمياً؛ التجديد صامت ولا دخول كل فتح إلا خروج صريح
+  // أو إيقاف أو انتهاء أمني. الجلسة على الجهاز فقط ولا تدخل النسخ.
+  function normalizeLiveSession(raw, nowMs) {
+    var s = raw;
+    if (typeof s === 'string') { try { s = JSON.parse(s || 'null'); } catch (e) { s = null; } }
+    if (!s || typeof s !== 'object') return null;
+    var access = String(s.access_token || s.token || '');
+    var refresh = String(s.refresh_token || '');
+    if (!access && !refresh) return null;
+    var exp = Number(s.access_expires_at || 0);
+    if (!exp && s.expires_in) exp = (nowMs || Date.now()) + Number(s.expires_in) * 1000;
+    return { access_token: access, refresh_token: refresh, access_expires_at: exp || 0,
+      member: (s.member && typeof s.member === 'object') ? s.member : null };
+  }
+  function liveSessionNeedsRefresh(session, nowMs) {
+    if (!session || !session.refresh_token) return false;
+    if (!session.access_token) return true;
+    return !session.access_expires_at || session.access_expires_at - (nowMs || Date.now()) < 5 * 60 * 1000;
+  }
+  function connectionState(input) {
+    var o = input || {};
+    if (!o.hasSession) return 'no-session';
+    if (!o.enabled || o.online === false) return 'offline-session-kept';
+    return o.accessValid ? 'connected' : 'refreshing';
+  }
+  function extractRecoveryCode(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    return String(d.backup_number || d.recovery_code || (d.data && (d.data.backup_number || d.data.recovery_code)) || '').trim();
+  }
+  // رسائل عربية واضحة لحماية المحاولات: الخادم هو السلطة (429 + retry_after)
+  function authErrorAr(status, data, fallback) {
+    var d = (data && typeof data === 'object') ? data : {};
+    if (status === 429) {
+      var secs = Number(d.retry_after || d.retryAfter || 0);
+      return 'محاولات كثيرة — توقّف مؤقتاً لحماية حسابك' + (secs > 0 ? '، حاول بعد ' + (secs >= 60 ? Math.ceil(secs / 60) + ' دقيقة' : secs + ' ثانية') : ' وحاول لاحقاً');
+    }
+    // رسالة الخادم العربية المحددة أولاً: سبب التحديث اليدوي لا يُخفى خلف نص عام
+    if (d.message_ar) return d.message_ar;
+    // راعٍ معلّق/موقوف: خطأ عربي واضح لا «بيانات غير صحيحة» (2026-12-29)
+    var codeText = String(d.code || d.status || d.error || d.state || '').toLowerCase();
+    var fbText = String(fallback || '').toLowerCase();
+    if (/pending|awaiting|not_approved|unapproved/.test(codeText) || /pending approval|awaiting approval/.test(fbText)) {
+      return 'طلبك بانتظار اعتماد المالك أو المشرف — لا يمكنك الدخول بعد، حاول بعد الاعتماد';
+    }
+    if (/stopped|suspended|disabled|deactivated|blocked/.test(codeText) || /account (is )?(stopped|suspended|disabled)/.test(fbText)) {
+      return 'حسابك موقوف — راجع المالك أو المشرف لتفعيله';
+    }
+    if (/rejected|denied/.test(codeText)) return 'رُفض طلب انضمامك — راجع المالك أو المشرف';
+    if (status === 401) return 'رقم الجوال أو كلمة المرور غير صحيحة';
+    if (status === 409) return 'هذا الجوال مسجّل من قبل — سجّل الدخول أو استرجع كلمة المرور بالرقم الاحتياطي';
+    if (status === 403) return 'غير مصرّح — تأكد من رمز الدعوة أو الرقم الاحتياطي';
+    if (status === 413) return 'التغييرات كثيرة دفعة واحدة — ستُقسَّم تلقائياً، حاول مرة أخرى';
+    if (d.code === 'internet_disabled') return 'خيار الإنترنت مغلق — فعّله أولاً';
+    if (status === 400) return 'تعذّر إتمام الطلب — راجع البيانات وحاول مرة أخرى';
+    if (status >= 500) return 'الخدمة مشغولة الآن — حاول بعد قليل، ولم يُطبَّق شيء';
+    // لا رسالة إنجليزية للمالك أبداً: أي نص خادم غير عربي يُستبدل بعربي واضح
+    if (fallback && /[\u0600-\u06FF]/.test(String(fallback))) return String(fallback);
+    return 'تعذّر إتمام الطلب — حاول مرة أخرى، ولم يُطبَّق شيء';
+  }
+
+  /* ===== دخول الراعي البسيط (قرار مالك 2026-12-29) =====
+     أول مرة فقط: رقم اشتراك المالك (مثل 101) + اسم مستخدم (اسم مثل
+     farog أو جوال — لا تحقق جوال مفروض) + كلمة مرور أي ٤ خانات + لغة،
+     ويُرسل طلباً ينتظر اعتماد المالك/المشرف. بعدها الدخول باسم
+     المستخدم وكلمة المرور فقط بلا رقم اشتراك. لا دعوة ولا بريد ولا تحقق. */
+  function normalizeUsername(username) {
+    var v = String(username == null ? '' : username).trim();
+    // جوال بصيغة معروفة يُطبَّع كما في تسجيل المالك حتى يطابق الدخول
+    // التسجيل؛ أي اسم آخر يبقى كما كُتب تماماً.
+    return isValidPhone(v) ? normalizePhone(v) : v;
+  }
+  function isValidUsername(username) {
+    var v = String(username == null ? '' : username).trim();
+    return v.length >= 2 && v.length <= 40 && !/\s/.test(v);
+  }
+  function isValidPass4(pass) { return /^[^\s]{4}$/.test(String(pass || '')); }
+  function shepherdRegisterPayload(input) {
+    var o = input || {};
+    var sub = subscriptionNumberOf(o.subscriptionNumber != null ? o.subscriptionNumber : o.subscription_number);
+    if (sub == null) return { ok: false, error_ar: 'اكتب رقم اشتراك المالك مثل 101' };
+    if (!isValidUsername(o.username)) return { ok: false, error_ar: 'اكتب اسم المستخدم أو الجوال بلا مسافات' };
+    if (!isValidPass4(o.password)) return { ok: false, error_ar: 'كلمة المرور ٤ خانات فقط' };
+    var lang = isShepherdLang(o.lang) ? o.lang : 'bn';
+    return { ok: true, body: { subscription_number: sub, username: normalizeUsername(o.username),
+      password: String(o.password), lang: lang } };
+  }
+  function shepherdLoginPayload(username, password) {
+    if (!isValidUsername(username)) return { ok: false, error_ar: 'اكتب اسم المستخدم أو الجوال بلا مسافات' };
+    if (!isValidPass4(password)) return { ok: false, error_ar: 'كلمة المرور ٤ خانات فقط' };
+    return { ok: true, body: { username: normalizeUsername(username), password: String(password) } };
+  }
+  // حالة عضو في رد ناجح شكلياً (pending/stopped) خطأ عربي واضح
+  function memberStatusErrorAr(data) {
+    var d = (data && typeof data === 'object') ? data : {};
+    var m = d.member || d.data || d;
+    var st = String((m && (m.status || m.state)) || d.status || '').toLowerCase();
+    if (/pending|awaiting/.test(st)) return 'طلبك بانتظار اعتماد المالك أو المشرف — لا يمكنك الدخول بعد، حاول بعد الاعتماد';
+    if (/stopped|suspended|disabled|deactivated|blocked/.test(st)) return 'حسابك موقوف — راجع المالك أو المشرف لتفعيله';
+    if (/rejected|denied/.test(st)) return 'رُفض طلب انضمامك — راجع المالك أو المشرف';
+    if (m && m.is_active === false && m.role === 'shepherd') return 'حسابك موقوف — راجع المالك أو المشرف لتفعيله';
+    return '';
+  }
+  var SHEPHERD_PENDING_MSG = {
+    ar: 'أُرسل طلبك ✅ انتظر اعتماد المالك أو المشرف، ثم سجّل الدخول باسم المستخدم وكلمة مرورك فقط.',
+    bn: 'আপনার অনুরোধ পাঠানো হয়েছে ✅ মালিক বা তত্ত্বাবধায়কের অনুমোদনের জন্য অপেক্ষা করুন, তারপর শুধু ব্যবহারকারীর নাম ও পাসওয়ার্ড দিয়ে লগ ইন করুন।',
+    hi: 'आपका अनुरोध भेज दिया गया है ✅ मालिक या पर्यवेक्षक की मंज़ूरी का इंतज़ार करें, फिर केवल उपयोगकर्ता नाम और पासवर्ड से लॉग इन करें।',
+    am: 'ጥያቄዎ ተልኳል ✅ የባለቤቱን ወይም የተቆጣጣሪውን ፈቃድ ይጠብቁ፣ ከዚያ በተጠቃሚ ስምዎና በይለፍ ቃልዎ ብቻ ይግቡ።',
+    ur: 'آپ کی درخواست بھیج دی گئی ہے ✅ مالک یا نگران کی منظوری کا انتظار کریں، پھر صرف صارف نام اور پاس ورڈ سے لاگ ان کریں۔',
+    so: 'Codsigaaga waa la diray ✅ Sug ogolaanshaha milkiilaha ama kormeeraha, ka dibna ku gal magaca isticmaalaha iyo furaha sirta oo keliya.',
+  };
+  function shepherdPendingMessage(lang) {
+    var l = isShepherdLang(lang) ? lang : 'bn';
+    return { ar: SHEPHERD_PENDING_MSG.ar, local: SHEPHERD_PENDING_MSG[l], lang: l };
+  }
+  // نصوص لوحة الراعي بلغته (الإدارة عربي فقط؛ هذه لصلاحيات الراعي وحده)
+  var SHEPHERD_UI = {
+    ar: { updateApp: '🔄 تحديث التطبيق', updateAvailable: 'توجد نسخة جديدة — اضغط تحديث التطبيق', checkUpdate: 'التحقق من وجود تحديث', dashboard: 'لوحة الراعي — حلال المالك', total: 'مجموع الحلال', pens: 'الحظائر', lastUpdate: 'آخر تحديث', refresh: 'تحديث', newborn: 'إضافة مولود', mother: 'الأم', sex: 'الجنس', male: 'ذكر', female: 'أنثى', type: 'النوع', date: 'التاريخ', send: 'إرسال', note: 'ملاحظة', message: 'رسالة', sent: 'أُرسل ✅ بانتظار اعتماد المالك أو المشرف', sentPlain: 'أُرسل ✅', noAnimals: 'لا حلال ظاهر بعد', writeHere: 'اكتب هنا', camel: 'إبل', sheep: 'غنم', goat: 'ماعز', cattle: 'بقر', offline: 'لا اتصال بالإنترنت — لا بيانات على هذا الجهاز. اتصل بالنت لترى حلال المالك', signOut: 'تسجيل الخروج' },
+    bn: { updateApp: '🔄 অ্যাপ হালনাগাদ', updateAvailable: 'নতুন সংস্করণ আছে — অ্যাপ হালনাগাদ চাপুন', checkUpdate: 'হালনাগাদ আছে কিনা দেখুন', dashboard: 'রাখালের পাতা — মালিকের পশু', total: 'মোট পশু', pens: 'খামার', lastUpdate: 'শেষ হালনাগাদ', refresh: 'হালনাগাদ', newborn: 'নবজাতক যোগ করুন', mother: 'মা', sex: 'লিঙ্গ', male: 'নর', female: 'মাদী', type: 'ধরন', date: 'তারিখ', send: 'পাঠান', note: 'নোট', message: 'বার্তা', sent: 'পাঠানো হয়েছে ✅ মালিক বা তত্ত্বাবধায়কের অনুমোদনের অপেক্ষায়', sentPlain: 'পাঠানো হয়েছে ✅', noAnimals: 'এখনও কোনো পশু দেখা যাচ্ছে না', writeHere: 'এখানে লিখুন', camel: 'উট', sheep: 'ভেড়া', goat: 'ছাগল', cattle: 'গরু', offline: 'ইন্টারনেট সংযোগ নেই — এই ডিভাইসে কোনো তথ্য নেই। মালিকের পশু দেখতে ইন্টারনেটে সংযুক্ত হোন', signOut: 'লগ আউট' },
+    hi: { updateApp: '🔄 ऐप अद्यतन', updateAvailable: 'नया संस्करण है — ऐप अद्यतन दबाएँ', checkUpdate: 'अद्यतन जाँचें', dashboard: 'चरवाहा पृष्ठ — मालिक के पशु', total: 'कुल पशु', pens: 'बाड़े', lastUpdate: 'अंतिम अद्यतन', refresh: 'ताज़ा करें', newborn: 'नवजात जोड़ें', mother: 'माँ', sex: 'लिंग', male: 'नर', female: 'मादा', type: 'प्रकार', date: 'तारीख', send: 'भेजें', note: 'नोट', message: 'संदेश', sent: 'भेज दिया गया ✅ मालिक या पर्यवेक्षक की मंज़ूरी की प्रतीक्षा में', sentPlain: 'भेज दिया गया ✅', noAnimals: 'अभी कोई पशु नहीं दिख रहा', writeHere: 'यहाँ लिखें', camel: 'ऊँट', sheep: 'भेड़', goat: 'बकरी', cattle: 'गाय', offline: 'इंटरनेट नहीं है — इस डिवाइस पर कोई डेटा नहीं है। मालिक के पशु देखने के लिए इंटरनेट से जुड़ें', signOut: 'लॉग आउट' },
+    am: { updateApp: '🔄 መተግበሪያ አዘምን', updateAvailable: 'አዲስ ስሪት አለ — መተግበሪያ አዘምን ይጫኑ', checkUpdate: 'ዝማኔ መኖሩን ፈትሽ', dashboard: 'የእረኛ ገጽ — የባለቤቱ ከብት', total: 'ጠቅላላ ከብት', pens: 'ጋጣዎች', lastUpdate: 'የመጨረሻ ዝማኔ', refresh: 'አድስ', newborn: 'አዲስ የተወለደ ጨምር', mother: 'እናት', sex: 'ጾታ', male: 'ወንድ', female: 'ሴት', type: 'አይነት', date: 'ቀን', send: 'ላክ', note: 'ማስታወሻ', message: 'መልእክት', sent: 'ተልኳል ✅ የባለቤቱን ወይም የተቆጣጣሪውን ፈቃድ በመጠባበቅ ላይ', sentPlain: 'ተልኳል ✅', noAnimals: 'እስካሁን ከብት አይታይም', writeHere: 'እዚህ ይጻፉ', camel: 'ግመል', sheep: 'በግ', goat: 'ፍየል', cattle: 'ላም', offline: 'ኢንተርኔት የለም — በዚህ መሣሪያ ላይ ምንም ውሂብ የለም። የባለቤቱን ከብት ለማየት ከኢንተርኔት ጋር ይገናኙ', signOut: 'ውጣ' },
+    ur: { updateApp: '🔄 ایپ اپ ڈیٹ', updateAvailable: 'نیا ورژن ہے — ایپ اپ ڈیٹ دبائیں', checkUpdate: 'اپ ڈیٹ جانچیں', dashboard: 'چرواہے کا صفحہ — مالک کے مویشی', total: 'کل مویشی', pens: 'باڑے', lastUpdate: 'آخری تازہ کاری', refresh: 'تازہ کریں', newborn: 'نوزائیدہ شامل کریں', mother: 'ماں', sex: 'جنس', male: 'نر', female: 'مادہ', type: 'قسم', date: 'تاریخ', send: 'بھیجیں', note: 'نوٹ', message: 'پیغام', sent: 'بھیج دیا گیا ✅ مالک یا نگران کی منظوری کے انتظار میں', sentPlain: 'بھیج دیا گیا ✅', noAnimals: 'ابھی کوئی مویشی نظر نہیں آ رہا', writeHere: 'یہاں لکھیں', camel: 'اونٹ', sheep: 'بھیڑ', goat: 'بکری', cattle: 'گائے', offline: 'انٹرنیٹ نہیں ہے — اس ڈیوائس پر کوئی ڈیٹا نہیں ہے۔ مالک کے مویشی دیکھنے کے لیے انٹرنیٹ سے جڑیں', signOut: 'لاگ آؤٹ' },
+    so: { updateApp: '🔄 Cusbooneysii app-ka', updateAvailable: 'Nooc cusub waa jiraa — riix cusbooneysii app-ka', checkUpdate: 'Hubi cusbooneysiin', dashboard: 'Bogga ari-jirka — xoolaha milkiilaha', total: 'Wadarta xoolaha', pens: 'Xerooyinka', lastUpdate: 'Cusbooneysiintii ugu dambeysay', refresh: 'Cusbooneysii', newborn: 'Ku dar dhalasho', mother: 'Hooyada', sex: 'Jinsiga', male: 'Lab', female: 'Dheddig', type: 'Nooca', date: 'Taariikhda', send: 'Dir', note: 'Qoraal', message: 'Farriin', sent: 'Waa la diray ✅ Sugaya ogolaanshaha milkiilaha ama kormeeraha', sentPlain: 'Waa la diray ✅', noAnimals: 'Weli xoolo ma muuqdaan', writeHere: 'Halkan ku qor', camel: 'Geel', sheep: 'Ido', goat: 'Riyo', cattle: 'Lo', offline: 'Internet ma jiro — qalabkan xog kuma jirto. Ku xir internetka si aad u aragto xoolaha milkiilaha', signOut: 'Ka bax' },
+  };
+  function shepherdText(lang, key) {
+    var l = SHEPHERD_UI[lang] ? lang : 'ar';
+    return SHEPHERD_UI[l][key] || SHEPHERD_UI.ar[key] || key;
+  }
+  // رابط تحميل ثابت للأساسية: اسم أصل واحد على وسم apk-latest يُستبدل
+  // مع كل بناء، فلا ينتهي كرابط تخزين مؤقت ولا يتغير بتغير رقم الإصدار.
+  var SHEPHERD_APP_URL = 'https://github.com/alaoufi/Hlaly/releases/download/apk-latest/hlaly.apk';
+  // رسالة جاهزة يرسلها المالك للراعي بلغته: رابط التطبيق + رقم الاشتراك
+  // + اسم المستخدم + خطوات أول دخول. كلمة المرور لا تُقبل ولا تُخرج أبداً.
+  function shepherdAppShareMessage(input) {
+    var o = input || {};
+    var lang = isShepherdLang(o.lang) ? o.lang : 'bn';
+    var username = String(o.username || '').trim();
+    var sub = subscriptionNumberOf(o.subscriptionNumber != null ? o.subscriptionNumber : o.subscription_number);
+    var url = String(o.url || SHEPHERD_APP_URL).trim();
+    var pending = !!o.pending;
+    var T = {
+      bn: ['হালালি অ্যাপটি এখান থেকে ডাউনলোড করে ইনস্টল করুন:', 'মালিকের সাবস্ক্রিপশন নম্বর', 'আপনার ব্যবহারকারীর নাম',
+        'প্রথমবার: অ্যাপ খুলুন, «রাখাল» বেছে নিন, তারপর ব্যবহারকারীর নাম ও আপনার ৪ অক্ষরের পাসওয়ার্ড দিয়ে লগ ইন করুন।',
+        'আপনার অনুরোধ অনুমোদনের অপেক্ষায় আছে; অনুমোদনের পর একই নাম ও পাসওয়ার্ড দিয়ে লগ ইন করুন।',
+        'সাবস্ক্রিপশন নম্বরটি শুধু প্রথম নিবন্ধনের জন্য; পরে শুধু ব্যবহারকারীর নাম ও পাসওয়ার্ড লাগবে। পাসওয়ার্ড এই বার্তায় নেই — মালিকের কাছ থেকে নিন।',
+        'প্রথমবার লগ ইন পর্দা খুলতে: অ্যাপে ☰ খুলুন, নিচে সংস্করণ নম্বরে ৭ বার চাপুন, তারপর «রাখাল» বেছে লগ ইন করুন।'],
+      hi: ['हलाली ऐप यहाँ से डाउनलोड करके इंस्टॉल करें:', 'मालिक का सदस्यता नंबर', 'आपका उपयोगकर्ता नाम',
+        'पहली बार: ऐप खोलें, «चरवाहा» चुनें, फिर उपयोगकर्ता नाम और अपने ४ अक्षरों के पासवर्ड से लॉग इन करें।',
+        'आपका अनुरोध मंज़ूरी की प्रतीक्षा में है; मंज़ूरी के बाद उसी नाम और पासवर्ड से लॉग इन करें।',
+        'सदस्यता नंबर केवल पहले पंजीकरण के लिए है; बाद में केवल उपयोगकर्ता नाम और पासवर्ड चाहिए। पासवर्ड इस संदेश में नहीं है — मालिक से लें।',
+        'पहली बार लॉग इन स्क्रीन खोलने के लिए: ऐप में ☰ खोलें, नीचे संस्करण नंबर पर ७ बार दबाएँ, फिर «चरवाहा» चुनकर लॉग इन करें।'],
+      am: ['የሀላሊ መተግበሪያውን ከዚህ አውርደው ይጫኑ:', 'የባለቤቱ የደንበኝነት ቁጥር', 'የእርስዎ የተጠቃሚ ስም',
+        'ለመጀመሪያ ጊዜ: መተግበሪያውን ይክፈቱ፣ «እረኛ» ይምረጡ፣ ከዚያ በተጠቃሚ ስምዎና በ4 ፊደል የይለፍ ቃልዎ ይግቡ።',
+        'ጥያቄዎ ፈቃድ በመጠባበቅ ላይ ነው፤ ከፈቃዱ በኋላ በተመሳሳይ ስምና የይለፍ ቃል ይግቡ።',
+        'የደንበኝነት ቁጥሩ ለመጀመሪያ ምዝገባ ብቻ ነው፤ ከዚያ በኋላ የተጠቃሚ ስምና የይለፍ ቃል ብቻ ያስፈልጋሉ። የይለፍ ቃሉ በዚህ መልእክት ውስጥ የለም — ከባለቤቱ ይውሰዱት።',
+        'ለመጀመሪያ ጊዜ የመግቢያ ገጹን ለመክፈት: በመተግበሪያው ☰ ይክፈቱ፣ ከታች ባለው የስሪት ቁጥር ላይ 7 ጊዜ ይጫኑ፣ ከዚያ «እረኛ» መርጠው ይግቡ።'],
+      ur: ['حلالی ایپ یہاں سے ڈاؤن لوڈ کر کے انسٹال کریں:', 'مالک کا اشتراک نمبر', 'آپ کا صارف نام',
+        'پہلی بار: ایپ کھولیں، «چرواہا» منتخب کریں، پھر صارف نام اور اپنے ٤ خانوں والے پاس ورڈ سے لاگ ان کریں۔',
+        'آپ کی درخواست منظوری کے انتظار میں ہے؛ منظوری کے بعد اسی نام اور پاس ورڈ سے لاگ ان کریں۔',
+        'اشتراک نمبر صرف پہلی رجسٹریشن کے لیے ہے؛ بعد میں صرف صارف نام اور پاس ورڈ چاہیے۔ پاس ورڈ اس پیغام میں نہیں ہے — مالک سے لیں۔',
+        'پہلی بار لاگ ان اسکرین کھولنے کے لیے: ایپ میں ☰ کھولیں، نیچے ورژن نمبر پر ٧ بار دبائیں، پھر «چرواہا» منتخب کر کے لاگ ان کریں۔'],
+      so: ['Ka soo deji oo ku rakib app-ka Xalaali halkan:', 'Lambarka is-diiwaangelinta milkiilaha', 'Magacaaga isticmaalaha',
+        'Marka ugu horreysa: fur app-ka, dooro «ari-jir», ka dibna ku gal magaca isticmaalaha iyo furahaaga sirta ah ee 4 xaraf.',
+        'Codsigaagu wuxuu sugayaa ogolaansho; ogolaanshaha ka dib ku gal isla magaca iyo furaha sirta ah.',
+        'Lambarka is-diiwaangelintu waa diiwaangelinta ugu horreysa oo keliya; ka dib magaca isticmaalaha iyo furaha sirta ah oo keliya ayaa loo baahan yahay. Furaha sirta ah kuma jiro fariintan — ka qaado milkiilaha.',
+        'Si aad markii ugu horreysay u furto shaashadda gelitaanka: app-ka ka fur ☰, lambarka nooca ee hoose 7 jeer riix, ka dibna dooro «ari-jir» oo gal.'],
+    }[lang];
+    return [T[0], url, T[1] + ': ' + (sub == null ? '' : sub), T[2] + ': ' + username,
+      T[3], pending ? T[4] : '', T[5], T[6]].filter(Boolean).join('\n');
+  }
+  function rowsOf(data, keys) {
+    if (Array.isArray(data)) return data;
+    var d = (data && typeof data === 'object') ? data : {};
+    for (var i = 0; i < keys.length; i++) if (Array.isArray(d[keys[i]])) return d[keys[i]];
+    if (d.data && typeof d.data === 'object') return rowsOf(d.data, keys);
+    return [];
+  }
+  // طلبات انضمام راعٍ من GET /member-requests — أشكال رد مرنة
+  function normalizeMemberRequests(data) {
+    return rowsOf(data, ['member_requests', 'requests', 'items']).filter(function (r) { return r && r.id != null; }).map(function (r) {
+      return { id: String(r.id), username: String(r.username || r.phone || r.name || ''),
+        lang: isShepherdLang(r.lang || r.locale || r.language) ? (r.lang || r.locale || r.language) : 'bn',
+        status: String(r.status || 'pending'), created_at: String(r.created_at || r.requested_at || '') };
+    }).filter(function (r) { return !/approved|rejected/.test(r.status); });
+  }
+  // رعاة حاليون من GET /members (إن وُجد الدور يُقصر على الرعاة)
+  function normalizeShepherdMembers(data) {
+    return rowsOf(data, ['members', 'shepherds', 'items']).filter(function (m) {
+      return m && m.id != null && (!m.role || m.role === 'shepherd');
+    }).map(function (m) {
+      var st = String(m.status || '').toLowerCase();
+      var stopped = /stopped|suspended|disabled|deactivated|blocked/.test(st) || m.is_active === false || m.active === false;
+      return { id: String(m.id), username: String(m.username || m.phone || m.name || ''),
+        lang: isShepherdLang(m.lang || m.locale || m.language) ? (m.lang || m.locale || m.language) : 'bn',
+        stopped: stopped, status: stopped ? 'stopped' : (st || 'active') };
+    });
+  }
+  // مرآة حلال العميل للراعي من GET /animals و/pens: عدد وقائمة مختصرة وآخر تحديث
+  function mirrorSummary(animalsData, pensData) {
+    var animals = rowsOf(animalsData, ['animals', 'items']);
+    var pens = rowsOf(pensData, ['pens', 'items']);
+    var ad = (animalsData && typeof animalsData === 'object' && !Array.isArray(animalsData)) ? animalsData : {};
+    var total = Number(ad.total != null ? ad.total : ad.count);
+    var last = String(ad.last_device_update_at || ad.updated_at || ad.last_updated_at || ad.last_update_at || '');
+    animals.forEach(function (a) {
+      var t = String((a && (a.updated_at || a.created_at)) || '');
+      if (t > last) last = t;
+    });
+    var penName = {};
+    pens.forEach(function (p) { if (p && p.id != null) penName[String(p.id)] = String(p.name || p.title || ''); });
+    var list = animals.map(function (a) {
+      a = a || {};
+      return { id: a.id != null ? String(a.id) : '', code: String(a.code || a.tag_number || a.tag || (a.payload && (a.payload.code || a.payload.tag_number)) || ''),
+        name: String(a.name || (a.payload && a.payload.name) || ''), type: String(a.type || a.species || (a.payload && (a.payload.type || a.payload.species)) || ''), sex: String(a.sex || (a.payload && a.payload.sex) || ''),
+        status: String(a.status || (a.payload && a.payload.status) || ''), pen: String(a.pen_name || penName[String(a.pen_id || (a.payload && a.payload.pen_id))] || a.pen || ''),
+        updated_at: String(a.updated_at || a.created_at || '') };
+    });
+    return { total: Number.isFinite(total) && total >= list.length ? total : list.length,
+      pensCount: pens.length, pens: pens.map(function (p) { return String((p && (p.name || p.title)) || ''); }).filter(Boolean),
+      lastUpdated: last, animals: list };
+  }
+  // نموذج مولود الراعي البسيط: أم/جنس/نوع/تاريخ فقط، بنفس شكل طلب الاعتماد القائم
+  function shepherdNewbornFormPayload(input) {
+    var o = input || {};
+    var mother = o.mother || {};
+    var motherTag = String(o.motherTag || mother.code || mother.name || '').trim();
+    if (!motherTag && mother.id == null && !o.motherId) return { ok: false, error_ar: 'اختر الأم' };
+    if (['male', 'female'].indexOf(o.sex) < 0) return { ok: false, error_ar: 'اختر الجنس' };
+    if (!String(o.type || mother.type || '').trim()) return { ok: false, error_ar: 'اختر النوع' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(o.birth || ''))) return { ok: false, error_ar: 'اختر تاريخ الولادة' };
+    return { ok: true, payload: { species: String(o.type || mother.type), sex: o.sex,
+      mother_tag: motherTag, mother_local_id: mother.id != null ? String(mother.id) : (o.motherId ? String(o.motherId) : null),
+      birth_date: String(o.birth), tag_number: '', name: '', father_name: '' } };
+  }
+  function syncRowTime(row) {
+    return String((row && (row.updated_at || row.at || row.created_at)) || '');
+  }
+  function syncIdentity(entity, row) {
+    if (!row) return '';
+    if (entity === 'messages' || entity === 'approvals') return entity + ':' + String(row.id || '');
+    if (row.client_token) return entity + ':tok:' + String(row.client_token);
+    return entity + ':id:' + String(row.id == null ? '' : row.id) + ':' + String(row.created_at || '');
+  }
+  function buildSyncDelta(collections, cursor, opts) {
+    opts = opts || {};
+    var since = String(cursor || '');
+    var upserts = {}, counts = {}, total = 0, maxTime = since;
+    SYNC_ENTITIES.concat(['messages', 'approvals']).forEach(function (entity) {
+      var rows = (collections && collections[entity]) || [];
+      var changed = rows.filter(function (r) {
+        if (!r) return false;
+        if (entity === 'approvals' && r.status !== 'pending') return false; // المعلّق فقط يسافر للاعتماد
+        var t = syncRowTime(r);
+        return t && t > since;
+      }).map(function (r) {
+        var copy = {};
+        Object.keys(r).forEach(function (k) { copy[k] = r[k]; });
+        copy._sync_id = syncIdentity(entity, r);
+        // طلب مولود الراعي: هوية الأم الثابتة تسافر معه، لأن رقمها المحلي
+        // على جهاز الراعي قد يشير لبهيمة أخرى على جهاز المالك
+        if (entity === 'approvals' && r.obj && r.obj.mother_id != null) {
+          var mother = ((collections && collections.animals) || []).filter(function (a) {
+            return String(a.id) === String(r.obj.mother_id);
+          })[0];
+          if (mother) copy._mother_sync_id = syncIdentity('animals', mother);
+        }
+        return copy;
+      });
+      if (changed.length) { upserts[entity] = changed; counts[entity] = changed.length; total += changed.length; }
+      changed.forEach(function (r) { var t = syncRowTime(r); if (t > maxTime) maxTime = t; });
+    });
+    return {
+      protocol: 'hlaly-delta/1',
+      deviceId: String(opts.deviceId || ''),
+      cursor: since,
+      nextCursor: maxTime,
+      generated_at: String(opts.now || new Date().toISOString()),
+      upserts: upserts, counts: counts, total: total,
+    };
+  }
+  // خطة تطبيق الوارد على المحلي — نقية، بلا كتابة. المحلي أصل:
+  // جديد يُدرج، مطابق أحدث وارداً يُحدَّث، محلي أحدث/مساوٍ أو مطبَّق
+  // سابقاً يُتخطى ويُحصى تعارضاً/مكرراً ليظهر في رسالة الفرق.
+  function planSyncApply(local, delta, appliedIds) {
+    var applied = {};
+    (appliedIds || []).forEach(function (id) { applied[String(id)] = true; });
+    var plan = { insert: {}, update: {}, messages: [], approvals: [],
+      skippedDuplicate: 0, skippedConflict: 0, counts: {}, total: 0 };
+    var upserts = (delta && delta.upserts) || {};
+    SYNC_ENTITIES.forEach(function (entity) {
+      var localRows = (local && local[entity]) || [];
+      var byIdentity = {};
+      localRows.forEach(function (r) { byIdentity[syncIdentity(entity, r)] = r; });
+      (upserts[entity] || []).forEach(function (row) {
+        var sid = String(row._sync_id || syncIdentity(entity, row));
+        if (applied[sid]) { plan.skippedDuplicate++; return; }
+        var cur = byIdentity[sid];
+        if (!cur) {
+          (plan.insert[entity] = plan.insert[entity] || []).push(row);
+        } else if (syncRowTime(row) > syncRowTime(cur)) {
+          (plan.update[entity] = plan.update[entity] || []).push({ id: cur.id, row: row, before: cur });
+        } else { plan.skippedConflict++; return; }
+        plan.counts[entity] = (plan.counts[entity] || 0) + 1; plan.total++;
+      });
+    });
+    ['messages', 'approvals'].forEach(function (entity) {
+      var localIds = {};
+      ((local && local[entity]) || []).forEach(function (r) { localIds[String(r.id)] = true; });
+      (upserts[entity] || []).forEach(function (row) {
+        var sid = String(row._sync_id || syncIdentity(entity, row));
+        if (applied[sid] || localIds[String(row.id)]) { plan.skippedDuplicate++; return; }
+        if (entity === 'approvals' && row._mother_sync_id && row.obj) {
+          var localMother = ((local && local.animals) || []).filter(function (a) {
+            return syncIdentity('animals', a) === row._mother_sync_id;
+          })[0];
+          if (!localMother) { plan.skippedConflict++; return; } // أم غير معروفة هنا: لا اعتماد على رقم غريب
+          row = Object.assign({}, row, { obj: Object.assign({}, row.obj, { mother_id: localMother.id }) });
+        }
+        plan[entity].push(row);
+        plan.counts[entity] = (plan.counts[entity] || 0) + 1; plan.total++;
+      });
+    });
+    return plan;
+  }
+
+  // رسالة عربية بالفرق لطلب اعتماد مولود الراعي — تظهر قبل الاعتماد
+  // وتُرسل له بعده (مترجمة لবাংলা في طبقة الرسائل)، بلا أرقام داخلية
+  function approvalDiffAr(req, motherLabel) {
+    var o = (req && req.obj) || {};
+    var sexAr = o.sex === 'female' ? 'أنثى' : o.sex === 'male' ? 'ذكر' : '—';
+    var lines = ['طلب إضافة مولود' + (req && req.member_name ? ' من ' + req.member_name : '') + ':'];
+    lines.push('الأم: ' + (motherLabel || '—') + ' • الجنس: ' + sexAr + ' • تاريخ الميلاد: ' + (o.birth || '—'));
+    if (String(o.code || '').trim()) lines.push('الرقم/الوسم: ' + o.code);
+    if (String(o.name || '').trim()) lines.push('الاسم: ' + o.name);
+    if (String(o.father_name || '').trim()) lines.push('الفحل: ' + o.father_name);
+    lines.push('قبل الاعتماد لا يدخل الأعداد والفلاتر، وبعده يُطبَّق محلياً مرة واحدة فقط.');
+    return lines.join('\n');
+  }
+
+
+
+  /* ربط API التجريبي الحي (Neon، 53/53 في 2026-12-28): دخول Better
+     Auth بجلسة JWT، بلا مفتاح قاعدة في التطبيق. الرفع يدوي دلتا
+     عمليات بهائم/حظائر فقط، والتنزيل لا بهائم ولا حظائر — تحديث
+     الجهاز فقط بإضافات معتمدة كل واحدة بتأكيدين خادميين ومحليين. */
+  function deterministicUuid(seed) {
+    var str = String(seed || ''), h1 = 0x811c9dc5, h2 = 0x01000193, out = '';
+    for (var round = 0; round < 4; round++) {
+      for (var i = 0; i < str.length; i++) {
+        h1 = Math.imul(h1 ^ str.charCodeAt(i), 0x01000193) >>> 0;
+        h2 = Math.imul(h2 + str.charCodeAt(i) + round, 0x85ebca6b) >>> 0;
+      }
+      out += ('0000000' + (h1 ^ h2).toString(16)).slice(-8);
+    }
+    return out.slice(0, 8) + '-' + out.slice(8, 12) + '-4' + out.slice(13, 16)
+      + '-a' + out.slice(17, 20) + '-' + out.slice(20, 32);
+  }
+  function liveAnimalFields(a) {
+    a = a || {};
+    return { tag_number: String(a.code || ''), name: String(a.name || ''), species: String(a.type || ''),
+      sex: String(a.sex || ''), status: String(a.status || ''), source: String(a.source || ''),
+      birth_date: a.birth || null, mother_id: a.mother_id != null ? String(a.mother_id) : null,
+      father_name: String(a.father_name || ''), pen_id: a.pen_id != null ? String(a.pen_id) : null,
+      tag_color: String(a.tag_color || ''), tag_shape: String(a.tag_shape || ''),
+      purpose: String(a.purpose || a.designation || ''), notes: String(a.notes || '').slice(0, 4000),
+      local_id: a.id != null ? String(a.id) : null, client_token: String(a.client_token || '') };
+  }
+  function livePenFields(p) {
+    p = p || {};
+    return { name: String(p.name || ''), species: String(p.type || ''),
+      parent_id: p.parentId != null ? String(p.parentId) : null, local_id: p.id != null ? String(p.id) : null };
+  }
+  function buildLiveOperations(input) {
+    input = input || {};
+    var since = String(input.cursor || ''), ops = [], maxTime = since;
+    var add = function (entityType, row, fields) {
+      var t = syncRowTime(row);
+      // أول رفع بعد استعادة نسخة حقيقية: سجلات قديمة بلا تواريخ لا تُسقَط
+      // بصمت؛ تدخل بإصدار ١ ما دام لا مؤشر سابق. بعد أول نجاح المؤشر يحكم.
+      if (!t && !since) t = '1970-01-01T00:00:01Z';
+      if (!t || t <= since) return;
+      var parsed = Date.parse(t);
+      var version = Math.min(2000000000, Math.max(1, Math.floor(parsed / 1000) || 1));
+      var entityId = deterministicUuid(entityType + ':' + (row.client_token || row.id) + ':' + (row.created_at || ''));
+      ops.push({ op_id: deterministicUuid('op:' + entityId + ':' + version),
+        device_seq: ops.length + 1, entity_type: entityType, entity_id: entityId,
+        action: since && row.created_at && row.created_at <= since ? 'update' : 'create',
+        base_version: Math.max(0, version - 1), new_version: version, changed_fields: fields });
+      if (t > maxTime) maxTime = t;
+    };
+    (input.pens || []).forEach(function (p) {
+      // حظيرة بلا تاريخ: أول رفع فقط، لا تُعاد كل ضغطة بتاريخ الآن
+      add('pen', p, livePenFields(p));
+    });
+    (input.animals || []).forEach(function (a) { add('animal', a, liveAnimalFields(a)); });
+    ops.forEach(function (op, i) { op.device_seq = i + 1; });
+    return { operations: ops, nextCursor: maxTime };
+  }
+  // تقسيم الدلتا دفعات بعدد وحجم معاً حتى لا يرفض الخادم أول رفع كبير
+  function chunkLiveOperations(ops, maxOps, maxBytes) {
+    var limitOps = Math.max(1, maxOps || 100), limitBytes = Math.max(1024, maxBytes || 120000);
+    var chunks = [], cur = [], curBytes = 2;
+    (ops || []).forEach(function (op) {
+      var b = JSON.stringify(op).length + 1;
+      if (cur.length && (cur.length >= limitOps || curBytes + b > limitBytes)) {
+        chunks.push(cur); cur = []; curBytes = 2;
+      }
+      cur.push(op); curBytes += b;
+    });
+    if (cur.length) chunks.push(cur);
+    return chunks;
+  }
+  function shepherdNewbornPayload(req, mother) {
+    var o = (req && req.obj) || {};
+    return { species: String(o.type || (mother && mother.type) || ''), sex: String(o.sex || ''),
+      mother_tag: mother ? String(mother.code || mother.name || '') : '',
+      mother_local_id: o.mother_id != null ? String(o.mother_id) : null,
+      birth_date: o.birth || null, tag_number: String(o.code || ''), name: String(o.name || ''),
+      father_name: String(o.father_name || '') };
+  }
+  function deviceDeltaPlan(delta, animals) {
+    delta = delta || {};
+    if (delta.species && delta.sex) {
+      var mother = (animals || []).filter(function (a) {
+        return a.status === 'present' && a.sex === 'female'
+          && (String(a.code || '') === String(delta.mother_tag || '')
+            || String(a.id) === String(delta.mother_local_id || ''));
+      })[0] || null;
+      return { action: 'insert_newborn', mother: mother,
+        animal: { type: delta.species, sex: delta.sex, source: 'born', status: 'present',
+          birth: delta.birth_date || null, code: String(delta.tag_number || ''),
+          name: String(delta.name || ''), father_name: String(delta.father_name || ''),
+          mother_id: mother ? mother.id : null } };
+    }
+    if (delta.note_ar) return { action: 'add_note', title: 'ملاحظة راعٍ معتمدة', detail: String(delta.note_ar) };
+    if (delta.changed_fields) {
+      var target = (animals || []).filter(function (a) {
+        return String(a.code || '') === String(delta.animal_tag || '')
+          || String(a.id) === String(delta.animal_id || '');
+      })[0] || null;
+      var patch = {}, cf = delta.changed_fields;
+      var val = function (v) { return v && typeof v === 'object' && v.to != null ? v.to : v; };
+      if (cf.tag_number != null) patch.code = String(val(cf.tag_number));
+      if (cf.name != null) patch.name = String(val(cf.name));
+      if (cf.note != null) patch.notes = String(val(cf.note));
+      return { action: 'update_animal', target: target, patch: patch };
+    }
+    return { action: 'unknown' };
+  }
+
+  /* هدف مالك 2026-12-28 — إعلانات مستقبلية: تظهر فقط إذا شبك الجهاز
+     بالنت، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن. بالتجريبية
+     مواضع/محاكاة واضحة فقط، بلا تفعيل إعلانات حقيقية وبلا حساب وبلا
+     أي نداء شبكة إعلاني، والخصوصية والموافقة قبل أي شبكة حقيقية
+     لاحقاً بقرار مالك. المواضع لا تعيق الحظيرة ولا الحفظ: أسفل
+     الرئيسية والإعدادات فقط، لا قوائم ولا نماذج ولا طبقة فوق المحتوى. */
+  var AD_ROUTES = ['home', 'settings'];
+  function normalizeAdsSettings(raw) {
+    var src = raw;
+    if (typeof src === 'string') { try { src = JSON.parse(src || '{}'); } catch (e) { src = {}; } }
+    if (!src || typeof src !== 'object' || Array.isArray(src)) src = {};
+    return {
+      simulation: src.simulation === true,       // محاكاة موضع فقط، افتراضياً مغلقة
+      consent: src.consent === true,             // موافقة خصوصية قبل أي شبكة حقيقية لاحقاً
+      ownerPaidNoAds: src.ownerPaidNoAds === true, // إيقاف للمالك/المدفوع إن قرر لاحقاً
+      // لا محتوى إعلان ولا معرّف حساب ولا مفتاح يُحفظ هنا أبداً
+    };
+  }
+  function adsDecision(opts) {
+    opts = opts || {};
+    var no = function (reasonAr) { return { show: false, reasonAr: reasonAr }; };
+    if (AD_ROUTES.indexOf(opts.route) < 0) return no('لا إعلان في الحظيرة أو الحفظ أو القوائم');
+    if (opts.role === 'shepherd') return no('لا إعلان في واجهة الراعي');
+    if (opts.ownerPaidNoAds && (opts.role === 'owner' || opts.paid)) return no('الإعلانات موقوفة للمالك/المدفوع');
+    if (!opts.simulation) return no('محاكاة مواضع الإعلان مغلقة');
+    if (!opts.consent) return no('لا موافقة خصوصية بعد');
+    if (!opts.internetEnabled) return no('خيار الإنترنت مغلق');
+    if (opts.online !== true) return no('غير متصل بالنت — لا إعلان ولا إعلان مخزّن');
+    return { show: true, reasonAr: 'موضع محاكاة ظاهر لاتصال النت والموافقة — ليست إعلاناً حقيقياً' };
+  }
+
+  // قيد مالك 2026-12-28: لا تحديث للجهاز من النت إلا إضافة معتمدة
+  // وحدها، برسالة عربية بالفرق وتأكيدين: أول لعرض الفرق وثانٍ صريح
+  // قبل التطبيق. لا تلقائي ولا جماعي صامت، والرفض/الإلغاء يبقي
+  // الجهاز كما هو. لذلك تُفكك الخطة بنوداً منفصلة لا دفعة واحدة.
+  var SYNC_FIELD_AR = { code: 'الرقم/الوسم', name: 'الاسم', sex: 'الجنس', birth: 'تاريخ الميلاد',
+    mother_id: 'الأم', father_name: 'الفحل', status: 'الحالة', source: 'المصدر', type: 'النوع',
+    pen_id: 'الحظيرة', color: 'اللون', purpose: 'الغرض', date: 'التاريخ', amount: 'المبلغ',
+    title: 'العنوان', detail: 'التفصيل', notes: 'ملاحظات', qty: 'الكمية', unit: 'الوحدة' };
+  function syncItemLabelAr(entity, row) {
+    row = row || {};
+    var who = String(row.code || row.name || row.title || row.med_name || '').trim();
+    return (SYNC_ENTITY_AR[entity] || entity) + (who ? ' — ' + who : '');
+  }
+  function syncItemDiffAr(item) {
+    if (!item) return '';
+    if (item.entity === 'approvals') return approvalDiffAr(item.row, item.motherLabel);
+    if (item.entity === 'messages') {
+      return 'رسالة واردة:\n' + String((item.row && (item.row.translated || item.row.text)) || '').slice(0, 300);
+    }
+    var row = item.row || {}, before = item.before || null;
+    var lines = [(item.kind === 'update' ? 'تحديث ' : 'إضافة ') + syncItemLabelAr(item.entity, row) + ':'];
+    var valueAr = function (k, v) {
+      if (k === 'sex') return v === 'female' ? 'أنثى' : v === 'male' ? 'ذكر' : v;
+      if (k === 'status') return { present: 'موجودة', sold: 'مباعة', dead: 'نافقة' }[v] || v;
+      if (k === 'source') return { born: 'إنتاج', purchased: 'مشترى', gift: 'مهداة', unknown: 'مجهول' }[v] || v;
+      return v;
+    };
+    Object.keys(SYNC_FIELD_AR).forEach(function (k) {
+      var after = valueAr(k, row[k]);
+      if (after == null || after === '') return;
+      if (before) {
+        if (String(before[k] == null ? '' : before[k]) === String(after)) return;
+        lines.push(SYNC_FIELD_AR[k] + ': ' + (before[k] == null || before[k] === '' ? '—' : valueAr(k, before[k])) + ' ← ' + after);
+      } else {
+        lines.push(SYNC_FIELD_AR[k] + ': ' + after);
+      }
+    });
+    if (lines.length === 1) lines.push('سجل جديد بلا حقول ظاهرة إضافية.');
+    return lines.join('\n');
+  }
+  function syncPlanItems(plan) {
+    var items = [];
+    SYNC_ENTITIES.forEach(function (entity) {
+      ((plan && plan.insert[entity]) || []).forEach(function (row) {
+        items.push({ id: String(row._sync_id || syncIdentity(entity, row)), entity: entity,
+          kind: 'insert', row: row, labelAr: 'إضافة ' + syncItemLabelAr(entity, row) });
+      });
+      ((plan && plan.update[entity]) || []).forEach(function (u) {
+        items.push({ id: String(u.row._sync_id || syncIdentity(entity, u.row)), entity: entity,
+          kind: 'update', row: u.row, before: u.before || null, updateId: u.id,
+          labelAr: 'تحديث ' + syncItemLabelAr(entity, u.row) });
+      });
+    });
+    ((plan && plan.messages) || []).forEach(function (row) {
+      items.push({ id: String(row._sync_id || ('messages:' + row.id)), entity: 'messages',
+        kind: 'message', row: row, labelAr: 'رسالة واردة' });
+    });
+    ((plan && plan.approvals) || []).forEach(function (row) {
+      items.push({ id: String(row._sync_id || ('approvals:' + row.id)), entity: 'approvals',
+        kind: 'approval', row: row, labelAr: 'طلب اعتماد مولود' });
+    });
+    items.forEach(function (it) { it.diffAr = syncItemDiffAr(it); });
+    return items;
+  }
+
+  // رسالة عربية بالفرق تُعرض قبل الاعتماد — أعداد فقط، بلا بيانات حساسة
+  function syncDiffSummaryAr(plan, delta) {
+    var parts = [];
+    Object.keys((plan && plan.counts) || {}).forEach(function (entity) {
+      parts.push((SYNC_ENTITY_AR[entity] || entity) + ' ' + plan.counts[entity]);
+    });
+    var lines = ['وصل تحديث بيانات من الإنترنت (دلتا فقط، قاعدة جهازك هي الأصل).'];
+    lines.push(parts.length ? 'الجديد/المحدَّث الجاهز للتطبيق: ' + parts.join(' • ') + '.'
+      : 'لا جديد جاهز للتطبيق في هذا التحديث.');
+    if (plan && plan.skippedConflict) lines.push('تُرك ' + plan.skippedConflict + ' سجلاً لأن نسخة جهازك أحدث أو مساوية — لن تُطمس.');
+    if (plan && plan.skippedDuplicate) lines.push('تُرك ' + plan.skippedDuplicate + ' مكرراً سبق تطبيقه — التطبيق مرة واحدة فقط.');
+    if (plan && plan.approvals && plan.approvals.length) lines.push('فيه ' + plan.approvals.length + ' طلب اعتماد (مولود) يدخل قائمة الاعتماد ولا يدخل الأعداد قبل قبولك.');
+    lines.push('كل إضافة وحدها: تأكيد أول لعرض فرقها وتأكيد ثانٍ صريح قبل تطبيقها، لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.');
+    return lines.join('\n');
+  }
+
 
   return {
     normalizeAnimalAlert: normalizeAnimalAlert,
@@ -1738,10 +2615,22 @@
     translateUiText: translateUiText,
     normalizeMembers: normalizeMembers,
     memberCan: memberCan,
+    menuVisibility: menuVisibility,
     memberLang: memberLang,
+    SHEPHERD_LANGS: SHEPHERD_LANGS,
+    isShepherdLang: isShepherdLang,
+    langDir: langDir,
+    SHEPHERD_PHRASES: SHEPHERD_PHRASES,
     SHEPHERD_ROUTES: SHEPHERD_ROUTES,
     shepherdRouteAllowed: shepherdRouteAllowed,
+    SHEPHERD_WIPE_KEYS: SHEPHERD_WIPE_KEYS,
+    SHEPHERD_WIPE_STORES: SHEPHERD_WIPE_STORES,
     routeLang: routeLang,
+    internetVersionVisible: internetVersionVisible,
+    internetControlAllowed: internetControlAllowed,
+    LOCAL_SCHEMA_VERSION: LOCAL_SCHEMA_VERSION,
+    migrateLocalTables: migrateLocalTables,
+    INTERNET_ROUTES: INTERNET_ROUTES,
     isNewbornInsert: isNewbornInsert,
     normalizeMessages: normalizeMessages,
     normalizeApprovals: normalizeApprovals,
@@ -1769,7 +2658,56 @@
     animalOpenDecision: animalOpenDecision,
     normalizeSearch: normalizeSearch,
     searchMenuItems: searchMenuItems,
+    menuSectionOpen: menuSectionOpen,
+    toggleMenuSection: toggleMenuSection,
     compareVersions: compareVersions,
     isNewerVersion: isNewerVersion,
+    SYNC_ENTITIES: SYNC_ENTITIES,
+    SYNC_ENTITY_AR: SYNC_ENTITY_AR,
+    isValidSyncBaseUrl: isValidSyncBaseUrl,
+    normalizeSyncSettings: normalizeSyncSettings,
+    normalizeLiveMember: normalizeLiveMember,
+    normalizeInviteCode: normalizeInviteCode,
+    liveRoleAr: liveRoleAr,
+    normalizePhone: normalizePhone,
+    isValidPhone: isValidPhone,
+    isValidPin4: isValidPin4,
+    extractAuthToken: extractAuthToken,
+    extractRefreshToken: extractRefreshToken,
+    normalizeLiveSession: normalizeLiveSession,
+    liveSessionNeedsRefresh: liveSessionNeedsRefresh,
+    connectionState: connectionState,
+    extractRecoveryCode: extractRecoveryCode,
+    authErrorAr: authErrorAr,
+    normalizeUsername: normalizeUsername,
+    isValidUsername: isValidUsername,
+    isValidPass4: isValidPass4,
+    shepherdRegisterPayload: shepherdRegisterPayload,
+    shepherdLoginPayload: shepherdLoginPayload,
+    memberStatusErrorAr: memberStatusErrorAr,
+    shepherdPendingMessage: shepherdPendingMessage,
+    shepherdText: shepherdText,
+    SHEPHERD_APP_URL: SHEPHERD_APP_URL,
+    shepherdAppShareMessage: shepherdAppShareMessage,
+    normalizeMemberRequests: normalizeMemberRequests,
+    normalizeShepherdMembers: normalizeShepherdMembers,
+    mirrorSummary: mirrorSummary,
+    shepherdNewbornFormPayload: shepherdNewbornFormPayload,
+    syncIdentity: syncIdentity,
+    buildSyncDelta: buildSyncDelta,
+    planSyncApply: planSyncApply,
+    syncDiffSummaryAr: syncDiffSummaryAr,
+    approvalDiffAr: approvalDiffAr,
+    syncPlanItems: syncPlanItems,
+    AD_ROUTES: AD_ROUTES,
+    normalizeAdsSettings: normalizeAdsSettings,
+    adsDecision: adsDecision,
+    deterministicUuid: deterministicUuid,
+    liveAnimalFields: liveAnimalFields,
+    buildLiveOperations: buildLiveOperations,
+    chunkLiveOperations: chunkLiveOperations,
+    shepherdNewbornPayload: shepherdNewbornPayload,
+    deviceDeltaPlan: deviceDeltaPlan,
+    syncItemDiffAr: syncItemDiffAr,
   };
 });
