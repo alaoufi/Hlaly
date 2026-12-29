@@ -1742,13 +1742,14 @@ test('الإدارة عربي فقط وبنغالية الراعي في صلاح
   assert.equal(L.memberCan(members[1], 'delete'), false);
   assert.equal(L.memberCan(members[1], 'owner'), false);
   assert.equal(L.memberCan({ role: 'owner', is_active: true }, 'owner'), true);
-  assert.equal(L.routeLang(members[0], 'animals'), 'bn');
-  assert.equal(L.routeLang(members[0], 'notes'), 'bn');
+  assert.equal(L.routeLang(members[0], 'sync'), 'bn'); // أونلاين فقط: لوحة النت وحدها بلغته
+  assert.equal(L.routeLang(members[0], 'animals'), 'ar');
+  assert.equal(L.routeLang(members[0], 'notes'), 'ar');
   assert.equal(L.routeLang(members[0], 'settings'), 'ar');
   assert.equal(L.routeLang(members[0], 'finance'), 'ar');
   assert.equal(L.routeLang(members[0], 'backup'), 'ar');
   assert.equal(L.routeLang(members[1], 'animals'), 'ar');
-  assert.equal(L.shepherdRouteAllowed('animal'), true);
+  assert.equal(L.shepherdRouteAllowed('animal'), false); // أونلاين فقط 1.0.380
   assert.equal(L.shepherdRouteAllowed('animal-edit'), false);
   assert.equal(L.shepherdRouteAllowed('archive'), false);
   // مولود فقط طلبًا معلّقًا، وطلب قديم غير مولود لا يُعتمد
@@ -1931,7 +1932,7 @@ test('لغات الراعي الخمس: اتجاه وترجمة واجهة وم�
   // الإدارة عربي فقط مهما كانت لغة العضو
   assert.equal(L.routeLang({ role: 'supervisor', lang: 'ur' }, 'notes'), 'ar');
   assert.equal(L.routeLang({ role: 'owner', lang: 'hi' }, 'home'), 'ar');
-  assert.equal(L.routeLang({ role: 'shepherd', lang: 'ur' }, 'notes'), 'ur');
+  assert.equal(L.routeLang({ role: 'shepherd', lang: 'ur' }, 'sync'), 'ur'); // أونلاين فقط: لوحته وحدها بلغته
   assert.equal(L.routeLang({ role: 'shepherd', lang: 'so' }, 'sync'), 'so'); // لوحة الراعي على sync بلغته؛ إدارة المالك/المشرف عربي فقط أعلاه
   // لغة الراعي تُحفظ، والمشرف عربي قسراً، والرسائل تحفظ لغتي الطرفين والأصل
   assert.equal(L.normalizeMembers([{ id: '1', name: 'أ', role: 'shepherd', lang: 'am' }])[0].lang, 'am');
@@ -2137,4 +2138,38 @@ test('أقسام القائمتين تتمدد وتنكمش وحالتها مح�
   // الصلاحيات كما هي: القائمتان من تعريفيهما دون تغيير
   assert.match(app, /function quickMenuCats\(\)/);
   assert.match(app, /function settingsMenuCats\(\)/);
+});
+
+test('وضع الراعي أونلاين فقط بلا بيانات محلية 1.0.380', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  // مسار واحد فقط: لوحة النت
+  assert.deepEqual(L.SHEPHERD_ROUTES, ['sync']);
+  assert.equal(L.shepherdRouteAllowed('sync'), true);
+  for (const r of ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages', 'backup']) {
+    assert.equal(L.shepherdRouteAllowed(r), false, r);
+  }
+  // المسح يشمل جداول الحلال ومفاتيحها، ولا يمس الجلسة
+  for (const st of ['mrahi_animals', 'mrahi_notes', 'mrahi_media', 'mrahi_backups', 'mrahi_settings']) {
+    assert.ok(L.SHEPHERD_WIPE_STORES.includes(st), st);
+  }
+  for (const k of ['mrahi_approval_requests', 'mrahi_messages_local', 'mrahi_seen_inbox', 'mrahi_pens']) {
+    assert.ok(L.SHEPHERD_WIPE_KEYS.includes(k), k);
+  }
+  assert.ok(!L.SHEPHERD_WIPE_KEYS.includes('mrahi_live_session'), 'session kept');
+  assert.ok(!L.SHEPHERD_WIPE_KEYS.includes('mrahi_live_member'), 'login identity kept');
+  // نص الانقطاع بكل لغات الراعي
+  for (const lang of ['ar', 'bn', 'hi', 'am', 'ur', 'so']) {
+    assert.ok(L.shepherdText(lang, 'offline').length > 10, lang);
+  }
+  // الواجهة: مسح عند الدخول والإقلاع، لا نسخ، لا طلب محلي، انقطاع بلا بيانات
+  assert.match(app, /async function wipeShepherdLocalData\(\)/);
+  assert.match(app, /if \(member\.role === 'shepherd'\) await wipeShepherdLocalData\(\)/);
+  assert.match(app, /if \(_m\.role === 'shepherd'\) \{[\s\S]*?await wipeShepherdLocalData\(\)/);
+  assert.match(app, /وضع الراعي أونلاين فقط — أضف المولود من لوحة الراعي/);
+  assert.ok(!app.includes("saveApprovals(pend.concat"), 'no local pending request');
+  assert.match(app, /if \(isShepherd\(\)\) return; \/\/ أونلاين فقط: لا نسخ/);
+  assert.match(app, /navigator\.onLine === false\) \{ _shepherdMirror = null; throw new Error\('offline'\)/);
+  assert.match(app, /لا اتصال بالإنترنت — لا بيانات على هذا الجهاز/);
+  assert.match(app, /\[\['#\/sync', '🧑‍🌾', 'لوحة الراعي'\]\]/);
 });
