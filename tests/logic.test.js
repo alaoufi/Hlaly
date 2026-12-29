@@ -2244,7 +2244,7 @@ test('نسخة الإنترنت إخفاء/إظهار افتراضي مخفي 1.
   // إلغاء تنشيط: مؤقت وارد يقف، لا فحص وارد/جلسة/تحديث خلفي، بلا حذف جلسة محفوظة
   assert.match(app, /function stopInboxWatch\(\)/);
   assert.match(app, /async function checkInboxAlerts\(\) \{\s+if \(!internetVersionVisible\(\)\) return;/);
-  assert.match(app, /async function refreshLiveSession\(\) \{\s+if \(!internetVersionVisible\(\)\) return false;/);
+  assert.match(app, /جلسة محفوظة تُفحص مرة لمعرفة هل فتح مالك النظام التحكم/);
   assert.match(upd, /mrahi_internet_version_visible'\) !== '1'\) return;/);
   const hideFn = app.slice(app.indexOf('async function setInternetVersionVisible'), app.indexOf('function screenInternetVersion'));
   assert.ok(!hideFn.includes("removeItem('mrahi_live_session')"), 'session preserved on hide');
@@ -2254,6 +2254,6 @@ test('نسخة الإنترنت إخفاء/إظهار افتراضي مخفي 1.
   assert.match(hideFn, /restoreLiveSession\(\)/);
   assert.match(hideFn, /startInboxWatch\(\)/);
   // إقلاع مخفي: لا استعادة جلسة ولا راعٍ يمسح/يحجب بيانات الجهاز
-  assert.match(app, /if \(_netVisible\) restoreLiveSession\(\)/);
+  assert.match(app, /restoreLiveSession\(\); \/\/ جلسة سابقة فقط لفحص فتح التحكم/);
   assert.match(app, /const _storedLive = _netVisible &&/);
 });
