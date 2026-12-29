@@ -119,3 +119,26 @@ test('واجهة screenSync: اختيار مالك/راعٍ، لا صندوق د
     assert.notEqual(L.shepherdText(lang, 'dashboard'), L.shepherdText('ar', 'dashboard'), lang);
   }
 });
+
+test('رسالة رابط التطبيق للراعي بلغته: رابط ثابت واشتراك واسم مستخدم وبلا كلمة مرور', () => {
+  assert.equal(L.SHEPHERD_APP_URL,
+    'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/hlaly-trial.apk');
+  for (const lang of ['bn', 'hi', 'am', 'ur', 'so']) {
+    const msg = L.shepherdAppShareMessage({
+      lang, username: 'farog', subscriptionNumber: 101, password: '9999', pending: true });
+    assert.ok(msg.includes(L.SHEPHERD_APP_URL), lang);
+    assert.ok(msg.includes('101'), lang);
+    assert.ok(msg.includes('farog'), lang);
+    assert.ok(!msg.includes('9999'), lang + ': password must never be shared');
+    assert.ok(msg.split('\n').length >= 6, lang);
+  }
+  const approved = L.shepherdAppShareMessage({ lang: 'bn', username: 'farog', subscriptionNumber: '101' });
+  assert.ok(approved.includes('101') && approved.includes('farog'));
+  assert.ok(app.includes('data-member-share-request'));
+  assert.ok(app.includes('data-member-share='));
+  assert.ok(app.includes('إرسال رابط التطبيق للراعي'));
+  assert.match(app, /nativeShareText\('حلالي — رابط التطبيق للراعي'/);
+  const wf = fs.readFileSync(__dirname + '/../.github/workflows/android-trial.yml', 'utf8');
+  assert.ok(wf.includes('cp "hlaly-trial-$APP_VERSION.apk" hlaly-trial.apk'));
+  assert.ok(wf.includes('tag_name: apk-trial'));
+});
