@@ -220,7 +220,12 @@ test('استعادة نسخة قديمة ناقصة الحقول: ترقية و�
     ['male', '2026-01-01', 'فحل']);
   assert.equal(payload.births[0].offspring_id, null);
   assert.equal(payload.expenses, undefined); // مجموعة غائبة لا تمسح الحالية
-  assert.deepEqual(payload.settings, {});
+  assert.deepEqual(payload.settings, {
+    mrahi_internet_version_visible: '0',
+    mrahi_members_local: '[]', mrahi_current_member: 'owner',
+    mrahi_messages_local: '[]', mrahi_approval_requests: '[]',
+    mrahi_text_overrides_bn: '{}', mrahi_edit_unlock_permanent: '0',
+  });
   assert.equal(report.counts.animals, 2);
 });
 test('استعادة نسخة حالية كاملة تبقى كما هي', () => {
@@ -1976,13 +1981,13 @@ test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتر�
   assert.match(L.authErrorAr(409, {}), /مسجّل من قبل/);
   // بلا بريد وبلا رمز بريد وبلا حقل عنوان يدوي
   assert.doesNotMatch(app, /sync_url|عنوان خدمة الإنترنت المنشور|live_email|email-otp|sign-up\/email/);
-  assert.match(app, /window\.MRAH_TRIAL && window\.MRAH_API_BASE\) norm\.baseUrl = window\.MRAH_API_BASE/);
+  assert.match(app, /if \(window\.MRAH_API_BASE\) norm\.baseUrl = window\.MRAH_API_BASE/);
   for (const path of ['/register/owner', '/auth/login', '/auth/recover', '/auth/register-shepherd', '/member-requests']) {
     assert.ok(app.includes(path), path);
   }
   assert.match(app, /إنشاء حساب مالك جديد/);
   assert.match(app, /رقم الاشتراك/);
-  assert.match(app, /يبدأ بـ101/);
+  assert.doesNotMatch(app, /ينشأ رقم اشتراكك \(يبدأ بـ101\)/);
   assert.match(app, /رقمك الاحتياطي لاسترجاع كلمة المرور — احفظه، يظهر مرة واحدة فقط/);
   assert.doesNotMatch(app, /دعوة مشرف أو راعٍ/); // 1.0.368 الدعوة ليست في واجهة العميل
   assert.match(app, /subscriptionBannerHtml/);
@@ -2174,7 +2179,7 @@ test('وضع الراعي أونلاين فقط بلا بيانات محلية 1
   assert.match(app, /\[\['#\/sync', '🧑‍🌾', 'لوحة الراعي'\]\]/);
 });
 
-test('تحديث داخلي للتجريبية مالك وراعٍ 1.0.381 بلا إجبار', () => {
+test('تحديث داخلي مالك وراعٍ بلا إجبار، والتجريبية من وسمها', () => {
   const fs = require('node:fs');
   const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
   const upd = fs.readFileSync(__dirname + '/../updater.js', 'utf8');
@@ -2186,8 +2191,9 @@ test('تحديث داخلي للتجريبية مالك وراعٍ 1.0.381 بل�
   });
   assert.match(updater.updateUrls(false).versionJson, /apk-latest\/version\.json$/);
   assert.ok(!upd.includes('لا تحديث إنتاجي منها'), 'trial no longer excluded');
-  // فحص عند الفتح للتجريبية دائماً، والإنتاج يبقى بخيار الإنترنت
-  assert.match(upd, /if \(!window\.MRAH_TRIAL && !internetEnabled\(\)\) return;/);
+  // فحص عند الفتح للراعي المسجل دائماً، ومالك الجهاز فقط لا فحص خلفي له
+  assert.match(upd, /if \(!shepherd && !window\.MRAH_TRIAL && !internetEnabled\(\)\) return;/);
+  assert.match(upd, /mrahi_live_member/);
   assert.match(upd, /scheduleBoot/);
   // اختياري: زر لاحقاً ولا حجب
   assert.match(upd, /TX\('later'\)/);
