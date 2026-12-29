@@ -1983,7 +1983,7 @@ function screenHome() {
   if (isShepherd()) {
     const pres = MrahiLogic.presentAnimals(C.animals);
     const born = pres.filter(a => isNewborn(a));
-    view().innerHTML = subscriptionBannerHtml() + `<div class="title-lg">حلالي</div>
+    view().innerHTML = `<div class="title-lg">حلالي</div>
       <div class="muted">أهلاً ${esc(me.full_name || '')} • راعي</div>
       <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="stat green" data-go="#/animals" style="cursor:pointer"><div class="n">${pres.length}</div><div class="l">موجود كله</div></div>
@@ -2038,21 +2038,23 @@ function screenHome() {
   const recent = MrahiLogic.recentBirths(pres, isNewborn, 10);
   const hasHerd = can('animals', 'view');
   const roleLabel = 'صاحب حلال';
-  // الشكل الأول كاملاً كما لقطة المالك: بطاقات ملوّنة ٢×٢ فوق بألوانها، مواليد، بيع، بحث، ثم الولادات تحت
+  // قرار مالك 2026-12-29: البطاقات الثلاث غالباً فارغة (ولادات/تطعيمات/علاجات)
+  // تُنقل تحت في الرئيسية، وإن فرغت لا تُعرض فارغة؛ ألوان الشكل الأول كما هي.
   const statRow = (cols, cards) => `<div class="stats" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${cards.join('')}</div>`;
   const stat = (attrs, n, label, cls = '') => `<div class="stat ${cls}" ${attrs} style="cursor:pointer"><div class="n">${n}</div><div class="l">${label}</div></div>`;
-  view().innerHTML = subscriptionBannerHtml() + `
+  const upcomingCards = [
+    births.length ? stat('data-go="#/alerts"', births.length, 'ولادات قادمة', 'amber') : '',
+    vaccs.length ? stat('data-go="#/alerts"', vaccs.length, 'تطعيمات قادمة', 'blue') : '',
+    treats.length ? stat('data-go="#/alerts"', treats.length, 'علاجات حالية', 'red') : '',
+  ].filter(Boolean);
+  const upcomingRow = upcomingCards.length ? statRow(upcomingCards.length, upcomingCards) : '';
+  view().innerHTML = `
     <div class="title-lg">حلالي</div>
     <div class="muted">أهلاً ${esc(me.full_name || '')} • ${roleLabel}</div>
     <div class="card click hl" data-go="#/quick" style="background:#e3f2fd;border:1px solid var(--green)"><div class="li-title">⋮ الخدمات والعمليات</div><div class="li-sub">الحظائر والحلال والمواليد والفحول والإناث والأرشيف والصحة والمال</div></div>
     ${hasHerd ? `<div class="muted" style="font-size:.8rem;margin:2px 0 4px">اضغط أي بطاقة لعرض محتواها</div>
-    ${statRow(2, [
+    ${statRow(1, [
       stat('data-sfilter="present"', pres.length, 'موجود كله' + (speciesCountText(pres) ? '<br><span style="font-size:.72rem">' + speciesCountText(pres) + '</span>' : '') + '<br><span style="font-size:.72rem">بالحظيرة ' + hs.counted.length + ' • تابع لأمه ' + hs.following.length + (hs.other.length ? ' • غير محتسَب أخرى ' + hs.other.length : '') + '</span>', 'green'),
-      stat('data-go="#/alerts"', births.length, 'ولادات قادمة', 'amber'),
-    ])}
-    ${statRow(2, [
-      stat('data-go="#/alerts"', vaccs.length, 'تطعيمات قادمة', 'blue'),
-      stat('data-go="#/alerts"', treats.length, 'علاجات حالية', 'red'),
     ])}
     ${statRow(3, [
       stat('data-born="male"', bornM, '👦 مواليد ذكور' + (speciesCountText(born.filter(a => a.sex === 'male')) ? '<br><span style="font-size:.72rem">' + speciesCountText(born.filter(a => a.sex === 'male')) + '</span>' : '')),
@@ -2070,6 +2072,7 @@ function screenHome() {
     ${hasHerd && recent.total ? `<div class="card"><button type="button" class="births-head" id="birthsToggle" aria-expanded="false" aria-controls="birthsBody"><h3>👶 الولادات الجديدة (${recent.total})</h3><span class="births-arrow" id="birthsArrow">▾</span></button><div class="muted" style="margin-bottom:6px">👦 ذكور ${recent.male} • 👧 إناث ${recent.female}${recent.total - recent.male - recent.female > 0 ? ' • غير محدّد الجنس ' + (recent.total - recent.male - recent.female) : ''}</div><div class="births-body" id="birthsBody" hidden>${recent.total > recent.items.length ? `<div class="muted" style="margin-bottom:6px">أحدث ${recent.items.length} ظاهرة</div>` : ''}${recent.items.map(a => { const mom = motherAnimalOf(a); return `<div class="row click" data-newborn="${a.id}"><span class="k">${display(a)} • ${esc(sexTerm(a))}</span><span class="v">${arOf(TYPES, a.type)} • العمر ${esc(ageText(a.birth) || '—')}${mom ? ' • الأم ' + animalLink(mom) : ''}${animalPenName(a) ? ' • 🏠 ' + esc(animalPenName(a)) : ''}</span></div>`; }).join('') + (recent.total > recent.items.length ? '<button class="btn outline" id="allNewborns" style="margin-top:8px">عرض كل الولادات الجديدة</button>' : '')}</div></div>` : ''}
     ${can('breeding', 'view') && births.length ? `<div class="card"><h3>الولادات القادمة (٧ أيام)</h3>${births.map(p => row(animalLink(animalById(p.animal_id)), `${fmtDate(p.expected)} (بعد ${daysUntil(p.expected)} يوم)`)).join('')}</div>` : ''}
     ${can('treatments', 'view') && treats.length ? `<div class="card"><h3>العلاجات الحالية (تحت التحريم)</h3>${treats.map(t => row(animalLink(animalById(t.animal_id)), `${esc(t.med_name)} • ينتهي ${fmtDate(t.withdrawal_end)}`)).join('')}</div>` : ''}
+    ${hasHerd ? upcomingRow : ''}
     ${tipsHomeCards()}${adSlotHtml('home')}`;
   view().querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => setHash(c.dataset.go)));
   view().querySelectorAll('[data-sfilter]').forEach(c => c.addEventListener('click', () => {
@@ -5376,7 +5379,9 @@ function menuGoHandler(h) {
 // عارض عام لقائمة مسطّحة مفتوحة دائماً (بلا طيّ ولا تداخل) مع بحث نصّي فوري — يشترك بينه ⋮ و☰
 function renderMenuScreen(menuKey, cats, extraHtml, searchCats) {
   extraHtml = extraHtml || '';
-  view().innerHTML = subscriptionBannerHtml() + extraHtml
+  // قرار مالك 2026-12-29: معلومات الحساب وحالة الاتصال أعلى ☰ الإدارية فقط،
+  // لا في الرئيسية ولا في ⋮ إدارة الحلال.
+  view().innerHTML = (menuKey === 'settings' ? subscriptionBannerHtml() : '') + extraHtml
     + `<div class="field" style="margin-bottom:10px"><input id="menuSearchInput" placeholder="🔍 ابحث عن أي خدمة في التطبيق..." value="${esc(menuSearch[menuKey] || '')}"></div>`
     + `<div id="menuBody"></div>`;
   const renderBody = () => {
@@ -8423,7 +8428,7 @@ function screenSync() {
         <button type="button" class="btn sm ${_acctMode === 'shepherd' ? '' : 'outline'}" id="acct_mode_shepherd">🧑‍🌾 راعٍ</button>
       </div>
       ${_acctMode === 'owner' ? `
-      <div class="muted">رقم جوالك وكلمة مرور ٤ أرقام فقط — أيّ أربع خانات تقبلها. بلا بريد وبلا رقم تحقق وبلا أي حقل آخر. ينشأ رقم اشتراكك (يبدأ بـ101) تلقائياً ويظهر أعلى الرئيسية والقائمة.</div>
+      <div class="muted">رقم جوالك وكلمة مرور ٤ أرقام فقط — أيّ أربع خانات تقبلها. بلا بريد وبلا رقم تحقق وبلا أي حقل آخر. ينشأ رقم اشتراكك (يبدأ بـ101) تلقائياً ويظهر أعلى قائمة الثلاث شرطات ☰.</div>
       <div class="field"><label>رقم الجوال</label><input class="input" id="live_phone" dir="ltr" type="tel" autocomplete="username" placeholder="05xxxxxxxx" value="${esc(storedLivePhone())}"></div>
       <div class="field"><label>كلمة المرور (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password">إظهار</button></div></div>
       <div class="btn-row" style="flex-wrap:wrap">
@@ -8524,7 +8529,7 @@ function screenSync() {
       <button class="btn sm outline" id="sh_msg_send">${esc(T('send'))}</button>
     </div>`;
   }
-  view().innerHTML = `
+  view().innerHTML = (isShepherdLive ? subscriptionBannerHtml() : '') + `
     <div class="card"><h3>🌐 حسابك على الإنترنت — تسجيل سهل</h3>
       ${accountCard}
       ${isShepherdLive ? '' : `<label style="display:flex;gap:8px;align-items:center;margin:12px 0 4px"><input type="checkbox" id="sync_enabled" ${s.enabled ? 'checked' : ''}> تفعيل خيار الإنترنت (مغلق افتراضياً، ولا يُرفع شيء إلا بزر التحديث اليدوي)</label>
