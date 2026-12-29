@@ -220,7 +220,12 @@ test('استعادة نسخة قديمة ناقصة الحقول: ترقية و�
     ['male', '2026-01-01', 'فحل']);
   assert.equal(payload.births[0].offspring_id, null);
   assert.equal(payload.expenses, undefined); // مجموعة غائبة لا تمسح الحالية
-  assert.deepEqual(payload.settings, {});
+  assert.deepEqual(payload.settings, {
+    mrahi_internet_version_visible: '0',
+    mrahi_members_local: '[]', mrahi_current_member: 'owner',
+    mrahi_messages_local: '[]', mrahi_approval_requests: '[]',
+    mrahi_text_overrides_bn: '{}', mrahi_edit_unlock_permanent: '0',
+  });
   assert.equal(report.counts.animals, 2);
 });
 test('استعادة نسخة حالية كاملة تبقى كما هي', () => {
@@ -1723,7 +1728,7 @@ test('الإدارة عربي فقط وبنغالية الراعي في صلاح
   assert.equal(L.translateUiText(female.b, registry, 'bn', 'ar').text, 'أنثى');
   assert.equal(L.translateUiText('نص مجهول تماماً', registry, 'ar', 'bn').translated, false);
   // لا مبدّل لغة للإدارة ولا لغة جهاز في النسخ الجديدة
-  assert.doesNotMatch(app, /id="langBn"|id="langAr"|setAppLang|mb_lang/);
+  assert.doesNotMatch(app, /id="langBn"|id="langAr"|setAppLang/);
   assert.doesNotMatch(app, /BACKUP_SETTING_KEYS = \[[^\]]*'mrahi_lang'/);
   assert.match(app, /localStorage\.removeItem\('mrahi_lang'\)/);
   assert.match(app, /الإدارة عربي فقط/);
@@ -1742,13 +1747,14 @@ test('الإدارة عربي فقط وبنغالية الراعي في صلاح
   assert.equal(L.memberCan(members[1], 'delete'), false);
   assert.equal(L.memberCan(members[1], 'owner'), false);
   assert.equal(L.memberCan({ role: 'owner', is_active: true }, 'owner'), true);
-  assert.equal(L.routeLang(members[0], 'animals'), 'bn');
-  assert.equal(L.routeLang(members[0], 'notes'), 'bn');
+  assert.equal(L.routeLang(members[0], 'sync'), 'bn'); // أونلاين فقط: لوحة النت وحدها بلغته
+  assert.equal(L.routeLang(members[0], 'animals'), 'ar');
+  assert.equal(L.routeLang(members[0], 'notes'), 'ar');
   assert.equal(L.routeLang(members[0], 'settings'), 'ar');
   assert.equal(L.routeLang(members[0], 'finance'), 'ar');
   assert.equal(L.routeLang(members[0], 'backup'), 'ar');
   assert.equal(L.routeLang(members[1], 'animals'), 'ar');
-  assert.equal(L.shepherdRouteAllowed('animal'), true);
+  assert.equal(L.shepherdRouteAllowed('animal'), false); // أونلاين فقط 1.0.380
   assert.equal(L.shepherdRouteAllowed('animal-edit'), false);
   assert.equal(L.shepherdRouteAllowed('archive'), false);
   // مولود فقط طلبًا معلّقًا، وطلب قديم غير مولود لا يُعتمد
@@ -1769,4 +1775,491 @@ test('الإدارة عربي فقط وبنغالية الراعي في صلاح
   assert.match(app, /mrahi_owner_pin_hash/);
   assert.match(app, /mb_pin/);
   assert.equal(L.normalizeMembers([{ id: '3', name: 'راعٍ', role: 'shepherd', pin_hash: 'abc' }])[0].pin_hash, 'abc');
+});
+
+test('تجريبية بجانب الحالية ونت مغلق افتراضياً ودلتا يدوية واعتماد مرة واحدة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const upd = fs.readFileSync(__dirname + '/../updater.js', 'utf8');
+  const build = fs.readFileSync(__dirname + '/../scripts/build-www.mjs', 'utf8');
+  // مغلق افتراضياً، ولا مفتاح قاعدة يبقى في الإعدادات مهما ورد
+  assert.deepEqual(L.normalizeSyncSettings(null),
+    { enabled: false, baseUrl: '', deviceId: '', lastCursor: '', lastSyncAt: '' });
+  const s = L.normalizeSyncSettings({ enabled: true, baseUrl: 'https://sync.example/api/', apiKey: 'x', token: 'y' });
+  assert.equal(s.enabled, true);
+  assert.equal(s.baseUrl, 'https://sync.example/api');
+  assert.equal('apiKey' in s || 'token' in s, false);
+  assert.equal(L.normalizeSyncSettings({ enabled: true, baseUrl: 'http://evil.example' }).enabled, false);
+  assert.equal(L.isValidSyncBaseUrl('http://localhost:8787'), true);
+  // دلتا فقط: ما بعد المؤشر، والمعلّق وحده من الطلبات، وهوية أم ثابتة
+  const mother = { id: 7, client_token: 'mom1', status: 'present', sex: 'female', updated_at: '2026-12-01T00:00:00Z' };
+  const delta = L.buildSyncDelta({
+    animals: [mother,
+      { id: 8, client_token: 'new1', updated_at: '2026-12-28T10:00:00Z' },
+      { id: 9, client_token: 'old1', updated_at: '2026-12-02T00:00:00Z' }],
+    approvals: [
+      { id: 'ap1', status: 'pending', at: '2026-12-28T11:00:00Z', obj: { mother_id: 7, sex: 'female', birth: '2026-12-28' } },
+      { id: 'ap2', status: 'approved', at: '2026-12-28T11:30:00Z', obj: {} }],
+    messages: [{ id: 'm1', from_id: 'a', to_id: 'owner', text: 'x', at: '2026-12-28T12:00:00Z' }],
+  }, '2026-12-20T00:00:00Z', { deviceId: 'dev-1' });
+  assert.equal(delta.protocol, 'hlaly-delta/1');
+  assert.equal(delta.total, 3);
+  assert.equal(delta.upserts.animals.length, 1);
+  assert.equal(delta.upserts.approvals[0]._mother_sync_id, 'animals:tok:mom1');
+  // المحلي أصل: تعارض أحدث محلياً يُتخطى، وأم الطلب تُعاد لرقم هذا الجهاز
+  const localMother = Object.assign({}, mother, { id: 42 });
+  const plan = L.planSyncApply({
+    animals: [localMother, { id: 50, client_token: 'new1', updated_at: '2026-12-28T13:00:00Z' }],
+    approvals: [], messages: [],
+  }, delta, []);
+  assert.equal(plan.skippedConflict, 1);
+  assert.equal(plan.approvals.length, 1);
+  assert.equal(plan.approvals[0].obj.mother_id, 42);
+  assert.match(L.syncDiffSummaryAr(plan, delta), /قاعدة جهازك هي الأصل/);
+  assert.match(L.syncDiffSummaryAr(plan, delta), /تأكيد أول لعرض فرقها وتأكيد ثانٍ صريح/);
+  // مرة واحدة: المطبَّق سابقاً مكرر لا يُعاد
+  const again = L.planSyncApply({ animals: [localMother], approvals: [], messages: [] }, delta,
+    ['animals:tok:new1', 'approvals:ap1', 'messages:m1']);
+  assert.equal(again.total, 0);
+  assert.equal(again.skippedDuplicate, 3);
+  // أم غير معروفة هنا: لا اعتماد على رقم غريب
+  const orphan = L.planSyncApply({ animals: [], approvals: [], messages: [] }, delta, []);
+  assert.equal(orphan.approvals.length, 0);
+  // رسالة عربية بالفرق
+  assert.match(L.approvalDiffAr({ member_name: 'راعٍ', obj: { sex: 'female', birth: '2026-12-28' } }, '34'),
+    /طلب إضافة مولود من راعٍ[\s\S]*الأم: 34[\s\S]*مرة واحدة فقط/);
+  // واجهة API بلا مفتاح، وزر يدوي، ولا تطبيق صامت، وتجريبية معزولة عن تحديث الإنتاج
+  assert.match(app, /\/sync\/manual-update/);
+  assert.match(app, /\/device-updates\//);
+  assert.match(app, /\/auth\/login/);
+  assert.match(app, /تحديث بيانات الإنترنت/);
+  assert.match(app, /confirmAndApplyDeviceUpdate/);
+  assert.match(app, /التأكيد الأول — عرض الفرق/);
+  assert.match(app, /التأكيد الثاني — تطبيق هذه الإضافة فقط/);
+  assert.doesNotMatch(app, /applyStagedSync|sync_apply/); // لا تطبيق جماعي صامت
+  const items = L.syncPlanItems(plan);
+  assert.equal(items.length, 2);
+  assert.match(items.find(i => i.entity === 'approvals').diffAr, /طلب إضافة مولود/);
+  assert.equal(L.syncPlanItems(again).length, 0);
+  assert.match(app, /notifyApprovalDecision\(req, true\)/);
+  assert.doesNotMatch(app, /mrahi_sync_settings'.*BACKUP|BACKUP_SETTING_KEYS = \[[^\]]*mrahi_sync/);
+  assert.match(upd, /MRAH_TRIAL/);
+  assert.match(upd, /internetEnabled\(\)/);
+  assert.match(build, /APP_TRIAL/);
+  assert.match(build, /MRAH_TRIAL/);
+});
+
+test('إعلانات محاكاة فقط: باتصال النت والموافقة، بلا مخزّن ولا شبكة حقيقية', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const base = { route: 'home', role: 'owner', simulation: true, consent: true, internetEnabled: true, online: true };
+  assert.equal(L.adsDecision(base).show, true);
+  assert.equal(L.adsDecision(Object.assign({}, base, { online: false })).show, false); // ما دخل النت: لا إعلان
+  assert.match(L.adsDecision(Object.assign({}, base, { online: false })).reasonAr, /لا إعلان مخزّن/);
+  assert.equal(L.adsDecision(Object.assign({}, base, { consent: false })).show, false);
+  assert.equal(L.adsDecision(Object.assign({}, base, { internetEnabled: false })).show, false);
+  assert.equal(L.adsDecision(Object.assign({}, base, { simulation: false })).show, false);
+  for (const route of ['animals', 'animal', 'animal-edit', 'newborns', 'notes', 'messages', 'backup']) {
+    assert.equal(L.adsDecision(Object.assign({}, base, { route })).show, false, route); // لا تعيق الحظيرة أو الحفظ
+  }
+  assert.equal(L.adsDecision(Object.assign({}, base, { role: 'shepherd' })).show, false);
+  assert.equal(L.adsDecision(Object.assign({}, base, { ownerPaidNoAds: true })).show, false); // إيقاف المالك/المدفوع
+  assert.deepEqual(L.normalizeAdsSettings({ simulation: true, adContent: 'x', accountId: 'y' }),
+    { simulation: true, consent: false, ownerPaidNoAds: false }); // لا محتوى ولا حساب يُحفظ
+  assert.match(app, /موضع إعلان — محاكاة فقط/);
+  assert.match(app, /addEventListener\('offline'/);
+  assert.doesNotMatch(app, /adsbygoogle|admob|googlesyndication|doubleclick/i); // لا شبكة إعلانات حقيقية
+  assert.doesNotMatch(app, /BACKUP_SETTING_KEYS = \[[^\]]*mrahi_ads/);
+});
+
+test('ربط API الحي: عمليات دلتا بهائم/حظائر متغيرة فقط بهويات UUID ثابتة', () => {
+  const input = {
+    animals: [
+      { id: 1, code: '34', type: 'goat', sex: 'female', status: 'present', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-28T10:00:00Z' },
+      { id: 2, code: '35', type: 'goat', sex: 'male', status: 'present', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-10T10:00:00Z' },
+    ],
+    pens: [{ id: 9, name: 'حظيرة الماعز', type: 'goat', updated_at: '2026-12-28T09:00:00Z' }],
+    pensUpdatedAt: '2026-12-28T09:00:00Z',
+    cursor: '2026-12-20T00:00:00Z',
+  };
+  const r = L.buildLiveOperations(input);
+  assert.equal(r.operations.length, 2); // بهيمة متغيرة + حظيرة، لا القديمة ولا snapshot
+  assert.ok(r.operations.every(op => /^[0-9a-f-]{36}$/.test(op.op_id) && /^[0-9a-f-]{36}$/.test(op.entity_id)));
+  assert.equal(r.operations[1].action, 'update');
+  assert.equal(r.operations[1].changed_fields.tag_number, '34');
+  assert.equal(L.buildLiveOperations(input).operations[1].op_id, r.operations[1].op_id); // تكرار = مكرر خادمياً
+  assert.equal(r.nextCursor, '2026-12-28T10:00:00Z');
+});
+
+test('أول رفع بعد استعادة: بلا تواريخ يدخل، والدفعات بعدد وحجم، وسبب الخادم العربي يظهر', () => {
+  const animals = Array.from({ length: 250 }, (_, i) => ({ id: i + 1, code: String(i + 1), type: 'goat', sex: 'female', status: 'present', notes: 'س'.repeat(2000) }));
+  const r = L.buildLiveOperations({ animals, pens: [{ id: 1, name: 'الماعز الأولى', type: 'goat' }], cursor: '' });
+  assert.equal(r.operations.length, 251); // لا إسقاط صامت لقديم بلا تاريخ
+  assert.ok(r.operations.every(op => op.new_version >= 1 && op.new_version > op.base_version));
+  const chunks = L.chunkLiveOperations(r.operations, 100, 120000);
+  assert.ok(chunks.length >= 3);
+  assert.ok(chunks.every(c => c.length <= 100 && JSON.stringify(c).length <= 121000));
+  assert.equal(chunks.flat().length, 251);
+  // بعد مؤشر: حظيرة بلا تاريخ لا تُعاد كل ضغطة
+  assert.equal(L.buildLiveOperations({ animals: [], pens: [{ id: 1, name: 'أ' }], cursor: '2026-12-28T00:00:00Z' }).operations.length, 0);
+  assert.equal(L.authErrorAr(400, { message_ar: 'عملية رقم ٣ غير صالحة' }, ''), 'عملية رقم ٣ غير صالحة');
+  assert.match(L.authErrorAr(413, {}, ''), /تُقسَّم/);
+});
+
+test('ربط API الحي: حمولة مولود الراعي وخطة تطبيق الإضافة المعتمدة', () => {
+  const mother = { id: 5, code: '34', type: 'goat', sex: 'female', status: 'present' };
+  const payload = L.shepherdNewbornPayload(
+    { obj: { type: 'goat', sex: 'female', mother_id: 5, birth: '2026-12-28' } }, mother);
+  assert.equal(payload.mother_tag, '34');
+  const plan = L.deviceDeltaPlan({ species: 'goat', sex: 'female', mother_tag: '34', birth_date: '2026-12-28' }, [mother]);
+  assert.equal(plan.action, 'insert_newborn');
+  assert.equal(plan.animal.mother_id, 5);
+  assert.equal(L.deviceDeltaPlan({ species: 'goat', sex: 'male', mother_tag: '99' }, [mother]).mother, null);
+  assert.equal(L.deviceDeltaPlan({ note_ar: 'مريضة' }, []).action, 'add_note');
+  assert.equal(L.deviceDeltaPlan({}, []).action, 'unknown');
+});
+
+test('لغات الراعي الخمس: اتجاه وترجمة واجهة وملاحظات ورسائل مع الأصل', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.deepEqual(L.SHEPHERD_LANGS.map(x => x.k), ['bn', 'hi', 'am', 'ur', 'so']);
+  assert.equal(L.langDir('ur'), 'rtl');
+  for (const lang of ['bn', 'hi', 'am', 'so']) assert.equal(L.langDir(lang), 'ltr');
+  assert.equal(L.langDir('ar'), 'rtl');
+  for (const lang of ['bn', 'hi', 'am', 'ur', 'so']) {
+    const out = L.translateUiText('الحظيرة مريضة اليوم', [], 'ar', lang);
+    assert.equal(out.translated, true, lang);
+    assert.ok(!out.text.includes('الحظيرة'), lang);
+    const back = L.translateUiText(out.text, [], lang, 'ar');
+    assert.ok(back.text.includes('الحظيرة'), lang + ' back: ' + back.text);
+    assert.ok(L.textOverridePairs([{ k: 'x', d: 'الحظيرة', b: 'খামার' }], {}, {}, lang).length > 0, lang);
+  }
+  // الإدارة عربي فقط مهما كانت لغة العضو
+  assert.equal(L.routeLang({ role: 'supervisor', lang: 'ur' }, 'notes'), 'ar');
+  assert.equal(L.routeLang({ role: 'owner', lang: 'hi' }, 'home'), 'ar');
+  assert.equal(L.routeLang({ role: 'shepherd', lang: 'ur' }, 'sync'), 'ur'); // أونلاين فقط: لوحته وحدها بلغته
+  assert.equal(L.routeLang({ role: 'shepherd', lang: 'so' }, 'sync'), 'so'); // لوحة الراعي على sync بلغته؛ إدارة المالك/المشرف عربي فقط أعلاه
+  // لغة الراعي تُحفظ، والمشرف عربي قسراً، والرسائل تحفظ لغتي الطرفين والأصل
+  assert.equal(L.normalizeMembers([{ id: '1', name: 'أ', role: 'shepherd', lang: 'am' }])[0].lang, 'am');
+  assert.equal(L.normalizeMembers([{ id: '2', name: 'ب', role: 'supervisor', lang: 'ur' }])[0].lang, 'ar');
+  const msg = L.normalizeMessages([{ id: 'm', from_id: '1', to_id: 'owner', text: 'x', from_lang: 'hi', to_lang: 'ar' }])[0];
+  assert.equal(msg.from_lang, 'hi');
+  assert.match(app, /mb_lang/);
+  assert.match(app, /أسماء البهائم لا تُترجم/);
+  assert.match(app, /langDir/);
+});
+
+test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتراك 101، استرجاع وطلب راعٍ بلا دعوة', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  // رقم الاشتراك بسيط متسلسل من 101؛ المعرف الداخلي HL-... لا يُعرض أبداً
+  const owner101 = L.normalizeLiveMember({ member: { client_number: 'HL-XXXXXX-XXXXXX', subscription_number: 101, role: 'owner' }, subscription_number: 101 });
+  assert.equal(owner101.client_number, '101');
+  assert.equal(owner101.subscription_number, 101);
+  assert.equal(JSON.stringify(owner101).includes('HL-'), false);
+  assert.equal(L.normalizeLiveMember({ member: { client_number: 'HL-XXXXXX-XXXXXX', role: 'owner' } }).client_number, '');
+  assert.equal(L.normalizeLiveMember({ subscription_number: '102', role: 'shepherd' }).client_number, '102');
+  assert.match(app, /ترحيل 1\.0\.371/);
+  assert.match(app, /رقمك الاحتياطي لاسترجاع كلمة المرور/);
+  assert.match(app, /أنت الآن متصل بالإنترنت/);
+  assert.match(app, /وارد الراعي/);
+  assert.match(app, /beepAlert/);
+  assert.match(app, /mrahi_seen_inbox/);
+  assert.equal(L.authErrorAr(400, { error: 'manual delta update confirmation and operations required' }, 'manual delta'), 'تعذّر إتمام الطلب — راجع البيانات وحاول مرة أخرى');
+  assert.equal(L.extractRecoveryCode({ backup_number: '10141' }), '10141');
+  assert.equal(L.normalizeLiveMember({}), null);
+  assert.equal(L.normalizeInviteCode({ invite: { code: 'ABC123' } }), 'ABC123');
+  assert.equal(L.normalizePhone('0501234567'), '+966501234567');
+  assert.equal(L.normalizePhone('+966501234567'), '+966501234567');
+  assert.equal(L.normalizePhone('501234567'), '+966501234567');
+  assert.equal(L.isValidPhone('0501234567'), true);
+  assert.equal(L.isValidPhone('123'), false);
+  assert.equal(L.extractAuthToken({ token: 't1' }), 't1');
+  assert.equal(L.extractRecoveryCode({ recovery_code: 'R-1' }), 'R-1');
+  assert.match(L.authErrorAr(429, { retry_after: 120 }), /محاولات كثيرة.*2 دقيقة/);
+  assert.match(L.authErrorAr(401, {}), /غير صحيحة/);
+  assert.match(L.authErrorAr(409, {}), /مسجّل من قبل/);
+  // بلا بريد وبلا رمز بريد وبلا حقل عنوان يدوي
+  assert.doesNotMatch(app, /sync_url|عنوان خدمة الإنترنت المنشور|live_email|email-otp|sign-up\/email/);
+  assert.match(app, /if \(window\.MRAH_API_BASE\) norm\.baseUrl = window\.MRAH_API_BASE/);
+  for (const path of ['/register/owner', '/auth/login', '/auth/recover', '/auth/register-shepherd', '/member-requests']) {
+    assert.ok(app.includes(path), path);
+  }
+  assert.match(app, /إنشاء حساب مالك جديد/);
+  assert.match(app, /رقم الاشتراك/);
+  assert.doesNotMatch(app, /ينشأ رقم اشتراكك \(يبدأ بـ101\)/);
+  assert.match(app, /رقمك الاحتياطي لاسترجاع كلمة المرور — احفظه، يظهر مرة واحدة فقط/);
+  assert.doesNotMatch(app, /دعوة مشرف أو راعٍ/); // 1.0.368 الدعوة ليست في واجهة العميل
+  assert.match(app, /subscriptionBannerHtml/);
+});
+
+test('الخدمات والعمليات ظاهرة للمالك والمشرف ومحدودة للراعي 1.0.366', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  for (const [local, live] of [['owner', ''], ['supervisor', ''], ['shepherd', 'owner'], ['shepherd', 'supervisor'], ['owner', 'shepherd']]) {
+    const v = L.menuVisibility(local, live);
+    assert.equal(v.quick, true, local + '/' + live);
+    assert.equal(v.settings, true, local + '/' + live);
+  }
+  assert.deepEqual(L.menuVisibility('shepherd', 'shepherd'),
+    { manager: false, quick: false, settings: false, shepherdLimited: true });
+  assert.equal(L.menuVisibility('shepherd', '').quick, false);
+  // لا بطاقة خدمات في الرئيسية (قرار مالك 2026-12-29)؛ إدارة الحلال في ⋮ فقط، والهيدر يُحدّث عند كل رسم/دخول
+  assert.equal((app.match(/data-go="#\/quick"/g) || []).length, 0);
+  assert.match(app, /refreshHeaderMenus\(\);[\s\S]*?if \(cur\.role === 'shepherd'/);
+  assert.match(app, /syncLocalMemberFromLive\(_liveMe\)/);
+  assert.match(app, /syncLocalMemberFromLive\(_storedLive\)/);
+  assert.match(app, /quickMenuCats\(\)/);
+  assert.match(app, /settingsMenuCats\(\)/);
+});
+
+
+test('توزيع القائمتين: ☰ إدارية بحتة و⋮ إدارة الحلال بلا تكرار 1.0.367', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const quick = app.slice(app.indexOf('function quickMenuCats()'), app.indexOf('function screenQuickMenu()'));
+  const settings = app.slice(app.indexOf('function settingsMenuCats()'), app.indexOf('// بنود إعدادات الحظيرة الفرعية'));
+  for (const h of ['#/pens','#/animals','#/newborns','#/sires','#/females','#/archive','#/herdsettings','#/inspect','#/pregnancies','#/bulk','#/trash','#/conflicts']) {
+    assert.ok(quick.includes("'" + h + "'"), 'quick ' + h);
+    assert.ok(!settings.includes("'" + h + "'"), 'settings must not contain ' + h);
+  }
+  for (const h of ['#/sync','#/members','#/messages','#/approvals','#/control','#/backup','#/texts','#/guide']) {
+    assert.ok(settings.includes("'" + h + "'"), 'settings ' + h);
+    assert.ok(!quick.includes("'" + h + "'"), 'quick must not contain ' + h);
+  }
+  const hashes = [...(quick + settings).matchAll(/'#\/[a-z-]+(?:\/[a-z0-9]+)?'/g)].map(m => m[0]);
+  assert.equal(new Set(hashes).size, hashes.length, 'duplicate menu destination: ' + hashes.join(','));
+  assert.ok(!app.includes('servicesCard'), 'no herd services card duplicated inside ☰');
+  // بحث القوائم لا يكرر وجهة واحدة من بنود الحظيرة الفرعية
+  const cats = [
+    { title: '⋮ إدارة الحلال', items: [['🏠 الحظائر', '#/pens', 'حظيرة']] },
+    { title: '⚙️ إعدادات الحظيرة', items: [['🏠 الحظائر (إضافة/تعديل)', '#/pens', 'حظيرة']] },
+  ];
+  assert.equal(L.searchMenuItems(cats, 'حظيرة').length, 1);
+  // الراعي وحده محدود، والمالك/المشرف يريان القائمتين
+  assert.equal(L.menuVisibility('shepherd', 'shepherd').quick, false);
+  assert.equal(L.menuVisibility('owner', '').quick, true);
+  assert.equal(L.menuVisibility('supervisor', '').settings, true);
+});
+
+
+test('ترتيب الرئيسية والقائمتين 1.0.377: الحساب أعلى ☰ والبطاقات الثلاث تحت وبلا فارغ', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const home = app.slice(app.indexOf('function screenHome()'), app.indexOf('/* ===== النصائح والمعلومات ===== */'));
+  // معلومات الحساب/الاتصال ليست في الرئيسية، وأعلى ☰ فقط لا ⋮
+  assert.ok(!home.includes('subscriptionBannerHtml()'), 'no account banner on home');
+  assert.match(app, /menuKey === 'settings' && internetVersionVisible\(\) \? subscriptionBannerHtml\(\) : ''/);
+  // الراعي بلا ☰: حالته أعلى لوحة الراعي في sync
+  assert.match(app, /isShepherdLive \? subscriptionBannerHtml\(\) : ''/);
+  // البطاقات الثلاث تحت (بعد بحث/ولادات جديدة) وبألوانها، وكل فارغة مخفية
+  for (const [cond, label, cls] of [['births.length','ولادات قادمة','amber'],['vaccs.length','تطعيمات قادمة','blue'],['treats.length','علاجات حالية','red']]) {
+    assert.ok(home.includes(cond + " ? stat('data-go=\"#/alerts\"', " + cond + ", '" + label + "', '" + cls + "')"), label);
+  }
+  assert.match(home, /upcomingCards\.length \? statRow\(upcomingCards\.length, upcomingCards\) : ''/);
+  assert.ok(home.indexOf('${hasHerd ? upcomingRow') > home.indexOf('الولادات الجديدة'), 'upcoming cards below recent births');
+  assert.ok(home.indexOf("'موجود كله'") < home.indexOf('${hasHerd ? upcomingRow'), 'present card above upcoming cards');
+  // إدارة الحلال في ⋮ والإدارة في ☰ باقية
+  assert.equal(L.menuVisibility('shepherd', 'shepherd').settings, false);
+  assert.equal(L.menuVisibility('owner', '').quick, true);
+});
+
+
+test('الرئيسية بلا بطاقة خدمات ومربعات ملونة 1.0.378', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  const home = app.slice(app.indexOf('function screenHome()'), app.indexOf('/* ===== النصائح والمعلومات ===== */'));
+  assert.ok(!home.includes('⋮ الخدمات والعمليات</div>'), 'no services card on home');
+  assert.ok(!home.includes('data-go="#/quick"'), 'home does not link services card');
+  assert.match(app, /quickBtn.*#\/quick/, 'services stay in three dots');
+  for (const cls of ['blue','pink','lavender','amber','mint','sand','teal']) {
+    assert.ok(home.includes("'" + cls + "'"), cls + ' used on home');
+    assert.match(css, new RegExp('\\.stat\\.' + cls + ' \\{ background: #[0-9A-Fa-f]{6}; \\}'), cls + ' pastel');
+  }
+  assert.match(home, /bornM \? stat\('data-born="male"'/);
+  assert.match(home, /forSale \? stat\('data-sale="1"'/);
+  assert.match(home, /dead \? stat\('data-sfilter="dead"'/);
+});
+
+test('كلمة مرور الحساب ٤ أرقام فقط أيّ خانات وصفحة بسيطة 1.0.370', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  for (const ok of ['7392', '1234', '4321', '1111', '0000', '1212', '1122', '1357', '2580', '9665']) assert.equal(L.isValidPin4(ok), true, ok);
+  for (const bad of ['258', '25800', '25a0', '']) assert.equal(L.isValidPin4(bad), false, bad);
+  assert.match(app, /id="live_password"[^>]*inputmode="numeric"[^>]*maxlength="4"/);
+  assert.match(app, /id="live_phone"/);
+  assert.ok(!app.includes('id="live_name"'), 'no name field');
+  assert.ok(!app.includes('live_password_confirm'), 'no confirm field');
+  assert.ok(!app.includes('live_new_password_confirm'), 'no new confirm field');
+  assert.match(app, /id="live_recover_box" hidden/);
+  assert.ok(!app.includes('live_invite_box'), 'invite box removed 2026-12-29');
+  assert.match(app, /data-toggle-pass="live_password"/);
+  assert.ok(!app.includes('كلمة المرور ٨ أحرف'));
+});
+
+
+test('واجهة العميل تسجيل وتحديث وحلاله فقط بلا دعوة أو إعلانات 1.0.368', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const syncStart = app.indexOf('function screenSync()'); const sync = app.slice(syncStart, syncStart + 60000);
+  assert.ok(!sync.includes('invite_create'), 'no invite creation in client UI');
+  assert.ok(!sync.includes('ads_save'), 'no ads settings in client UI');
+  assert.ok(!sync.includes('مواضع الإعلان'), 'no ads card in client UI');
+  assert.match(sync, /تحديث بيانات الإنترنت/);
+  assert.match(sync, /لا ترى إلا حلالك ودخولك/);
+});
+
+test('أقسام القائمتين تتمدد وتنكمش وحالتها محفوظة والبحث يفتح المطابق 1.0.379', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  // منطق الطيّ: المحفوظ يغلب الافتراضي، والتبديل لا يمس بقية الأقسام
+  assert.equal(L.menuSectionOpen({}, 'quick:breeding', true), true);
+  assert.equal(L.menuSectionOpen({}, 'quick:health', false), false);
+  assert.equal(L.menuSectionOpen({ 'quick:health': true }, 'quick:health', false), true);
+  assert.equal(L.menuSectionOpen({ 'quick:breeding': false }, 'quick:breeding', true), false);
+  const s1 = L.toggleMenuSection({}, 'quick:health', false);
+  assert.deepEqual(s1, { 'quick:health': true });
+  const s2 = L.toggleMenuSection(s1, 'settings:data', false);
+  assert.deepEqual(s2, { 'quick:health': true, 'settings:data': true });
+  assert.equal(L.toggleMenuSection(s2, 'quick:health', false)['quick:health'], false);
+  // البحث يرجع مفتاح القسم ليُفتح ويُبرز
+  const cats = [
+    { key: 'breeding', title: '🐑 إدارة الحلال', items: [['🐑 الحلال', '#/animals', 'حلال']] },
+    { key: 'health', title: '💉 الصحة', items: [['💉 إعطاء تطعيم', '#/vaccinate/0', 'لقاح']] },
+  ];
+  const m = L.searchMenuItems(cats, 'تطعيم');
+  assert.equal(m.length, 1);
+  assert.equal(m[0][3], 'health');
+  // الواجهة: عنوان القسم زر بسهم وحالة محفوظة محلياً، والبحث يبرز النتيجة
+  assert.match(app, /button type="button" class="menu-section menu-toggle"/);
+  assert.match(app, /aria-expanded=/);
+  assert.match(app, /mrahi_menu_sections/);
+  assert.match(app, /toggleMenuSection\(loadMenuSections\(\)/);
+  assert.match(app, /menu-row menu-hit/);
+  assert.match(css, /button\.menu-section/);
+  assert.match(css, /\.menu-row\.menu-hit/);
+  // الصلاحيات كما هي: القائمتان من تعريفيهما دون تغيير
+  assert.match(app, /function quickMenuCats\(\)/);
+  assert.match(app, /function settingsMenuCats\(\)/);
+});
+
+test('وضع الراعي أونلاين فقط بلا بيانات محلية 1.0.380', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  // مسار واحد فقط: لوحة النت
+  assert.deepEqual(L.SHEPHERD_ROUTES, ['sync']);
+  assert.equal(L.shepherdRouteAllowed('sync'), true);
+  for (const r of ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages', 'backup']) {
+    assert.equal(L.shepherdRouteAllowed(r), false, r);
+  }
+  // المسح يشمل جداول الحلال ومفاتيحها، ولا يمس الجلسة
+  for (const st of ['mrahi_animals', 'mrahi_notes', 'mrahi_media', 'mrahi_backups', 'mrahi_settings']) {
+    assert.ok(L.SHEPHERD_WIPE_STORES.includes(st), st);
+  }
+  for (const k of ['mrahi_approval_requests', 'mrahi_messages_local', 'mrahi_seen_inbox', 'mrahi_pens']) {
+    assert.ok(L.SHEPHERD_WIPE_KEYS.includes(k), k);
+  }
+  assert.ok(!L.SHEPHERD_WIPE_KEYS.includes('mrahi_live_session'), 'session kept');
+  assert.ok(!L.SHEPHERD_WIPE_KEYS.includes('mrahi_live_member'), 'login identity kept');
+  // نص الانقطاع بكل لغات الراعي
+  for (const lang of ['ar', 'bn', 'hi', 'am', 'ur', 'so']) {
+    assert.ok(L.shepherdText(lang, 'offline').length > 10, lang);
+  }
+  // الواجهة: مسح عند الدخول والإقلاع، لا نسخ، لا طلب محلي، انقطاع بلا بيانات
+  assert.match(app, /async function wipeShepherdLocalData\(\)/);
+  assert.match(app, /if \(member\.role === 'shepherd'\) await wipeShepherdLocalData\(\)/);
+  assert.match(app, /if \(_m\.role === 'shepherd'\) \{[\s\S]*?await wipeShepherdLocalData\(\)/);
+  assert.match(app, /وضع الراعي أونلاين فقط — أضف المولود من لوحة الراعي/);
+  assert.ok(!app.includes("saveApprovals(pend.concat"), 'no local pending request');
+  assert.match(app, /if \(isShepherd\(\)\) return; \/\/ أونلاين فقط: لا نسخ/);
+  assert.match(app, /navigator\.onLine === false\) \{ _shepherdMirror = null; throw new Error\('offline'\)/);
+  assert.match(app, /لا اتصال بالإنترنت — لا بيانات على هذا الجهاز/);
+  assert.match(app, /\[\['#\/sync', '🧑‍🌾', 'لوحة الراعي'\]\]/);
+});
+
+test('تحديث داخلي مالك وراعٍ بلا إجبار، والتجريبية من وسمها', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const upd = fs.readFileSync(__dirname + '/../updater.js', 'utf8');
+  const wf = fs.readFileSync(__dirname + '/../.github/workflows/android-trial.yml', 'utf8');
+  // التجريبية من وسمها وحده، والإنتاج من وسمه، بلا عبور
+  assert.deepEqual(updater.updateUrls(true), {
+    versionJson: 'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/version.json',
+    apk: 'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/hlaly-trial.apk',
+  });
+  assert.match(updater.updateUrls(false).versionJson, /apk-latest\/version\.json$/);
+  assert.ok(!upd.includes('لا تحديث إنتاجي منها'), 'trial no longer excluded');
+  // فحص عند الفتح للراعي المسجل دائماً، ومالك الجهاز فقط لا فحص خلفي له
+  assert.match(upd, /if \(!shepherd && !window\.MRAH_TRIAL && !internetEnabled\(\)\) return;/);
+  assert.match(upd, /mrahi_live_member/);
+  assert.match(upd, /scheduleBoot/);
+  // اختياري: زر لاحقاً ولا حجب
+  assert.match(upd, /TX\('later'\)/);
+  assert.match(upd, /TX\('optional'\)/);
+  // تنزيل من إصدارات حلالي الرسمية فقط وتثبيت فوق الحالي
+  assert.match(upd, /releases\/download\//);
+  assert.match(upd, /downloadApk\(apkUrl/);
+  assert.match(upd, /installApk\(path/);
+  // نصوص التحديث بكل لغات الراعي + العربية
+  for (const lang of ['ar', 'bn', 'hi', 'am', 'ur', 'so']) {
+    for (const k of ['title', 'now', 'later', 'downloading', 'latest', 'offline']) {
+      assert.ok(updater.updateText(lang, k).length > 2, lang + ':' + k);
+    }
+    assert.ok(L.shepherdText(lang, 'updateApp').length > 2, lang + ':updateApp');
+    assert.ok(L.shepherdText(lang, 'updateAvailable').length > 2, lang + ':updateAvailable');
+  }
+  assert.notEqual(updater.updateText('bn', 'title'), updater.updateText('ar', 'title'));
+  // زر الشرطات للمالك في التجريبية أيضاً، وزر لوحة الراعي بلغته
+  assert.match(app, /I\(window\.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate'/);
+  assert.ok(!app.includes("MRAH_APK && !window.MRAH_TRIAL, '🔄 تحقق"), 'trial owner button enabled');
+  assert.match(app, /id="sh_app_update"/);
+  assert.match(app, /window\.mrahiCheckUpdate\(shLang\)/);
+  assert.match(app, /id="sh_update_banner"/);
+  // سير التجريبية ينشر version.json يشير للأصل الثابت
+  assert.match(wf, /releases\/download\/apk-trial\/hlaly-trial\.apk/);
+  assert.match(wf, /^\s+version\.json$/m);
+  assert.match(wf, /1.0.383/);
+});
+
+
+test('نسخة الإنترنت إخفاء/إظهار افتراضي مخفي 1.0.382', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const upd = fs.readFileSync(__dirname + '/../updater.js', 'utf8');
+  // الافتراضي مخفي، والإظهار صريح فقط
+  for (const raw of [null, undefined, '', '0', 'false', 0]) assert.equal(L.internetVersionVisible(raw), false, String(raw));
+  for (const raw of ['1', 'true', true]) assert.equal(L.internetVersionVisible(raw), true, String(raw));
+  assert.deepEqual(L.INTERNET_ROUTES, ['sync', 'members', 'messages', 'approvals']);
+  // تبويب/قسم باسمها فيه إخفاء/إظهار
+  assert.match(app, /title: '🌐 نسخة الإنترنت'/);
+  assert.match(app, /إخفاء نسخة الإنترنت \(ظاهرة الآن\)/);
+  assert.match(app, /إظهار نسخة الإنترنت \(مخفية الآن\)/);
+  assert.match(app, /function screenInternetVersion\(\)/);
+  assert.match(app, /id="netHide"/); assert.match(app, /id="netShow"/);
+  // مخفية: جهاز فقط مالك بلا لغات/صلاحيات، ومسارات النت محجوبة، وبنودها غائبة
+  assert.match(app, /if \(!internetVersionVisible\(\)\) return ownerMember\(\);/);
+  assert.match(app, /INTERNET_ROUTES\.includes\(name\)/);
+  assert.match(app, /I\(net, '🌐 حساب الإنترنت/);
+  assert.match(app, /I\(net && can\('animals', 'admin'\), '👥 الأعضاء والصلاحيات'/);
+  assert.match(app, /I\(net, '💬 مراسلة الأعضاء'/);
+  assert.match(app, /I\(net && isAdmin\(\), '✅ طلبات الاعتماد'/);
+  assert.match(app, /internetVersionVisible\(\) \? langCard : ''/);
+  assert.match(app, /menuKey === 'settings' && internetVersionVisible\(\) \? subscriptionBannerHtml/);
+  // إلغاء تنشيط: مؤقت وارد يقف، لا فحص وارد/جلسة/تحديث خلفي، بلا حذف جلسة محفوظة
+  assert.match(app, /function stopInboxWatch\(\)/);
+  assert.match(app, /async function checkInboxAlerts\(\) \{\s+if \(!internetVersionVisible\(\)\) return;/);
+  assert.match(app, /جلسة محفوظة تُفحص مرة لمعرفة هل فتح مالك النظام التحكم/);
+  assert.match(upd, /mrahi_internet_version_visible'\) !== '1'\) return;/);
+  const hideFn = app.slice(app.indexOf('async function setInternetVersionVisible'), app.indexOf('function screenInternetVersion'));
+  assert.ok(!hideFn.includes("removeItem('mrahi_live_session')"), 'session preserved on hide');
+  assert.ok(!hideFn.includes("removeItem('mrahi_live_member')"), 'account preserved on hide');
+  assert.match(hideFn, /stopInboxWatch\(\)/);
+  // إظهار: تنشيط سهل بجلسة محفوظة وعودة الوارد
+  assert.match(hideFn, /restoreLiveSession\(\)/);
+  assert.match(hideFn, /startInboxWatch\(\)/);
+  // إقلاع مخفي: لا استعادة جلسة ولا راعٍ يمسح/يحجب بيانات الجهاز
+  assert.match(app, /restoreLiveSession\(\); \/\/ جلسة سابقة فقط لفحص فتح التحكم/);
+  assert.match(app, /const _storedLive = _netVisible &&/);
 });
