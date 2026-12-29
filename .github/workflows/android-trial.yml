@@ -11,10 +11,10 @@ on:
     inputs:
       version:
         description: "رقم نسخة التجريبية"
-        default: "1.0.377"
+        default: "1.0.378"
       version_code:
         description: "versionCode"
-        default: "377"
+        default: "378"
 
 permissions:
   contents: write
@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_VERSION: ${{ inputs.version || '1.0.377' }}
+  APP_VERSION: ${{ inputs.version || '1.0.378' }}
   APP_TRIAL: "1"
 
 jobs:
@@ -58,7 +58,7 @@ jobs:
       - name: ضبط النسخة وSDK
         run: |
           sed -i "s/versionName \"[^\"]*\"/versionName \"$APP_VERSION\"/" android/app/build.gradle || true
-          sed -i "s/versionCode [0-9]*/versionCode ${{ inputs.version_code || '377' }}/" android/app/build.gradle || true
+          sed -i "s/versionCode [0-9]*/versionCode ${{ inputs.version_code || '378' }}/" android/app/build.gradle || true
           sed -i -E 's/(compileSdkVersion =) *[0-9]+/\1 35/; s/(targetSdkVersion =) *[0-9]+/\1 35/; s/(minSdkVersion =) *[0-9]+/\1 23/' android/variables.gradle
       - name: مزامنة وبناء
         run: |
