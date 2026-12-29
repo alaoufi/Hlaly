@@ -1121,13 +1121,7 @@ async function loadAll() {
     C.types = tr.error ? [] : (tr.data || []);
     if (C.types.length) TYPES = C.types.slice().sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(t => ({ k: t.key, ar: t.ar, gest: t.gest, puberty: t.puberty, weaning: t.weaning }));
   } catch (e) { /* تجاهل */ }
-  await migrateLocalDataOnce();
-  await migratePensToIds(); // ترحيل الحظائر من الاعتماد على الاسم إلى رقم داخلي ثابت (مرة واحدة)
-  _internalWrite++;
-  try {
-    if (!isShepherd()) { await autoSeedTypes(); await autoSeedVaccines(); await autoSeedTreatments(); await autoUpgradeLibrary(); }
-  } finally { _internalWrite--; }
-  // النصائح والمعلومات (محتوى عام يديره مدير النظام)
+  // النصائح والملاحظات تُجلب قبل الترحيل لتدخل نسخة ما قبله وعدّاداته
   try {
     const tp = await sb.from('mrahi_tips').select('*');
     C.tips = tp.error ? [] : (tp.data || []);
@@ -1136,6 +1130,12 @@ async function loadAll() {
     const nt = await sb.from('mrahi_notes').select('*');
     C.notes = nt.error ? [] : (nt.data || []);
   } catch (e) { C.notes = []; }
+  await migrateLocalDataOnce();
+  await migratePensToIds(); // ترحيل الحظائر من الاعتماد على الاسم إلى رقم داخلي ثابت (مرة واحدة)
+  _internalWrite++;
+  try {
+    if (!isShepherd()) { await autoSeedTypes(); await autoSeedVaccines(); await autoSeedTreatments(); await autoUpgradeLibrary(); }
+  } finally { _internalWrite--; }
   try { await sb.rpc('mrahi_purge_trash'); } catch (e) { /* تنظيف أفضل جهد */ }
   maybeRefreshNotifications();   // أفضل جهد، غير مُنتظَرة — تُحدّث إشعارات الجهاز المجدولة إن كان الإذن ممنوحاً
 }
