@@ -2173,3 +2173,46 @@ test('وضع الراعي أونلاين فقط بلا بيانات محلية 1
   assert.match(app, /لا اتصال بالإنترنت — لا بيانات على هذا الجهاز/);
   assert.match(app, /\[\['#\/sync', '🧑‍🌾', 'لوحة الراعي'\]\]/);
 });
+
+test('تحديث داخلي للتجريبية مالك وراعٍ 1.0.381 بلا إجبار', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const upd = fs.readFileSync(__dirname + '/../updater.js', 'utf8');
+  const wf = fs.readFileSync(__dirname + '/../.github/workflows/android-trial.yml', 'utf8');
+  // التجريبية من وسمها وحده، والإنتاج من وسمه، بلا عبور
+  assert.deepEqual(updater.updateUrls(true), {
+    versionJson: 'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/version.json',
+    apk: 'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/hlaly-trial.apk',
+  });
+  assert.match(updater.updateUrls(false).versionJson, /apk-latest\/version\.json$/);
+  assert.ok(!upd.includes('لا تحديث إنتاجي منها'), 'trial no longer excluded');
+  // فحص عند الفتح للتجريبية دائماً، والإنتاج يبقى بخيار الإنترنت
+  assert.match(upd, /if \(!window\.MRAH_TRIAL && !internetEnabled\(\)\) return;/);
+  assert.match(upd, /scheduleBoot/);
+  // اختياري: زر لاحقاً ولا حجب
+  assert.match(upd, /TX\('later'\)/);
+  assert.match(upd, /TX\('optional'\)/);
+  // تنزيل من إصدارات حلالي الرسمية فقط وتثبيت فوق الحالي
+  assert.match(upd, /releases\/download\//);
+  assert.match(upd, /downloadApk\(apkUrl/);
+  assert.match(upd, /installApk\(path/);
+  // نصوص التحديث بكل لغات الراعي + العربية
+  for (const lang of ['ar', 'bn', 'hi', 'am', 'ur', 'so']) {
+    for (const k of ['title', 'now', 'later', 'downloading', 'latest', 'offline']) {
+      assert.ok(updater.updateText(lang, k).length > 2, lang + ':' + k);
+    }
+    assert.ok(L.shepherdText(lang, 'updateApp').length > 2, lang + ':updateApp');
+    assert.ok(L.shepherdText(lang, 'updateAvailable').length > 2, lang + ':updateAvailable');
+  }
+  assert.notEqual(updater.updateText('bn', 'title'), updater.updateText('ar', 'title'));
+  // زر الشرطات للمالك في التجريبية أيضاً، وزر لوحة الراعي بلغته
+  assert.match(app, /I\(window\.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate'/);
+  assert.ok(!app.includes("MRAH_APK && !window.MRAH_TRIAL, '🔄 تحقق"), 'trial owner button enabled');
+  assert.match(app, /id="sh_app_update"/);
+  assert.match(app, /window\.mrahiCheckUpdate\(shLang\)/);
+  assert.match(app, /id="sh_update_banner"/);
+  // سير التجريبية ينشر version.json يشير للأصل الثابت
+  assert.match(wf, /releases\/download\/apk-trial\/hlaly-trial\.apk/);
+  assert.match(wf, /^\s+version\.json$/m);
+  assert.match(wf, /1\.0\.381/);
+});
