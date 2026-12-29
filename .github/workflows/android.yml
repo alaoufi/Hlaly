@@ -4,23 +4,15 @@ name: بناء تطبيق أندرويد (APK)
 # مع version.json لتمكين «التحقق من وجود تحديث» داخل التطبيق (يفتح تنزيل APK).
 on:
   workflow_dispatch:
-  push:
-    branches: [ "main" ]
-    paths:
-      - "app.js"
-      - "logic.js"
-      - "texts.js"
-      - "app.css"
-      - "guide.js"
-      - "local-db.js"
-      - "updater.js"
-      - "index.local.html"
-      - "capacitor.config.json"
-      - "package.json"
-      - "scripts/**"
-      - "branding/**"
-      - "plugins/**"
-      - ".github/workflows/android.yml"
+    inputs:
+      version_code:
+        description: 'versionCode الأساسي (مثال 384)'
+        required: false
+        default: '384'
+      version_name:
+        description: 'versionName الأساسي (مثال 1.0.384)'
+        required: false
+        default: '1.0.384'
 
 permissions:
   contents: write   # لإنشاء الإصدار (Release) ورفع الملفات
@@ -31,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_VERSION: 1.0.${{ github.run_number }}
+  APP_VERSION: ${{ github.event.inputs.version_name || '1.0.384' }}
 
 jobs:
   build:
@@ -53,6 +45,17 @@ jobs:
 
       - name: تثبيت الاعتماديات
         run: npm install
+
+      - name: التحقق من هوية الأساسية وبوابة الانحدار
+        run: |
+          node -e "const c=require('./capacitor.config.json'); if(c.appId!=='me.alaoufi.mrahi'||c.appName!=='حلالي') throw new Error('official identity mismatch: '+JSON.stringify(c))"
+          test "$APP_VERSION" = "${{ github.event.inputs.version_name || '1.0.384' }}"
+          node tests/logic.test.js
+          node tests/shepherd-login.test.js
+          node tests/restore-empty.test.js
+          node tests/local-db-old.test.js
+          node tests/migration-control.test.js
+          node tests/official-promotion.test.js
 
       - name: تجميع ملفات الويب (www) + حقن رقم النسخة
         run: npm run build:www
@@ -80,7 +83,7 @@ jobs:
       - name: ضبط اسم/رقم النسخة ومستوى SDK
         run: |
           sed -i "s/versionName \"[^\"]*\"/versionName \"$APP_VERSION\"/" android/app/build.gradle || true
-          sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" android/app/build.gradle || true
+          sed -i "s/versionCode [0-9]*/versionCode ${{ github.event.inputs.version_code || '384' }}/" android/app/build.gradle || true
           # رفع مستويات SDK: compile/target=35 (androidx.work) و min=23 (play-services عبر إضافة التحديث)
           sed -i -E 's/(compileSdkVersion =) *[0-9]+/\1 35/; s/(targetSdkVersion =) *[0-9]+/\1 35/; s/(minSdkVersion =) *[0-9]+/\1 23/' android/variables.gradle
           cat android/variables.gradle
