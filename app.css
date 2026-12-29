@@ -92,7 +92,11 @@ code { word-break: break-all; overflow-wrap: anywhere; white-space: normal; dire
 /* ألوان خلفيات بطاقات الشكل الأول كما لقطة المالك تمامًا (2026-12-26) */
 .stat.green { background: #AFD6AA; } .stat.amber { background: #FAE1B8; }
 .stat.blue { background: #BEE4FB; } .stat.red { background: #F8CFD3; }
-.stat:not(.green):not(.amber):not(.blue):not(.red) { background: #FFFFFF; }
+/* مربعات الرئيسية الإحصائية: باستيل متناسق مع ألوان الشكل الأول (قرار مالك 2026-12-29) */
+.stat.pink { background: #F9DCE8; } .stat.lavender { background: #E3DEF6; }
+.stat.mint { background: #CFE8D8; } .stat.sand { background: #EDE3D3; }
+.stat.teal { background: #CDEAEA; }
+.stat:not(.green):not(.amber):not(.blue):not(.red):not(.pink):not(.lavender):not(.mint):not(.sand):not(.teal) { background: #FFFFFF; }
 /* الولادات الجديدة: قابلة للتمدد والانكماش، الافتراضي منكمش */
 .births-head { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; background:none; border:0; font:inherit; cursor:pointer; padding:4px 0; min-height:44px; text-align:start; }
 .births-head h3 { margin:0; }
