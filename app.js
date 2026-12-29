@@ -5495,7 +5495,7 @@ function settingsMenuCats() {
     ].filter(Boolean) },
     { key: 'app', title: '📱 إعدادات التطبيق والدليل', items: [
       I(true, '📘 دليل الاستخدام', '#/guide', 'شرح مساعدة كيف'),
-      I(window.MRAH_APK && !window.MRAH_TRIAL, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
+      I(window.MRAH_APK, '🔄 تحقق من وجود تحديث', '__checkupdate', 'اصدار نسخة جديدة تنزيل'),
       I(true, '📧 ملاحظات ومقترحات', '__feedback', 'تواصل اقتراح مشكلة'),
     ].filter(Boolean) },
   ];
@@ -8553,12 +8553,16 @@ function screenSync() {
     _shepherdMotherPool = mir ? mir.animals.filter(a => a.sex === 'female') : [];
     if (!_shepherdMotherPool.length && mir) _shepherdMotherPool = mir.animals;
     const shepherdOffline = navigator.onLine === false || _shepherdMirrorError === 'offline';
+    const shUpdateBtn = `<div class="btn-row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm outline" id="sh_app_update">${esc(T('updateApp'))}</button></div>`
+      + (window.mrahiUpdateInfo ? `<div class="card click hl" id="sh_update_banner" style="margin:8px 0"><div class="li-title">🔄 ${esc(T('updateAvailable'))} (${esc(window.mrahiUpdateInfo.version)})</div></div>` : '');
     shepherdCard = shepherdOffline ? `<div class="card" dir="${MrahiLogic.langDir(shLang)}" style="text-align:center;padding:28px 16px">
       <div style="font-size:2.4rem">📴</div>
       <div class="li-title" style="margin:10px 0">${esc(T('offline'))}</div>
       <div class="muted">لا اتصال بالإنترنت — لا بيانات على هذا الجهاز</div>
       <div class="btn-row" style="justify-content:center;margin-top:14px"><button class="btn sm outline" id="sh_mirror_refresh">${esc(T('refresh'))}</button></div>
+      ${shUpdateBtn}
     </div>` : `<div class="card" dir="${MrahiLogic.langDir(shLang)}"><h3>🧑‍🌾 ${esc(T('dashboard'))}</h3>
+      ${shUpdateBtn}
       ${_shepherdMirrorError ? `<div class="muted">${esc(_shepherdMirrorError)}</div>` : ''}
       ${!mir ? `<div class="muted">${esc(T('refresh'))}…</div>` : `
       <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
@@ -8796,6 +8800,16 @@ function screenSync() {
     catch (e) { _memberAdminError = (e && e.message) || String(e); screenSync(); }
   });
   // نماذج الراعي البسيطة بلغته: مولود/ملاحظة/رسالة فقط
+  // تحديث التطبيق من داخل لوحة الراعي بلغته: تنزيل APK الثابت وتثبيت
+  // فوق الحالي بنفس التوقيع، اختياري بلا قفل وبلا بيانات محلية عنده
+  const shAppUpdate = $('sh_app_update');
+  if (shAppUpdate) shAppUpdate.addEventListener('click', () => {
+    if (typeof window.mrahiCheckUpdate === 'function') window.mrahiCheckUpdate(shLang);
+  });
+  const shUpdateBanner = $('sh_update_banner');
+  if (shUpdateBanner) shUpdateBanner.addEventListener('click', () => {
+    if (typeof window.mrahiCheckUpdate === 'function') window.mrahiCheckUpdate(shLang);
+  });
   const mirrorRefresh = $('sh_mirror_refresh');
   if (mirrorRefresh) mirrorRefresh.addEventListener('click', async () => {
     toast(T('refresh') + '…');
@@ -8984,7 +8998,7 @@ async function init() {
   document.getElementById('settingsBtn').addEventListener('click', () => setHash('#/settings'));  // ☰ الإعدادات والإدارة
   window.addEventListener('hashchange', () => { if (me && me.is_active) render(); });
   // إشارة توفّر تحديث (يطلقها updater.js): نقطة حمراء على أيقونة ☰ وإبراز البطاقة
-  const onUpdSignal = () => { if (!me || !me.is_active) return; buildNav(); if (parseHash().name === 'settings') render(); };
+  const onUpdSignal = () => { if (!me || !me.is_active) return; buildNav(); if (['settings', 'sync'].includes(parseHash().name)) render(); };
   window.addEventListener('mrahi-update-available', onUpdSignal);
   window.addEventListener('mrahi-update-applied', onUpdSignal);
   // تحرير موارد الوسائط (كاميرا/ميكروفون) عند الخلفية أو الخروج — تنظيف عميق للذاكرة
