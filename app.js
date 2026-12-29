@@ -1348,11 +1348,12 @@ async function autoUpgradeLibrary() {
 // تذكير بعد أي تعديل: هل أخذت نسخة احتياطية؟ شريط صغير بزر أخذ نسخة فورية أو تأجيل
 let _backupReminderTimer = null, _suppressBackupReminder = false, _mirrorTimer = null;
 function scheduleMirrorBackup() {
+  if (isShepherd()) return; // أونلاين فقط: لا نسخ على جهاز الراعي
   clearTimeout(_mirrorTimer);
   _mirrorTimer = setTimeout(() => { writeMirrorBackup().catch(() => {}); }, 1500);
 }
 function markDataChanged() {
-  if (isShepherd()) { clearTimeout(_mirrorTimer); _mirrorTimer = setTimeout(() => { writeMirrorBackup().catch(() => {}); }, 4000); return; }
+  if (isShepherd()) { clearTimeout(_mirrorTimer); return; } // أونلاين فقط: لا نسخة موازية عند الراعي
   if (_suppressBackupReminder) return;
   clearTimeout(_backupReminderTimer);
   _backupReminderTimer = setTimeout(showBackupReminder, 2500);
@@ -1468,17 +1469,9 @@ function normalizeAnimalWrite(obj, rec) {
 }
 async function dbInsert(key, obj) {
   if (!_internalWrite && currentMember().role === 'shepherd') {
-    guardWrite('add_newborn');
-    if (!MrahiLogic.isNewbornInsert(key, obj)) throw new Error('الراعي يضيف المواليد فقط — لا إضافة بهائم أو سجلات أخرى');
-    const mother = (C.animals || []).find(a => MrahiLogic.sameAnimalId(a.id, obj.mother_id));
-    if (!mother || mother.status !== 'present' || mother.sex !== 'female') throw new Error('إضافة المولود تتطلب أمًا موجودة في الحظيرة');
-    const fakeId = -Date.now() - Math.floor(Math.random() * 100000);
-    const pend = loadApprovals();
-    const dup = obj && obj.client_token ? pend.find(r => r.status === 'pending' && r.action === 'insert' && r.key === key && r.obj && r.obj.client_token === obj.client_token) : null;
-    if (dup) { dup.obj = Object.assign({}, obj); saveApprovals(pend); window._pendingApprovalAt = Date.now(); return Object.assign({ id: dup.fake_id, _pending: true }, obj); }
-    saveApprovals(pend.concat([{ id: 'ap' + Date.now().toString(36) + Math.floor(Math.random() * 9999), member_id: currentMember().id, member_name: currentMember().name, action: 'insert', key, rec_id: null, fake_id: fakeId, obj: Object.assign({}, obj), before: null, status: 'pending', at: new Date().toISOString() }]), 'add_newborn');
-    window._pendingApprovalAt = Date.now(); toast('أُرسل الطلب لاعتماد المشرف أو المالك — لا يدخل الأعداد قبل الاعتماد', 4500);
-    return Object.assign({ id: fakeId, _pending: true }, obj);
+    // أونلاين فقط: لا طلب محلي محفوظ على جهاز الراعي؛ الإضافة من لوحته
+    // تُرسل للنت مباشرة ولا تبقى نسخة محلية بعد الإرسال.
+    throw new Error('وضع الراعي أونلاين فقط — أضف المولود من لوحة الراعي ليُرسل للنت مباشرة، ولا يُحفظ شيء على هذا الجهاز');
   }
   if (key === 'animals') normalizeAnimalWrite(obj, null);
   // ختم تاريخ الترقيم/الانضمام للحظيرة من الآن فصاعداً لتمييز المتعارضات لاحقاً.
@@ -1924,10 +1917,10 @@ function render() {
   const cur = currentMember();
   refreshHeaderMenus();
   if (cur.role === 'shepherd' && !menuVisibilityNow().manager && !MrahiLogic.shepherdRouteAllowed(name)) {
+    // أونلاين فقط: لوحة النت وحدها؛ لا شاشات قاعدة محلية عند الراعي
     setRouteLang(MrahiLogic.memberLang(cur));
-    if (location.hash !== '#/home') { setHash('#/home'); }
-    toast(MrahiLogic.translateUiText('مشكلة', TEXT_REGISTRY(), 'ar', MrahiLogic.memberLang(cur)).text);
-    if (name !== 'home') return;
+    if (location.hash !== '#/sync') setHash('#/sync');
+    if (name !== 'sync') return;
   }
   setRouteLang(MrahiLogic.routeLang(cur, name));
   if (name === 'sync') { _memberAdminStale = true; _shepherdMirrorStale = true; } // تحديث طلبات الرعاة/المرآة عند فتح الشاشة
@@ -5709,6 +5702,7 @@ async function saveManualBackupExternal(label, interactive) {
 let _mirrorBusy = false;
 let _mirrorDirty = false;
 async function writeMirrorBackup() {
+  if (isShepherd()) return false; // أونلاين فقط: لا نسخ على جهاز الراعي
   if (_mirrorBusy) { _mirrorDirty = true; return false; }   // آخر حالة لا تضيع: إعادة بعد انتهاء الجارية
   if (!sfPlugin() || !C.animals.length) return false;
   if (!(await sfGetFolder())) return false;
@@ -7855,6 +7849,27 @@ function storeLiveMember(member, phone) {
     lang: String(member.lang || ''), username: String(member.username || phone || ''),
     phone: phone || (storedLiveMember() || {}).phone || '' })); } catch (e) {}
 }
+// وضع الراعي أونلاين فقط (قرار مالك 2026-12-29): لا قاعدة حلال محلية
+// ولا مرآة محفوظة ولا نسخ ولا كاش بيانات على جهازه؛ يقرأ من النت كل
+// مرة، والجلسة فقط محفوظة للدخول. عند دخوله تُمسح أي بيانات حلال
+// محلية سابقة (جداول IndexedDB ومفاتيح localStorage وكاش الذاكرة)،
+// ولا يُمس ملف النسخة الاحتياطية الخارجي الذي اختاره المالك.
+async function wipeShepherdLocalData() {
+  clearTimeout(_mirrorTimer); clearTimeout(_backupReminderTimer);
+  _shepherdMirror = null; _shepherdMotherPool = [];
+  Object.keys(C).forEach(k => { if (Array.isArray(C[k])) C[k] = []; });
+  _relCache = null;
+  MrahiLogic.SHEPHERD_WIPE_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+  try {
+    const s = loadSyncSettings();
+    saveSyncSettings(Object.assign({}, s, { enabled: true, lastCursor: '', lastSyncAt: '' }));
+  } catch (e) {}
+  if (sb) {
+    for (const store of MrahiLogic.SHEPHERD_WIPE_STORES) {
+      try { await sb.from(store).delete(); } catch (e) {}
+    }
+  }
+}
 function pendingSyncCount() {
   try {
     const settings = loadSyncSettings();
@@ -7910,6 +7925,7 @@ async function deviceNotify(title, body) {
   } catch (e) {}
 }
 async function checkInboxAlerts() {
+  if (_liveMe && _liveMe.role === 'shepherd') return; // وارد المالك لا يُجلب ولا يُحفظ عند الراعي
   const settings = loadSyncSettings();
   if (!settings.enabled) return;
   await ensureLiveSession();
@@ -8108,7 +8124,11 @@ const hlalyApi = {
     const built = MrahiLogic.shepherdLoginPayload(username, password);
     if (!built.ok) throw new Error(built.error_ar);
     const data = await this.accountCall('/auth/login', built.body);
-    return this.adoptAccount(data, built.body.username);
+    const member = this.adoptAccount(data, built.body.username);
+    // أونلاين فقط: عند دخول الراعي تُمسح أي بيانات حلال محلية سابقة،
+    // وتبقى جلسته فقط للدخول، ويقرأ من النت كل مرة.
+    if (member.role === 'shepherd') await wipeShepherdLocalData();
+    return member;
   },
   async signOut() {
     const refresh = _liveRefresh;
@@ -8166,6 +8186,8 @@ const hlalyApi = {
   },
   // للراعي المعتمد: مرآة حلال عميله فقط + نماذج بسيطة، بلا تعديل/حذف/إدارة
   async refreshShepherdMirror() {
+    // أونلاين فقط: بلا نت لا مرآة ولا بيانات، ولا يُعرض كاش سابق
+    if (navigator.onLine === false) { _shepherdMirror = null; throw new Error('offline'); }
     const settings = loadSyncSettings();
     const [animals, pens] = await Promise.all([
       this.request(settings, 'GET', '/animals'),
@@ -8530,7 +8552,13 @@ function screenSync() {
     const typeLabel = t => ['camel', 'sheep', 'goat', 'cattle'].includes(t) ? T(t) : (t || '');
     _shepherdMotherPool = mir ? mir.animals.filter(a => a.sex === 'female') : [];
     if (!_shepherdMotherPool.length && mir) _shepherdMotherPool = mir.animals;
-    shepherdCard = `<div class="card" dir="${MrahiLogic.langDir(shLang)}"><h3>🧑‍🌾 ${esc(T('dashboard'))}</h3>
+    const shepherdOffline = navigator.onLine === false || _shepherdMirrorError === 'offline';
+    shepherdCard = shepherdOffline ? `<div class="card" dir="${MrahiLogic.langDir(shLang)}" style="text-align:center;padding:28px 16px">
+      <div style="font-size:2.4rem">📴</div>
+      <div class="li-title" style="margin:10px 0">${esc(T('offline'))}</div>
+      <div class="muted">لا اتصال بالإنترنت — لا بيانات على هذا الجهاز</div>
+      <div class="btn-row" style="justify-content:center;margin-top:14px"><button class="btn sm outline" id="sh_mirror_refresh">${esc(T('refresh'))}</button></div>
+    </div>` : `<div class="card" dir="${MrahiLogic.langDir(shLang)}"><h3>🧑‍🌾 ${esc(T('dashboard'))}</h3>
       ${_shepherdMirrorError ? `<div class="muted">${esc(_shepherdMirrorError)}</div>` : ''}
       ${!mir ? `<div class="muted">${esc(T('refresh'))}…</div>` : `
       <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
@@ -8772,7 +8800,7 @@ function screenSync() {
   if (mirrorRefresh) mirrorRefresh.addEventListener('click', async () => {
     toast(T('refresh') + '…');
     try { await hlalyApi.refreshShepherdMirror(); _shepherdMirrorError = ''; screenSync(); }
-    catch (e) { _shepherdMirrorError = (e && e.message) || String(e); screenSync(); }
+    catch (e) { _shepherdMirror = null; _shepherdMirrorError = (e && e.message) || String(e); screenSync(); }
   });
   const nbSend = $('sh_nb_send');
   if (nbSend) nbSend.addEventListener('click', async () => {
@@ -8783,7 +8811,7 @@ function screenSync() {
       sex: val('sh_nb_sex'), type: val('sh_nb_type'), birth: val('sh_nb_birth') });
     if (!built.ok) { toast(built.error_ar); return; }
     toast('…');
-    try { await hlalyApi.shepherdNewborn(built.payload); toast(T('sent'), 6500); }
+    try { await hlalyApi.shepherdNewborn(built.payload); toast(T('sent'), 6500); screenSync(); } // أُرسل للنت ولا تبقى نسخة محلية في النموذج
     catch (e) { toast((e && e.message) || '—', 6500); }
   });
   const noteSend = $('sh_note_send');
@@ -8832,7 +8860,7 @@ function screenSync() {
     _shepherdMirrorStale = false;
     hlalyApi.refreshShepherdMirror()
       .then(() => { _shepherdMirrorError = ''; if (parseHash().name === 'sync') screenSync(); })
-      .catch(e => { _shepherdMirrorError = (e && e.message) || String(e); if (parseHash().name === 'sync') screenSync(); });
+      .catch(e => { _shepherdMirror = null; _shepherdMirrorError = (e && e.message) || String(e); if (parseHash().name === 'sync') screenSync(); });
   }
 }
 
@@ -8895,12 +8923,12 @@ function syncLocalMemberFromLive(member) {
   return m;
 }
 function buildNav() {
-  const tabs = [['#/home', '🏠', 'الرئيسية']];
-  if (can('animals', 'view')) tabs.push(['#/animals', '🐑', 'الحلال']);
-  if (can('animals', 'view')) tabs.push(['#/females', '♀️', 'الإناث']);
-  if (can('animals', 'view')) tabs.push(['#/sires', '🐏', 'الفحول']);
-  if (can('animals', 'view')) tabs.push(['#/newborns', '👶', 'المواليد']);
-  if (isShepherd()) { tabs.push(['#/notes', '📝', 'ملاحظاتي']); tabs.push(['#/messages', '✉️', 'رسائلي']); }
+  // أونلاين فقط: تبويب واحد للراعي هو لوحة النت، بلا شاشات محلية
+  const tabs = isShepherd() ? [['#/sync', '🧑‍🌾', 'لوحة الراعي']] : [['#/home', '🏠', 'الرئيسية']];
+  if (!isShepherd() && can('animals', 'view')) tabs.push(['#/animals', '🐑', 'الحلال']);
+  if (!isShepherd() && can('animals', 'view')) tabs.push(['#/females', '♀️', 'الإناث']);
+  if (!isShepherd() && can('animals', 'view')) tabs.push(['#/sires', '🐏', 'الفحول']);
+  if (!isShepherd() && can('animals', 'view')) tabs.push(['#/newborns', '👶', 'المواليد']);
   refreshHeaderMenus();
   // الميزانية والتنبيهات والنسخ الاحتياطي في ⋮ الخدمات (استخدام يومي) — ☰ لما يُضبط نادراً فقط
   const nav = document.getElementById('bottomnav');
@@ -8927,7 +8955,14 @@ async function startLocalMode() {
   setRouteLang(MrahiLogic.routeLang(_m, parseHash().name));
   document.getElementById('app').classList.remove('hidden');
   showLoading(true);
-  try { await loadAll(); _internalWrite++; try { await fixStaleMonitoringPregnancies(); } finally { _internalWrite--; } } catch (e) { toast('خطأ تحميل: ' + e.message); }
+  if (_m.role === 'shepherd') {
+    // أونلاين فقط: جلسة الراعي المحفوظة تعني مسح أي بيانات حلال محلية
+    // سابقة عند الإقلاع، ولا تحميل قاعدة محلية ولا نسخ دورية.
+    await wipeShepherdLocalData();
+    if (location.hash !== '#/sync') location.hash = '#/sync';
+  } else {
+    try { await loadAll(); _internalWrite++; try { await fixStaleMonitoringPregnancies(); } finally { _internalWrite--; } } catch (e) { toast('خطأ تحميل: ' + e.message); }
+  }
   buildNav();
   // تجديد صامت عند الفتح إن انتهى access؛ بلا طلب دخول وبلا حجب الشاشة
   if (_liveRefresh && loadSyncSettings().enabled) {
