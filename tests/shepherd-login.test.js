@@ -122,7 +122,7 @@ test('واجهة screenSync: اختيار مالك/راعٍ، لا صندوق د
 
 test('رسالة رابط التطبيق للراعي بلغته: رابط ثابت واشتراك واسم مستخدم وبلا كلمة مرور', () => {
   assert.equal(L.SHEPHERD_APP_URL,
-    'https://github.com/alaoufi/Hlaly/releases/download/apk-trial/hlaly-trial.apk');
+    'https://github.com/alaoufi/Hlaly/releases/download/apk-latest/hlaly.apk');
   for (const lang of ['bn', 'hi', 'am', 'ur', 'so']) {
     const msg = L.shepherdAppShareMessage({
       lang, username: 'farog', subscriptionNumber: 101, password: '9999', pending: true });
@@ -130,7 +130,8 @@ test('رسالة رابط التطبيق للراعي بلغته: رابط ثا�
     assert.ok(msg.includes('101'), lang);
     assert.ok(msg.includes('farog'), lang);
     assert.ok(!msg.includes('9999'), lang + ': password must never be shared');
-    assert.ok(msg.split('\n').length >= 6, lang);
+    assert.ok(msg.split('\n').length >= 7, lang);
+    assert.match(msg, /☰/);
   }
   const approved = L.shepherdAppShareMessage({ lang: 'bn', username: 'farog', subscriptionNumber: '101' });
   assert.ok(approved.includes('101') && approved.includes('farog'));
