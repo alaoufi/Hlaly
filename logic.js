@@ -782,6 +782,11 @@
     'mrahi_med_stock', 'mrahi_media', 'mrahi_edit_log', 'mrahi_notes',
     'mrahi_settings', 'mrahi_counters',
   ];
+  // نسخة الإنترنت (قرار مالك 2026-12-29): تبويب إخفاء/إظهار، الافتراضي
+  // مخفي الآن للتركيز على الجهاز فقط بلا راعٍ ولا لغات ولا صلاحيات.
+  // الإخفاء إلغاء تنشيط لا حذف: الجلسة والبيانات تبقى للإظهار السهل.
+  function internetVersionVisible(raw) { return raw === true || raw === '1' || raw === 'true'; }
+  var INTERNET_ROUTES = ['sync', 'members', 'messages', 'approvals'];
   function routeLang(member, route) {
     return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? memberLang(member) : 'ar';
   }
@@ -2567,6 +2572,8 @@
     SHEPHERD_WIPE_KEYS: SHEPHERD_WIPE_KEYS,
     SHEPHERD_WIPE_STORES: SHEPHERD_WIPE_STORES,
     routeLang: routeLang,
+    internetVersionVisible: internetVersionVisible,
+    INTERNET_ROUTES: INTERNET_ROUTES,
     isNewbornInsert: isNewbornInsert,
     normalizeMessages: normalizeMessages,
     normalizeApprovals: normalizeApprovals,
