@@ -238,6 +238,8 @@
     catch (e) { return false; }
   }
   async function forceCheck() {
+    // نسخة الإنترنت مخفية (الافتراضي): لا فحص خلفي إطلاقاً، واليدوي بقرار المالك
+    try { if (localStorage.getItem('mrahi_internet_version_visible') !== '1') return; } catch (e) { return; }
     if (!window.MRAH_TRIAL && !internetEnabled()) return;
     if (!window.MRAH_APK || navigator.onLine === false) return;
     await syncNativeVersion();
