@@ -1955,7 +1955,7 @@ test('تسجيل سهل 1.0.365: جوال وكلمة مرور فقط، اشتر�
   assert.equal(L.normalizeLiveMember({ subscription_number: '102', role: 'shepherd' }).client_number, '102');
   assert.match(app, /ترحيل 1\.0\.371/);
   assert.match(app, /رقمك الاحتياطي لاسترجاع كلمة المرور/);
-  assert.match(app, /مربوط بالنت/);
+  assert.match(app, /أنت الآن متصل بالإنترنت/);
   assert.match(app, /وارد الراعي/);
   assert.match(app, /beepAlert/);
   assert.match(app, /mrahi_seen_inbox/);
