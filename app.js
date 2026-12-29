@@ -355,7 +355,16 @@ function setRouteLang(lang) {
   _textPairs = null;
 }
 const shepherdLangLabel = (lang) => (MrahiLogic.SHEPHERD_LANGS.find(x => x.k === lang) || {}).label || 'বাংলা';
+function internetControlAllowed() {
+  // لا يظهر التحكم لأي أحد أُرسلت له النسخة؛ فقط مالك النظام 101 أو
+  // عميل فتحه مالك النظام برقم اشتراكه (علم خادمي في عضويته المحفوظة).
+  try {
+    const m = (typeof _liveMe !== 'undefined' && _liveMe) || storedLiveMember();
+    return MrahiLogic.internetControlAllowed(m);
+  } catch (e) { return false; }
+}
 function internetVersionVisible() {
+  if (!internetControlAllowed()) return false;
   try { return MrahiLogic.internetVersionVisible(localStorage.getItem('mrahi_internet_version_visible')); }
   catch (e) { return false; } // الافتراضي مخفي: جهاز فقط
 }
@@ -1052,6 +1061,52 @@ function bellAddModal() {
 }
 
 /* ===== طبقة البيانات ===== */
+// ترحيل آمن عند أول فتح فوق نسخة قديمة (قرار مالك 2026-12-29): الحقول
+// الناقصة مثل الرقم تُضاف فارغة/آمنة والأسماء القديمة تُرقّى، بلا حذف
+// أو ضياع؛ نسخة قبل الترحيل وعدّادات قبل/بعد وتقرير عربي، وفشل بلا مسح.
+async function migrateLocalDataOnce() {
+  let done = 0;
+  try { done = parseInt(localStorage.getItem('mrahi_local_schema_version') || '0', 10) || 0; } catch (e) {}
+  if (done >= MrahiLogic.LOCAL_SCHEMA_VERSION) return null;
+  const input = {};
+  ['animals','matings','pregnancies','births','vaccineTypes','vaccinations','treatments','treatmentTypes','expenses','medstock','types','notes','tips']
+    .forEach(k => { input[k] = C[k] || []; });
+  const { tables, report } = MrahiLogic.migrateLocalTables(input);
+  if (!report.ok) throw new Error('تعذّر ترحيل البيانات القديمة: اختلفت العدّادات قبل الترحيل وبعده — لم يُحذف شيء');
+  if (report.changedRecords > 0) {
+    const snap = snapshot('pre-migration');
+    const filename = 'حلالي-قبل-الترحيل-' + stamp() + '.json';
+    snap.backupFile = filename;
+    let backed = false;
+    if (await sfGetFolder()) backed = (await saveBackupExternal(filename, JSON.stringify(snap, null, 2), false)).ok;
+    if (!backed) {
+      const ins = await sb.from('mrahi_backups').insert({ label: 'تلقائية قبل ترحيل البيانات القديمة ' + fmtDateTime(new Date().toISOString()), payload: snap, animals_count: C.animals.length });
+      if (ins.error) throw new Error('تعذّرت نسخة قبل الترحيل — لم تُرحَّل البيانات ولم يُحذف شيء');
+    }
+    const storeOf = k => TABLES[k] || ({ notes: 'mrahi_notes', tips: 'mrahi_tips' })[k];
+    for (const key of Object.keys(tables)) {
+      if (!Array.isArray(tables[key]) || !storeOf(key)) continue;
+      for (let i = 0; i < tables[key].length; i++) {
+        if (JSON.stringify(tables[key][i]) === JSON.stringify(input[key][i])) continue;
+        const rec = tables[key][i];
+        if (rec.id == null) throw new Error('سجل قديم بلا رقم داخلي في ' + key + ' — لم يُحذف شيء');
+        const upd = await sb.from(storeOf(key)).update(rec).eq('id', rec.id);
+        if (upd.error) throw new Error('تعذّر ترحيل سجل في ' + key + ': ' + (upd.error.message || upd.error) + ' — نسخة قبل الترحيل محفوظة ولم يُحذف شيء');
+      }
+      const check = await sb.from(storeOf(key)).select('*');
+      if (check.error || (check.data || []).length !== report.countsBefore[key])
+        throw new Error('اختلف عدد ' + key + ' بعد الترحيل — نسخة قبل الترحيل محفوظة');
+    }
+  }
+  Object.keys(tables).forEach(k => { if (Array.isArray(tables[k])) C[k] = tables[k]; });
+  try {
+    localStorage.setItem('mrahi_local_schema_version', String(MrahiLogic.LOCAL_SCHEMA_VERSION));
+    localStorage.setItem('mrahi_last_migration_report', JSON.stringify({ at: new Date().toISOString(), ...report }));
+  } catch (e) {}
+  if (report.changedRecords > 0)
+    toast('رُحّلت بياناتك القديمة بلا ضياع ✅ ' + report.totalBefore + ' سجل قبل و' + report.totalAfter + ' بعد، أُضيف ' + report.addedFields + ' حقل ناقص ورُقّي ' + report.upgraded + ' اسم قديم', 7000);
+  return report;
+}
 async function loadAll() {
   const keys = Object.keys(TABLES);
   const results = await Promise.all(keys.map(k => sb.from(TABLES[k]).select('*')));
@@ -1066,6 +1121,7 @@ async function loadAll() {
     C.types = tr.error ? [] : (tr.data || []);
     if (C.types.length) TYPES = C.types.slice().sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(t => ({ k: t.key, ar: t.ar, gest: t.gest, puberty: t.puberty, weaning: t.weaning }));
   } catch (e) { /* تجاهل */ }
+  await migrateLocalDataOnce();
   await migratePensToIds(); // ترحيل الحظائر من الاعتماد على الاسم إلى رقم داخلي ثابت (مرة واحدة)
   _internalWrite++;
   try {
@@ -1924,11 +1980,13 @@ function render() {
   const { name, arg } = parseHash();
   const cur = currentMember();
   refreshHeaderMenus();
-  if (!internetVersionVisible() && MrahiLogic.INTERNET_ROUTES.includes(name)) {
-    // مخفية = ملغاة التنشيط: لا حساب نت ولا راعٍ ولا مراسلة ولا اعتماد
+  if ((name === 'internetversion' && !internetControlAllowed())
+      || (!internetVersionVisible() && MrahiLogic.INTERNET_ROUTES.includes(name))) {
+    // بلا فتح من مالك النظام لا تحكم ولا طريق ذاتي؛ والمخفية ملغاة التنشيط
     setRouteLang('ar');
-    if (location.hash !== '#/internetversion') setHash('#/internetversion');
-    if (name !== 'internetversion') return;
+    const dest = internetControlAllowed() ? '#/internetversion' : '#/home';
+    if (location.hash !== dest) setHash(dest);
+    if (name !== 'internetversion' || !internetControlAllowed()) return;
   }
   if (cur.role === 'shepherd' && !menuVisibilityNow().manager && !MrahiLogic.shepherdRouteAllowed(name)) {
     // أونلاين فقط: لوحة النت وحدها؛ لا شاشات قاعدة محلية عند الراعي
@@ -5496,9 +5554,9 @@ function settingsMenuCats() {
   const I = (cond, label, hash, kw) => cond ? [label, hash, kw || ''] : null;
   const net = internetVersionVisible();
   return [
-    { key: 'internetversion', title: '🌐 نسخة الإنترنت', items: [
+    ...(internetControlAllowed() ? [{ key: 'internetversion', title: '🌐 نسخة الإنترنت', items: [
       I(true, net ? '🙈 إخفاء نسخة الإنترنت (ظاهرة الآن)' : '👁️ إظهار نسخة الإنترنت (مخفية الآن)', '#/internetversion', 'نسخة الانترنت اخفاء اظهار راعي نت تفعيل الغاء تنشيط'),
-    ].filter(Boolean) },
+    ].filter(Boolean) }] : []),
     { key: 'security', title: net ? '👤 الحساب والأعضاء والصلاحيات' : '👤 الحساب والتحكم', items: [
       I(net, '🌐 حساب الإنترنت والتسجيل وتحديث البيانات', '#/sync', 'انترنت تسجيل حساب عميل تحديث حلال مزامنة دلتا'),
       I(net && can('animals', 'admin'), '👥 الأعضاء والصلاحيات', '#/members', 'عضو راعي مشرف صلاحيات'),
@@ -7865,6 +7923,7 @@ function storeLiveMember(member, phone) {
   try { localStorage.setItem('mrahi_live_member', JSON.stringify({
     client_number: String(member.client_number || ''), role: String(member.role || ''),
     lang: String(member.lang || ''), username: String(member.username || phone || ''),
+    internet_control_enabled: member.internet_control_enabled === true,
     phone: phone || (storedLiveMember() || {}).phone || '' })); } catch (e) {}
 }
 // وضع الراعي أونلاين فقط (قرار مالك 2026-12-29): لا قاعدة حلال محلية
@@ -8027,7 +8086,8 @@ function persistLiveSession() {
       access_token: _liveJwt, refresh_token: _liveRefresh,
       access_expires_at: _liveAccessExpiresAt,
       member: _liveMe ? { client_number: _liveMe.client_number || '', role: _liveMe.role || '',
-        username: _liveMe.username || '', lang: _liveMe.lang || '' } : null }));
+        username: _liveMe.username || '', lang: _liveMe.lang || '',
+        internet_control_enabled: _liveMe.internet_control_enabled === true } : null }));
   } catch (e) {}
 }
 function clearLiveSession() {
@@ -8047,7 +8107,8 @@ function restoreLiveSession() {
   } catch (e) { return false; }
 }
 async function refreshLiveSession() {
-  if (!internetVersionVisible()) return false; // لا تجديد/فحص خلفي وهي مخفية، والجلسة محفوظة
+  // جلسة محفوظة تُفحص مرة لمعرفة هل فتح مالك النظام التحكم برقم الاشتراك؛
+  // بلا جلسة لا فحص ولا تحكم، والمخفية بلا وارد أو مزامنة خلفية.
   if (_sessionRefreshPromise) return _sessionRefreshPromise;
   if (!_liveRefresh) return false;
   _sessionRefreshPromise = (async () => {
@@ -8064,8 +8125,13 @@ async function refreshLiveSession() {
       const member = MrahiLogic.normalizeLiveMember(r.data);
       if (member && (member.client_number || member.role)) { _liveMe = member; storeLiveMember(member); }
       persistLiveSession();
-      if (_liveMe) { syncLocalMemberFromLive(_liveMe); refreshHeaderMenus(); }
-      startInboxWatch();
+      if (!internetControlAllowed()) {
+        try { localStorage.setItem('mrahi_internet_version_visible', '0'); } catch (e) {}
+        stopInboxWatch(); applyCurrentMember(); buildNav(); refreshHeaderMenus();
+        return true;
+      }
+      if (_liveMe && internetVersionVisible()) { syncLocalMemberFromLive(_liveMe); refreshHeaderMenus(); startInboxWatch(); }
+      else { applyCurrentMember(); buildNav(); refreshHeaderMenus(); }
       return true;
     } catch (e) {
       // إيقاف/انتهاء أمني فقط ينهي الجلسة؛ انقطاع النت يبقيها محفوظة
@@ -8511,6 +8577,25 @@ function screenInternetVersion() {
         ? '<button class="btn" id="netHide">🙈 إخفاء نسخة الإنترنت وإلغاء تنشيطها</button>'
         : '<button class="btn" id="netShow">👁️ إظهار نسخة الإنترنت وتنشيطها</button>'}
     </div></div>`;
+  if (Number((storedLiveMember() || {}).client_number) === 101) {
+    view().insertAdjacentHTML('beforeend', `<div class="card" data-no-texts="1">
+      <div class="li-title">🔑 فتح نسخة الإنترنت لعميل برقم الاشتراك</div>
+      <div class="li-sub">التحكم لا يظهر لأي عميل أُرسلت له النسخة حتى تفتحه أنت برقم اشتراكه؛ وإغلاقك يخفيه ويلغي تنشيطه عنده بلا حذف بياناته.</div>
+      <div class="field"><label>رقم اشتراك العميل</label><input class="input" id="netClientSub" dir="ltr" inputmode="numeric" placeholder="102"></div>
+      <div class="btn-row"><button class="btn" id="netClientOpen">فتح له</button><button class="btn outline" id="netClientClose">إغلاق عنه</button></div>
+    </div>`);
+    const setClient = async (enabled) => {
+      const sub = parseInt(asciiDigits(val('netClientSub')), 10);
+      if (!sub || sub < 102) { toast('اكتب رقم اشتراك العميل (102 فأعلى)'); return; }
+      try {
+        await ensureLiveSession();
+        await hlalyApi.request(loadSyncSettings(), 'PATCH', '/admin/internet-control', { subscription_number: sub, enabled });
+        toast(enabled ? 'فُتحت نسخة الإنترنت للعميل ' + sub + ' ✅' : 'أُغلقت نسخة الإنترنت عن العميل ' + sub + ' وأُلغي تنشيطها عنده');
+      } catch (e) { toast(authFailAr(e)); }
+    };
+    document.getElementById('netClientOpen').addEventListener('click', () => setClient(true));
+    document.getElementById('netClientClose').addEventListener('click', () => setClient(false));
+  }
   const hide = document.getElementById('netHide');
   if (hide) hide.addEventListener('click', () => setInternetVersionVisible(false));
   const show = document.getElementById('netShow');
@@ -9037,8 +9122,8 @@ async function startLocalMode() {
   window.MRAH_LOCAL = true;
   bindAdsConnectionListeners();
   bindConnectionListeners();
+  restoreLiveSession(); // جلسة سابقة فقط لفحص فتح التحكم برقم الاشتراك
   const _netVisible = internetVersionVisible();
-  if (_netVisible) restoreLiveSession(); // مخفية: الجلسة محفوظة بلا تنشيط ولا فحص
   sb = window.createMrahLocalClient();
   const _storedLive = _netVisible && (typeof storedLiveMember === 'function') ? storedLiveMember() : null;
   const _m = _storedLive ? syncLocalMemberFromLive(_storedLive) : applyCurrentMember();
@@ -9055,8 +9140,8 @@ async function startLocalMode() {
   }
   buildNav();
   // تجديد صامت عند الفتح إن انتهى access؛ بلا طلب دخول وبلا حجب الشاشة
-  if (_netVisible && _liveRefresh && loadSyncSettings().enabled) {
-    ensureLiveSession().then(ok => { if (ok) { startInboxWatch(); render(); } }).catch(() => {});
+  if (_liveRefresh && loadSyncSettings().enabled) {
+    ensureLiveSession().then(ok => { if (ok) { if (internetVersionVisible()) startInboxWatch(); render(); } }).catch(() => {});
   } else if (_netVisible && _liveJwt && loadSyncSettings().enabled) startInboxWatch();
   showLoading(false);
   if (!location.hash) location.hash = '#/home';
