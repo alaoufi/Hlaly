@@ -1994,13 +1994,12 @@ test('الخدمات والعمليات ظاهرة للمالك والمشرف �
     const v = L.menuVisibility(local, live);
     assert.equal(v.quick, true, local + '/' + live);
     assert.equal(v.settings, true, local + '/' + live);
-    assert.equal(v.homeServices, true, local + '/' + live);
   }
   assert.deepEqual(L.menuVisibility('shepherd', 'shepherd'),
-    { manager: false, quick: false, settings: false, homeServices: false, shepherdLimited: true });
+    { manager: false, quick: false, settings: false, shepherdLimited: true });
   assert.equal(L.menuVisibility('shepherd', '').quick, false);
-  // مدخل صريح في الرئيسية يفتح ⋮، ولا تكرار له داخل ☰ الإدارية، والهيدر يُحدّث عند كل رسم/دخول
-  assert.equal((app.match(/data-go="#\/quick"/g) || []).length, 1);
+  // لا بطاقة خدمات في الرئيسية (قرار مالك 2026-12-29)؛ إدارة الحلال في ⋮ فقط، والهيدر يُحدّث عند كل رسم/دخول
+  assert.equal((app.match(/data-go="#\/quick"/g) || []).length, 0);
   assert.match(app, /refreshHeaderMenus\(\);\n  if \(cur\.role === 'shepherd'/);
   assert.match(app, /syncLocalMemberFromLive\(_liveMe\)/);
   assert.match(app, /syncLocalMemberFromLive\(_storedLive\)/);
@@ -2059,6 +2058,23 @@ test('ترتيب الرئيسية والقائمتين 1.0.377: الحساب أ�
   assert.equal(L.menuVisibility('owner', '').quick, true);
 });
 
+
+test('الرئيسية بلا بطاقة خدمات ومربعات ملونة 1.0.378', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const css = fs.readFileSync(__dirname + '/../app.css', 'utf8');
+  const home = app.slice(app.indexOf('function screenHome()'), app.indexOf('/* ===== النصائح والمعلومات ===== */'));
+  assert.ok(!home.includes('⋮ الخدمات والعمليات</div>'), 'no services card on home');
+  assert.ok(!home.includes('data-go="#/quick"'), 'home does not link services card');
+  assert.match(app, /quickBtn.*#\/quick/, 'services stay in three dots');
+  for (const cls of ['blue','pink','lavender','amber','mint','sand','teal']) {
+    assert.ok(home.includes("'" + cls + "'"), cls + ' used on home');
+    assert.match(css, new RegExp('\\.stat\\.' + cls + ' \\{ background: #[0-9A-Fa-f]{6}; \\}'), cls + ' pastel');
+  }
+  assert.match(home, /bornM \? stat\('data-born="male"'/);
+  assert.match(home, /forSale \? stat\('data-sale="1"'/);
+  assert.match(home, /dead \? stat\('data-sfilter="dead"'/);
+});
 
 test('كلمة مرور الحساب ٤ أرقام فقط أيّ خانات وصفحة بسيطة 1.0.370', () => {
   const fs = require('node:fs');
