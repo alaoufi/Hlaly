@@ -2001,7 +2001,7 @@ test('الخدمات والعمليات ظاهرة للمالك والمشرف �
   assert.equal(L.menuVisibility('shepherd', '').quick, false);
   // لا بطاقة خدمات في الرئيسية (قرار مالك 2026-12-29)؛ إدارة الحلال في ⋮ فقط، والهيدر يُحدّث عند كل رسم/دخول
   assert.equal((app.match(/data-go="#\/quick"/g) || []).length, 0);
-  assert.match(app, /refreshHeaderMenus\(\);\n  if \(cur\.role === 'shepherd'/);
+  assert.match(app, /refreshHeaderMenus\(\);[\s\S]*?if \(cur\.role === 'shepherd'/);
   assert.match(app, /syncLocalMemberFromLive\(_liveMe\)/);
   assert.match(app, /syncLocalMemberFromLive\(_storedLive\)/);
   assert.match(app, /quickMenuCats\(\)/);
@@ -2044,7 +2044,7 @@ test('ترتيب الرئيسية والقائمتين 1.0.377: الحساب أ�
   const home = app.slice(app.indexOf('function screenHome()'), app.indexOf('/* ===== النصائح والمعلومات ===== */'));
   // معلومات الحساب/الاتصال ليست في الرئيسية، وأعلى ☰ فقط لا ⋮
   assert.ok(!home.includes('subscriptionBannerHtml()'), 'no account banner on home');
-  assert.match(app, /menuKey === 'settings' \? subscriptionBannerHtml\(\) : ''/);
+  assert.match(app, /menuKey === 'settings' && internetVersionVisible\(\) \? subscriptionBannerHtml\(\) : ''/);
   // الراعي بلا ☰: حالته أعلى لوحة الراعي في sync
   assert.match(app, /isShepherdLive \? subscriptionBannerHtml\(\) : ''/);
   // البطاقات الثلاث تحت (بعد بحث/ولادات جديدة) وبألوانها، وكل فارغة مخفية
@@ -2214,5 +2214,46 @@ test('تحديث داخلي للتجريبية مالك وراعٍ 1.0.381 بل�
   // سير التجريبية ينشر version.json يشير للأصل الثابت
   assert.match(wf, /releases\/download\/apk-trial\/hlaly-trial\.apk/);
   assert.match(wf, /^\s+version\.json$/m);
-  assert.match(wf, /1\.0\.381/);
+  assert.match(wf, /1\.0\.382/);
+});
+
+
+test('نسخة الإنترنت إخفاء/إظهار افتراضي مخفي 1.0.382', () => {
+  const fs = require('node:fs');
+  const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+  const upd = fs.readFileSync(__dirname + '/../updater.js', 'utf8');
+  // الافتراضي مخفي، والإظهار صريح فقط
+  for (const raw of [null, undefined, '', '0', 'false', 0]) assert.equal(L.internetVersionVisible(raw), false, String(raw));
+  for (const raw of ['1', 'true', true]) assert.equal(L.internetVersionVisible(raw), true, String(raw));
+  assert.deepEqual(L.INTERNET_ROUTES, ['sync', 'members', 'messages', 'approvals']);
+  // تبويب/قسم باسمها فيه إخفاء/إظهار
+  assert.match(app, /title: '🌐 نسخة الإنترنت'/);
+  assert.match(app, /إخفاء نسخة الإنترنت \(ظاهرة الآن\)/);
+  assert.match(app, /إظهار نسخة الإنترنت \(مخفية الآن\)/);
+  assert.match(app, /function screenInternetVersion\(\)/);
+  assert.match(app, /id="netHide"/); assert.match(app, /id="netShow"/);
+  // مخفية: جهاز فقط مالك بلا لغات/صلاحيات، ومسارات النت محجوبة، وبنودها غائبة
+  assert.match(app, /if \(!internetVersionVisible\(\)\) return ownerMember\(\);/);
+  assert.match(app, /INTERNET_ROUTES\.includes\(name\)/);
+  assert.match(app, /I\(net, '🌐 حساب الإنترنت/);
+  assert.match(app, /I\(net && can\('animals', 'admin'\), '👥 الأعضاء والصلاحيات'/);
+  assert.match(app, /I\(net, '💬 مراسلة الأعضاء'/);
+  assert.match(app, /I\(net && isAdmin\(\), '✅ طلبات الاعتماد'/);
+  assert.match(app, /internetVersionVisible\(\) \? langCard : ''/);
+  assert.match(app, /menuKey === 'settings' && internetVersionVisible\(\) \? subscriptionBannerHtml/);
+  // إلغاء تنشيط: مؤقت وارد يقف، لا فحص وارد/جلسة/تحديث خلفي، بلا حذف جلسة محفوظة
+  assert.match(app, /function stopInboxWatch\(\)/);
+  assert.match(app, /async function checkInboxAlerts\(\) \{\s+if \(!internetVersionVisible\(\)\) return;/);
+  assert.match(app, /async function refreshLiveSession\(\) \{\s+if \(!internetVersionVisible\(\)\) return false;/);
+  assert.match(upd, /mrahi_internet_version_visible'\) !== '1'\) return;/);
+  const hideFn = app.slice(app.indexOf('async function setInternetVersionVisible'), app.indexOf('function screenInternetVersion'));
+  assert.ok(!hideFn.includes("removeItem('mrahi_live_session')"), 'session preserved on hide');
+  assert.ok(!hideFn.includes("removeItem('mrahi_live_member')"), 'account preserved on hide');
+  assert.match(hideFn, /stopInboxWatch\(\)/);
+  // إظهار: تنشيط سهل بجلسة محفوظة وعودة الوارد
+  assert.match(hideFn, /restoreLiveSession\(\)/);
+  assert.match(hideFn, /startInboxWatch\(\)/);
+  // إقلاع مخفي: لا استعادة جلسة ولا راعٍ يمسح/يحجب بيانات الجهاز
+  assert.match(app, /if \(_netVisible\) restoreLiveSession\(\)/);
+  assert.match(app, /const _storedLive = _netVisible &&/);
 });
