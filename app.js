@@ -5375,7 +5375,11 @@ function menuGoHandler(h) {
   if (h === '__feedback') { const v = window.MRAH_VERSION || ''; const subj = encodeURIComponent('ملاحظات حلالي' + (v ? ' — نسخة ' + v : '')); const body = encodeURIComponent('اكتب ملاحظتك أو اقتراحك هنا:\n\n\n——————\nنسخة التطبيق: ' + v); location.href = 'mailto:alaoufi@gmail.com?subject=' + subj + '&body=' + body; return; }
   setHash(h);
 }
-// عارض عام لقائمة مسطّحة مفتوحة دائماً (بلا طيّ ولا تداخل) مع بحث نصّي فوري — يشترك بينه ⋮ و☰
+// حالة طيّ أقسام القائمتين محفوظة محلياً على الجهاز (قرار مالك 2026-12-29:
+// كل قسم يتمدد وينكمش بالضغط على عنوانه)
+function loadMenuSections() { try { const v = JSON.parse(localStorage.getItem('mrahi_menu_sections')); return (v && typeof v === 'object') ? v : {}; } catch (e) { return {}; } }
+function saveMenuSections(state) { try { localStorage.setItem('mrahi_menu_sections', JSON.stringify(state || {})); } catch (e) {} }
+// عارض عام لقائمتي ⋮ و☰: عنوان كل قسم زر بسهم يتمدد وينكمش، مع بحث نصّي فوري
 function renderMenuScreen(menuKey, cats, extraHtml, searchCats) {
   extraHtml = extraHtml || '';
   // قرار مالك 2026-12-29: معلومات الحساب وحالة الاتصال أعلى ☰ الإدارية فقط،
@@ -5388,19 +5392,46 @@ function renderMenuScreen(menuKey, cats, extraHtml, searchCats) {
     const q = (menuSearch[menuKey] || '').trim();
     if (q) {
       // بحث واحد يغطي كل خدمات التطبيق (القائمتين + بنود إعدادات الحظيرة الفرعية)
-      // مهما كانت القائمة المفتوحة — فلا يحتاج المستخدم معرفة مكان الخدمة مسبقاً
+      // مهما كانت القائمة المفتوحة — فلا يحتاج المستخدم معرفة مكان الخدمة مسبقاً.
+      // القسم المطابق يُفتح ويُحفظ مفتوحاً، ونتيجته مبرزة.
       const matches = MrahiLogic.searchMenuItems(searchCats || cats, q);
-      body.innerHTML = matches.length
-        ? matches.map(([l, h, ct]) => `<div class="card click menu-row" data-go="${h}"><div class="li-title">${l}</div><div class="li-sub muted">${ct}</div><span class="menu-arrow">‹</span></div>`).join('')
-        : '<div class="muted" style="padding:12px 4px">لا توجد نتائج مطابقة.</div>';
+      if (matches.length) {
+        const state = loadMenuSections();
+        let changed = false;
+        cats.forEach(c => {
+          if (matches.some(m => m[2] === c.title) && state[menuKey + ':' + c.key] !== true) { state[menuKey + ':' + c.key] = true; changed = true; }
+        });
+        if (changed) saveMenuSections(state);
+        const groups = [];
+        matches.forEach(m => {
+          let g = groups.find(x => x.title === m[2]);
+          if (!g) { g = { title: m[2], key: m[3], items: [] }; groups.push(g); }
+          g.items.push(m);
+        });
+        body.innerHTML = groups.map(g => {
+          const bg = MENU_BG[g.key] || 'var(--card)';
+          return `<div class="menu-section" style="background:${bg}"><span>${g.title}</span><span class="menu-count">${g.items.length} بند</span><span class="menu-chevron">▾</span></div>`
+            + g.items.map(([l, h]) => `<div class="card click menu-row menu-hit" data-go="${h}"><div class="li-title">${l}</div><span class="menu-arrow">‹</span></div>`).join('');
+        }).join('');
+      } else {
+        body.innerHTML = '<div class="muted" style="padding:12px 4px">لا توجد نتائج مطابقة.</div>';
+      }
     } else {
-      // كل الأقسام ظاهرة، كل بند ظاهر بلا حاجة لفتح قسم — مرنة وسريعة
+      // عنوان كل قسم زر بسهم: يتمدد وينكمش بالضغط، وحالته محفوظة محلياً.
+      // الافتراضي أول قسم مفتوح وبقيتها منكمشة حتى يغيّرها المستخدم.
       const visible = cats.filter(c => c.items.length);
-      body.innerHTML = visible.map(c => {
+      const state = loadMenuSections();
+      body.innerHTML = visible.map((c, idx) => {
         const bg = MENU_BG[c.key] || 'var(--card)';
-        return `<div class="menu-section" style="background:${bg}"><span>${c.title}</span><span class="menu-count">${c.items.length} بند</span></div>`
-          + c.items.map(([l, h]) => `<div class="card click menu-row" data-go="${h}"><div class="li-title">${l}</div><span class="menu-arrow">‹</span></div>`).join('');
+        const id = menuKey + ':' + c.key;
+        const open = MrahiLogic.menuSectionOpen(state, id, idx === 0);
+        return `<button type="button" class="menu-section menu-toggle" style="background:${bg}" data-section="${id}" data-default-open="${idx === 0 ? '1' : '0'}" aria-expanded="${open ? 'true' : 'false'}"><span>${c.title}</span><span class="menu-count">${c.items.length} بند</span><span class="menu-chevron">▾</span></button>`
+          + (open ? c.items.map(([l, h]) => `<div class="card click menu-row" data-go="${h}"><div class="li-title">${l}</div><span class="menu-arrow">‹</span></div>`).join('') : '');
       }).join('');
+      body.querySelectorAll('[data-section]').forEach(b => b.addEventListener('click', () => {
+        saveMenuSections(MrahiLogic.toggleMenuSection(loadMenuSections(), b.dataset.section, b.dataset.defaultOpen === '1'));
+        renderBody();
+      }));
     }
     body.querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => menuGoHandler(c.dataset.go)));
   };
