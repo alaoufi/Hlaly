@@ -355,6 +355,7 @@ function setRouteLang(lang) {
   _textPairs = null;
 }
 const shepherdLangLabel = (lang) => (MrahiLogic.SHEPHERD_LANGS.find(x => x.k === lang) || {}).label || 'বাংলা';
+let _internetLoginEntry = false;
 function internetControlAllowed() {
   // لا يظهر التحكم لأي أحد أُرسلت له النسخة؛ فقط مالك النظام 101 أو
   // عميل فتحه مالك النظام برقم اشتراكه (علم خادمي في عضويته المحفوظة).
@@ -1288,7 +1289,7 @@ function treatmentRowFromJson(t) {
     treats: t.treats || '', notes: t.notes || '', source: t.source || '' };
 }
 // تحديث مكتبة الأدوية واللقاحات من الإنترنت (إن توفّر) — يضيف الناقص ويحدّث البيانات المُسندة
-const LIBRARY_JSON_URL = 'https://github.com/alaoufi/marahi/releases/download/apk-latest/library.json';
+const LIBRARY_JSON_URL = 'https://github.com/alaoufi/Hlaly/releases/download/apk-latest/library.json';
 async function fetchLibraryJson() {
   try {
     const P = window.Capacitor && window.Capacitor.Plugins;
@@ -1981,7 +1982,8 @@ function render() {
   const cur = currentMember();
   refreshHeaderMenus();
   if ((name === 'internetversion' && !internetControlAllowed())
-      || (!internetVersionVisible() && MrahiLogic.INTERNET_ROUTES.includes(name))) {
+      || (!internetVersionVisible() && MrahiLogic.INTERNET_ROUTES.includes(name)
+          && !(name === 'sync' && _internetLoginEntry))) {
     // بلا فتح من مالك النظام لا تحكم ولا طريق ذاتي؛ والمخفية ملغاة التنشيط
     setRouteLang('ar');
     const dest = internetControlAllowed() ? '#/internetversion' : '#/home';
@@ -5614,7 +5616,7 @@ function screenSettingsMenu() {
   const ver = window.MRAH_VERSION ? ` • نسخة ${window.MRAH_VERSION}` : '';
   const footer = `<div class="muted" style="text-align:center;margin-top:18px;font-size:.85rem">
     <div style="font-weight:700;color:var(--green)">✨ التسهيل · الحفظ · التخطيط</div>
-    حلالي — تطبيق محلّي • بياناتك على جهازك${ver}</div>`;
+    حلالي — تطبيق محلّي • بياناتك على جهازك<span id="versionEntry" title="نسخة التطبيق">${ver}</span></div>`;
   const trialCard = window.MRAH_TRIAL ? `<div class="card" data-no-texts="1" style="background:#fff8e1;border:1px solid #e0a800"><div class="li-title">🧪 نسخة تجريبية بجانب الحالية</div><div class="li-sub">معرّف مستقل وبيانات مستقلة — لا تمس التطبيق الحالي. استورد نسختك الاحتياطية الحقيقية من «النسخ الاحتياطي»، وخيار الإنترنت مغلق افتراضياً.</div></div>` : '';
   const langCard = `<div class="card" data-no-texts="1"><div class="li-title">👤 العضو الحالي: ${esc(currentMember().name)}</div>
     <div class="li-sub">الإدارة عربي فقط. لغة الراعي (हिन्दी/አማርኛ/اردو/Soomaali/বাংলا) له وحده في اطلاع الحظيرة وإضافة مولود وملاحظاته ورسائله.</div>
@@ -5623,6 +5625,24 @@ function screenSettingsMenu() {
   renderMenuScreen('settings', cats, trialCard + (internetVersionVisible() ? langCard : '') + mapCard + topUpdate, allMenuCats());
   { const bo = document.getElementById('backOwner'); if (bo) bo.addEventListener('click', () => switchMember('owner')); }
   view().insertAdjacentHTML('beforeend', footer + adSlotHtml('settings'));
+  // مدخل دخول غير ظاهر: التحكم لا يظهر لأي عميل أُرسلت له النسخة،
+  // لكن مالك النظام 101 والعميل الذي فتحه له والراعي يحتاجون تسجيل
+  // دخول أول مرة على الأساسية. الضغط ٧ مرات على رقم النسخة يفتح
+  // شاشة الحساب فقط؛ الخادم وحده يقرر ظهور التحكم برقم الاشتراك.
+  const ve = document.getElementById('versionEntry');
+  if (ve) {
+    let taps = 0, tapTimer = null;
+    ve.addEventListener('click', async () => {
+      taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 2500);
+      if (taps < 7) return;
+      taps = 0; _internetLoginEntry = true;
+      restoreLiveSession();
+      if (_liveRefresh) { try { await refreshLiveSession(); } catch (e) {} }
+      if (internetControlAllowed()) { setHash('#/internetversion'); }
+      else setHash('#/sync');
+      render();
+    });
+  }
 }
 
 /* ===== خريطة التطبيق — دليل مرئي لكل شيء، مبنية من نفس تعريفات القوائم الفعلية فلا تنحرف عنها ===== */
@@ -6093,6 +6113,14 @@ async function applyRestorePayload(p) {
         BACKUP_SETTING_KEYS.forEach(k => { if (typeof p.settings[k] === 'string') { try { localStorage.setItem(k, p.settings[k]); } catch (e) {} } });
         // نسخة قديمة بلا أعضاء: مالك فقط وإدارة عربية، ولا لغة جهاز باقية من قبل الاستعادة
         try { localStorage.removeItem('mrahi_lang'); } catch (e) {}
+        // حقول النت الجديدة غائبة/قديمة: الاستعادة بصمت وطبيعياً، ونسخة
+        // الإنترنت ترجع مخفية ملغاة التنشيط بلا حذف جلسة أو حساب محفوظ.
+        try {
+          localStorage.setItem('mrahi_internet_version_visible', '0');
+          const ss = loadSyncSettings();
+          saveSyncSettings(Object.assign({}, ss, { enabled: false }));
+          stopInboxWatch();
+        } catch (e) {}
         ['mrahi_text_overrides_bn','mrahi_members_local','mrahi_current_member','mrahi_messages_local','mrahi_approval_requests','mrahi_owner_pin_hash'].forEach(k => { if (typeof p.settings[k] !== 'string') { try { localStorage.removeItem(k); } catch (e) {} } });
         // حالة قفل التعديل من النسخة نفسها: فتح دائم إن وُجد، ونسخة قديمة بلا المفتاح تعود مقفولة
         try { if (p.settings.mrahi_edit_unlock_permanent !== '1') localStorage.removeItem('mrahi_edit_unlock_permanent'); localStorage.removeItem('mrahi_edit_unlock_until'); } catch (e) {}
@@ -7790,7 +7818,7 @@ function rejectRequest(id) {
 /* ===== تحديث بيانات الإنترنت — دلتا يدوية فقط (قرار مالك 2026-12-28) =====
    قاعدة الجهاز هي الأصل. الخيار مغلق افتراضياً، ولا نداء شبكة إلا
    بضغط «تحديث بيانات الإنترنت» يدوياً. لا مفتاح قاعدة بيانات في
-   التطبيق مربوط بالAPI التجريبي الحي المنشور على Neon (53/53):
+   التطبيق مربوط بخدمة نسخة الإنترنت المنشورة على Neon:
    دخول Better Auth بجلسة JWT في الذاكرة فقط، رفع يدوي دلتا
    /sync/manual-update، اعتماد طلبات راعٍ، وتحديث جهاز فقط بإضافات
    معتمدة كل واحدة بتأكيدين. لا مفتاح قاعدة مخزناً هنا. إعدادات النت والمؤشر وسجل المطبَّق خاصة بالجهاز،
@@ -7801,8 +7829,8 @@ function loadSyncSettings() {
   let norm;
   try { norm = MrahiLogic.normalizeSyncSettings(localStorage.getItem('mrahi_sync_settings') || '{}'); }
   catch (e) { norm = MrahiLogic.normalizeSyncSettings(null); }
-  // العنوان مضمّن في بناء التجريبية (1.0.365): لا حقل يدوي، وأي عنوان مخزن قديم يُتجاهل
-  if (window.MRAH_TRIAL && window.MRAH_API_BASE) norm.baseUrl = window.MRAH_API_BASE;
+  // العنوان مضمّن في البناء: لا حقل يدوي، وأي عنوان مخزن قديم يُتجاهل
+  if (window.MRAH_API_BASE) norm.baseUrl = window.MRAH_API_BASE;
   return norm;
 }
 function saveSyncSettings(next) {
@@ -7826,7 +7854,7 @@ function syncCollections() {
   cols.approvals = loadApprovals();
   return cols;
 }
-// API التجريبي الحي المنشور (Neon Function + Better Auth، 53/53):
+// خدمة نسخة الإنترنت المنشورة (Neon Function + Better Auth):
 // دخول بريد/كلمة مرور ← جلسة ← JWT في الذاكرة فقط، بلا مفتاح قاعدة.
 let _liveJwt = '';
 let _liveRefresh = '';
@@ -8156,7 +8184,7 @@ function bindConnectionListeners() {
   window.addEventListener('offline', () => render());
 }
 const hlalyApi = {
-  base(settings) { return (window.MRAH_TRIAL && window.MRAH_API_BASE) || (settings && settings.baseUrl) || window.MRAH_API_BASE || ''; },
+  base(settings) { return window.MRAH_API_BASE || (settings && settings.baseUrl) || ''; },
   async accountCall(path, body) {
     authGuardCheck();
     enableInternetForAccount();
@@ -8492,7 +8520,7 @@ async function reviewServerApproval(approval, approve) {
 /* مواضع إعلان محاكاة فقط (هدف مالك 2026-12-28): تظهر إذا شبك الجهاز
    بالنت فقط، وإن لم يدخل النت لا تظهر ولا يوجد إعلان مخزّن — المحتوى
    يُبنى في الذاكرة لحظة العرض ويُزال عند الانقطاع. لا إعلانات حقيقية
-   ولا حساب ولا أي نداء شبكة إعلاني بالتجريبية؛ أي شبكة حقيقية لاحقاً
+   ولا حساب ولا أي نداء شبكة إعلاني بنسخة الإنترنت؛ أي شبكة حقيقية لاحقاً
    بقرار مالك وحساب وموافقة خصوصية قبلها. المواضع أسفل الرئيسية
    والإعدادات فقط فلا تعيق الحظيرة ولا الحفظ ولا القوائم والنماذج.
    إعداداتها خاصة بالجهاز ولا تدخل النسخ، ولا يُحفظ فيها محتوى إعلان. */
@@ -8640,7 +8668,7 @@ function screenSync() {
         <button type="button" class="btn sm ${_acctMode === 'shepherd' ? '' : 'outline'}" id="acct_mode_shepherd">🧑‍🌾 راعٍ</button>
       </div>
       ${_acctMode === 'owner' ? `
-      <div class="muted">رقم جوالك وكلمة مرور ٤ أرقام فقط — أيّ أربع خانات تقبلها. بلا بريد وبلا رقم تحقق وبلا أي حقل آخر. ينشأ رقم اشتراكك (يبدأ بـ101) تلقائياً ويظهر أعلى قائمة الثلاث شرطات ☰.</div>
+      <div class="muted">رقم جوالك وكلمة مرور ٤ أرقام فقط — أيّ أربع خانات تقبلها. بلا بريد وبلا رقم تحقق وبلا أي حقل آخر. ينشأ رقم اشتراكك تلقائياً ويظهر أعلى قائمة الثلاث شرطات ☰.</div>
       <div class="field"><label>رقم الجوال</label><input class="input" id="live_phone" dir="ltr" type="tel" autocomplete="username" placeholder="05xxxxxxxx" value="${esc(storedLivePhone())}"></div>
       <div class="field"><label>كلمة المرور (٤ أرقام فقط)</label><div style="display:flex;gap:6px"><input class="input" id="live_password" dir="ltr" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="••••" style="flex:1;text-align:center;letter-spacing:6px"><button type="button" class="btn sm outline" data-toggle-pass="live_password">إظهار</button></div></div>
       <div class="btn-row" style="flex-wrap:wrap">
@@ -8783,7 +8811,7 @@ function screenSync() {
       ${(_liveInbox.messages || []).slice(0, 20).map(m => `<div class="li-sub">رسالة: ${esc(m.translated_text || m.original_text || '')}</div>`).join('')}
     </div>` : ''}
     ${isShepherdLive ? '' : `<div class="card"><h3>كيف يعمل؟</h3>
-      <div class="muted">١) المالك: أنشئ حسابك بجوالك وكلمة مرور ٤ أرقام فقط وبلا رقم تحقق، فينشأ رقم اشتراكك (يبدأ بـ101) ودورك مالكاً تلقائياً، ويظهر لك رقم احتياطي (رقم اشتراكك + رقمين) مرة واحدة احفظه خارج الجوال. ٢) الراعي أول مرة فقط: رقم اشتراك المالك + اسم مستخدم (اسم أو جوال) + كلمة مرور ٤ خانات + لغته، فيصلك طلب انضمامه هنا لتعتمده أو ترفضه، وبعدها يدخل باسم مستخدمه وكلمة مروره فقط ويرى مرآة حلالك ويرسل مولوداً وملاحظة ورسالة فقط — بلا تعديل أو حذف أو إدارة أو مالية أو نسخ. زر «إرسال رابط التطبيق للراعي» في طلبات الانضمام وقائمة الرعاة يفتح مشاركة واتساب برسالة جاهزة بلغة الراعي فيها رابط تحميل التطبيق ورقم اشتراكك واسم مستخدمه وخطوات أول دخول، بلا كلمة مرور. ٣) لا ترى إلا حلالك ودخولك. ٤) زر التحديث يدوياً يرفع دلتا ما تغيّر من جهازك فقط، وطلب مولود الراعي ينتظر اعتمادك بتأكيدين، وكل إضافة وحدها بتأكيدين قبل تطبيقها محلياً مرة واحدة — لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.</div>
+      <div class="muted">١) المالك: أنشئ حسابك بجوالك وكلمة مرور ٤ أرقام فقط وبلا رقم تحقق، فينشأ رقم اشتراكك ودورك مالكاً تلقائياً، ويظهر لك رقم احتياطي (رقم اشتراكك + رقمين) مرة واحدة احفظه خارج الجوال. ٢) الراعي أول مرة فقط: رقم اشتراك المالك + اسم مستخدم (اسم أو جوال) + كلمة مرور ٤ خانات + لغته، فيصلك طلب انضمامه هنا لتعتمده أو ترفضه، وبعدها يدخل باسم مستخدمه وكلمة مروره فقط ويرى مرآة حلالك ويرسل مولوداً وملاحظة ورسالة فقط — بلا تعديل أو حذف أو إدارة أو مالية أو نسخ. زر «إرسال رابط التطبيق للراعي» في طلبات الانضمام وقائمة الرعاة يفتح مشاركة واتساب برسالة جاهزة بلغة الراعي فيها رابط تحميل التطبيق ورقم اشتراكك واسم مستخدمه وخطوات أول دخول، بلا كلمة مرور. ٣) لا ترى إلا حلالك ودخولك. ٤) زر التحديث يدوياً يرفع دلتا ما تغيّر من جهازك فقط، وطلب مولود الراعي ينتظر اعتمادك بتأكيدين، وكل إضافة وحدها بتأكيدين قبل تطبيقها محلياً مرة واحدة — لا جماعي ولا تلقائي، والرفض أو الإلغاء يبقي جهازك كما هو.</div>
     </div>`}`;
   const $ = id => document.getElementById(id);
   const val = id => ($(id) ? $(id).value.trim() : '');
@@ -8793,7 +8821,24 @@ function screenSync() {
       ? 'تم ✅ ' + (member.username || '') + ' — ' + MrahiLogic.shepherdText(member.lang || shLang, 'dashboard')
       : 'تم ✅ رقم الاشتراك ' + member.client_number + ' — الدور: ' + roleAr(member.role), 6500);
     _memberAdminStale = true; _shepherdMirrorStale = true;
-    screenSync();
+    if (member.role === 'shepherd') {
+      // الراعي أونلاين فقط: لوحته ظاهرة له وحده، بلا تحكم نسخة إنترنت.
+      try { localStorage.setItem('mrahi_internet_version_visible', '1'); } catch (e) {}
+      _internetLoginEntry = false; buildNav(); refreshHeaderMenus(); screenSync(); return;
+    }
+    if (internetControlAllowed()) {
+      // 101 أو عميل فتحه مالك النظام برقم اشتراكه: يظهر التحكم الآن،
+      // ونسخة الإنترنت نفسها تبقى مخفية حتى يضغط إظهار/تنشيط.
+      _internetLoginEntry = false; refreshHeaderMenus();
+      setHash('#/internetversion'); render(); return;
+    }
+    // عميل لم يُفتح له التحكم: جهاز فقط، لا تبويب ولا تنشيط، والجلسة
+    // محفوظة ليعرف التطبيق فتح مالك النظام له لاحقاً برقم اشتراكه.
+    try { localStorage.setItem('mrahi_internet_version_visible', '0'); } catch (e) {}
+    _internetLoginEntry = false; stopInboxWatch(); applyCurrentMember();
+    buildNav(); refreshHeaderMenus();
+    toast('رقم اشتراكك ' + member.client_number + ' — التطبيق يعمل على جهازك فقط الآن', 6500);
+    setHash('#/home'); render();
   };
   const validPin4 = pin => MrahiLogic.isValidPin4(pin);
   document.querySelectorAll('[data-toggle-pass]').forEach(btn => btn.addEventListener('click', () => {
