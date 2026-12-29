@@ -229,18 +229,24 @@
   window.mrahiCheckUpdate = manualCheck;
 
   // فحص صامت: عند الإقلاع وعند عودة التطبيق للواجهة — يُنبّه فقط ولا يحجب التطبيق أبداً
-  // خيار الإنترنت مغلق افتراضياً (2026-12-28): إنتاجياً لا فحص تلقائي إلا إن
-  // فعّله المالك. التجريبية تفحص نسختها عند الفتح دائماً (قرار مالك
-  // 2026-12-29، خاصة عند الراعي): فحص رقم نسخة فقط بلا أي بيانات،
-  // والتنبيه اختياري لا يحجب التطبيق ولا يقفل البيانات أبداً.
+  // نسخة الإنترنت مخفية افتراضياً: لا فحص خلفي لمالك الجهاز فقط.
+  // الراعي المسجل يفحص عند الفتح دائماً (قرار مالك 2026-12-29):
+  // فحص رقم نسخة فقط بلا أي بيانات، والتنبيه اختياري لا يحجب التطبيق.
   function internetEnabled() {
     try { var s = JSON.parse(localStorage.getItem('mrahi_sync_settings') || '{}'); return s.enabled === true; }
     catch (e) { return false; }
   }
   async function forceCheck() {
-    // نسخة الإنترنت مخفية (الافتراضي): لا فحص خلفي إطلاقاً، واليدوي بقرار المالك
-    try { if (localStorage.getItem('mrahi_internet_version_visible') !== '1') return; } catch (e) { return; }
-    if (!window.MRAH_TRIAL && !internetEnabled()) return;
+    // نسخة الإنترنت مخفية (الافتراضي): لا فحص خلفي لمالك الجهاز فقط،
+    // واليدوي بقراره. الراعي المسجل وحده يفحص دائماً ليعرف النسخة الجديدة.
+    var shepherd = false;
+    try {
+      var sess = JSON.parse(localStorage.getItem('mrahi_live_session') || 'null');
+      var mem = JSON.parse(localStorage.getItem('mrahi_live_member') || 'null');
+      shepherd = !!((sess && sess.member && sess.member.role === 'shepherd') || (mem && mem.role === 'shepherd'));
+    } catch (e) {}
+    try { if (!shepherd && localStorage.getItem('mrahi_internet_version_visible') !== '1') return; } catch (e) { return; }
+    if (!shepherd && !window.MRAH_TRIAL && !internetEnabled()) return;
     if (!window.MRAH_APK || navigator.onLine === false) return;
     await syncNativeVersion();
     try {
