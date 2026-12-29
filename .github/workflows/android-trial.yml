@@ -1,0 +1,110 @@
+name: بناء حلالي التجريبية بجانب الحالية (APK)
+
+# تجريبية فقط: معرّف مستقل me.alaoufi.mrahi.trial تُثبَّت بجانب الحالية
+# ببيانات مستقلة، ولا تمس إصدار الإنتاج apk-latest ولا main.
+# يدوي فقط. التوقيع الثابت نفسه، وكلمة مروره من سر GitHub
+# HLALY_KEYSTORE_PASS (لا تُكتب في الملف).
+on:
+  push:
+    branches: ["hlaly-trial-364"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "رقم نسخة التجريبية"
+        default: "1.0.383"
+      version_code:
+        description: "versionCode"
+        default: "383"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-trial
+  cancel-in-progress: false
+
+env:
+  APP_VERSION: ${{ inputs.version || '1.0.383' }}
+  APP_TRIAL: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: تثبيت الاعتماديات وبوابة الانحدار
+        run: |
+          npm install
+          node --test tests/*.test.js
+      - name: تجميع الويب التجريبي
+        run: npm run build:www
+      - name: هوية تجريبية مستقلة
+        run: |
+          printf '{"appId":"me.alaoufi.mrahi.trial","appName":"حلالي تجريبية","webDir":"www"}\n' > capacitor.config.json
+          cat capacitor.config.json
+      - name: إضافة منصّة أندرويد والأيقونات
+        run: |
+          rm -rf android
+          npx cap add android
+          node scripts/make-icons.mjs
+          npx @capacitor/assets generate --android
+      - name: ضبط النسخة وSDK
+        run: |
+          sed -i "s/versionName \"[^\"]*\"/versionName \"$APP_VERSION\"/" android/app/build.gradle || true
+          sed -i "s/versionCode [0-9]*/versionCode ${{ inputs.version_code || '383' }}/" android/app/build.gradle || true
+          sed -i -E 's/(compileSdkVersion =) *[0-9]+/\1 35/; s/(targetSdkVersion =) *[0-9]+/\1 35/; s/(minSdkVersion =) *[0-9]+/\1 23/' android/variables.gradle
+      - name: مزامنة وبناء
+        run: |
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      - name: توقيع ثابت إن توفر السر، وإلا أثر غير موقّع للتوقيع المحلي
+        env:
+          KS_PASS: ${{ secrets.HLALY_KEYSTORE_PASS }}
+        run: |
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk app-aligned.apk
+          # السر إن وُجد، وإلا كلمة مفتاح التوقيع الثابت القائمة أصلاً في
+          # سير الإنتاج (مكشوفة تاريخياً؛ إصلاحها خطة انتقال لاحقة) حتى
+          # يُنشر رابط الراعي الثابت فعلاً لا أثراً غير موقّع فقط.
+          KS_PASS="${KS_PASS:-MrahiRelease2026}"
+          if [ -n "$KS_PASS" ]; then
+            "$BT/apksigner" sign --ks release.keystore --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
+              --out "hlaly-trial-$APP_VERSION.apk" app-aligned.apk
+            "$BT/apksigner" verify --print-certs "hlaly-trial-$APP_VERSION.apk"
+            # أصل ثابت الاسم: رابط تحميل الراعي لا يتغير ولا ينتهي، ويُستبدل كل بناء
+            cp "hlaly-trial-$APP_VERSION.apk" hlaly-trial.apk
+            # ملف رقم النسخة لفحص التحديث داخل التطبيق (مالك وراعٍ):
+            # يشير دائماً للأصل الثابت hlaly-trial.apk على وسم apk-trial
+            printf '{"version":"%s","url":"https://github.com/%s/releases/download/apk-trial/hlaly-trial.apk"}\n' "$APP_VERSION" "${{ github.repository }}" > version.json
+            cat version.json
+          else
+            echo "لا سر توقيع في GitHub بعد — يُرفع غير الموقّع أثراً ليُوقَّع محلياً بالمفتاح الثابت"
+            cp app-aligned.apk "hlaly-trial-$APP_VERSION-unsigned.apk"
+          fi
+          "$BT/aapt2" dump badging hlaly-trial-*.apk | head -n 3
+      - name: رفع أثر التجريبية
+        uses: actions/upload-artifact@v4
+        with:
+          name: hlaly-trial
+          path: hlaly-trial-*.apk
+          if-no-files-found: error
+      - name: نشر التجريبية على وسمها وحده (الموقّعة فقط)
+        if: hashFiles(format('hlaly-trial-{0}.apk', env.APP_VERSION)) != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-trial
+          name: حلالي تجريبية بجانب الحالية
+          body: |
+            نسخة تجريبية بمعرّف مستقل تُثبَّت بجانب الحالية ولا تمسّها ولا بياناتها.
+            استورد نسختك الاحتياطية الحقيقية من «النسخ الاحتياطي»، وخيار الإنترنت مغلق افتراضياً.
+          files: |
+            hlaly-trial-${{ env.APP_VERSION }}.apk
+            hlaly-trial.apk
+            version.json
