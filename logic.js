@@ -786,6 +786,13 @@
   // مخفي الآن للتركيز على الجهاز فقط بلا راعٍ ولا لغات ولا صلاحيات.
   // الإخفاء إلغاء تنشيط لا حذف: الجلسة والبيانات تبقى للإظهار السهل.
   function internetVersionVisible(raw) { return raw === true || raw === '1' || raw === 'true'; }
+  // تحكم نسخة الإنترنت لا يظهر لأي عميل أُرسلت له النسخة؛ يظهر فقط
+  // لمالك النظام اشتراك 101 أو عميل فتحه مالك النظام برقم اشتراكه خادمياً.
+  function internetControlAllowed(member) {
+    if (!member || typeof member !== 'object') return false;
+    var sub = Number(member.subscription_number != null ? member.subscription_number : member.client_number);
+    return sub === 101 || member.internet_control_enabled === true;
+  }
   var INTERNET_ROUTES = ['sync', 'members', 'messages', 'approvals'];
   function routeLang(member, route) {
     return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? memberLang(member) : 'ar';
@@ -1143,6 +1150,7 @@
     expenses: { animal_id:null, date:null, amount:0, title:'', notes:'', created_at:null, updated_at:null, kind:'', category:'', note:'', recurring:false },
     medstock: { name:'', qty:0, unit:'', expiry:null, notes:'', created_at:null, updated_at:null, low:null },
     notes: { title:'', detail:'', created_at:null, updated_at:null },
+    types: { key:'', ar:'', gest:null, puberty:null, weaning:null, sort:0, created_at:null, updated_at:null },
     tips: { kind:'', title:'', detail:'', created_at:null, updated_at:null },
   };
   var RESTORE_ALIASES = { gender:'sex', species:'type', birth_date:'birth', dob:'birth',
@@ -1154,6 +1162,8 @@
     var out = {};
     Object.keys(rec || {}).forEach(function (k) {
       var nk = RESTORE_ALIASES[k] || k;
+      if ((k === 'mother' || k === 'father') && typeof rec[k] === 'number'
+          && Object.prototype.hasOwnProperty.call(defaults, k + '_id')) nk = k + '_id';
       if (nk !== k && !Object.prototype.hasOwnProperty.call(defaults, nk) && Object.prototype.hasOwnProperty.call(defaults, k)) nk = k;   // species في نوع التطعيم ليست type البهيمة
       if (nk !== k) report.upgraded++;
       // حقل مجهول من نسخة أحدث لا يُحذف بصمت — يُحفظ كما هو
@@ -1193,6 +1203,34 @@
     if (!out.settings || typeof out.settings !== 'object') out.settings = {};
     report.counts = restoreCounts(out);
     return { payload: out, report: report };
+  }
+
+  // ترحيل بيانات جهاز قديمة عند أول فتح فوق نسخة أقدم: إضافة الحقول
+  // الناقصة (الرقم وغيره) فارغة/آمنة وترقية الأسماء القديمة، مع حفظ
+  // الحقول المجهولة والسجلات كما هي عدداً وهوية؛ لا حذف ولا اختراع قيم.
+  var LOCAL_SCHEMA_VERSION = 1;
+  function migrateLocalTables(input) {
+    var src = (input && typeof input === 'object') ? input : {};
+    var report = { addedFields: 0, upgraded: 0, keptUnknownFields: 0, changedRecords: 0,
+      countsBefore: {}, countsAfter: {}, totalBefore: 0, totalAfter: 0 };
+    var out = {};
+    Object.keys(src).forEach(function (k) { out[k] = src[k]; });
+    Object.keys(RESTORE_DEFAULTS).forEach(function (key) {
+      if (!Array.isArray(src[key])) return;
+      report.countsBefore[key] = src[key].length;
+      report.totalBefore += src[key].length;
+      out[key] = src[key].map(function (r) {
+        if (!r || typeof r !== 'object') return r;
+        var before = JSON.stringify(r);
+        var rec = normalizeRestoreRecord(r, RESTORE_DEFAULTS[key], report);
+        if (JSON.stringify(rec) !== before) report.changedRecords++;
+        return rec;
+      });
+      report.countsAfter[key] = out[key].length;
+      report.totalAfter += out[key].length;
+    });
+    report.ok = report.totalBefore === report.totalAfter;
+    return { tables: out, report: report };
   }
 
   // تطبيع بحث عربي: همزات/تاء مربوطة/ألف مقصورة/تشكيل/تطويل/أرقام عربية لا تمنع الوصول
@@ -2573,6 +2611,9 @@
     SHEPHERD_WIPE_STORES: SHEPHERD_WIPE_STORES,
     routeLang: routeLang,
     internetVersionVisible: internetVersionVisible,
+    internetControlAllowed: internetControlAllowed,
+    LOCAL_SCHEMA_VERSION: LOCAL_SCHEMA_VERSION,
+    migrateLocalTables: migrateLocalTables,
     INTERNET_ROUTES: INTERNET_ROUTES,
     isNewbornInsert: isNewbornInsert,
     normalizeMessages: normalizeMessages,
