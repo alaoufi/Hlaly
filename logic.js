@@ -756,8 +756,32 @@
   // اطلاع الحظيرة وإضافة مولود وملاحظاته/رسائله فقط. اللغة مشتقة من
   // الدور لا اختيار جهاز، وصلاحيات الراعي سقف ضيق لا تتجاوزه خانات.
   function memberLang(member) { return member && member.role === 'shepherd' && isShepherdLang(member.lang) ? member.lang : (member && member.role === 'shepherd' ? 'bn' : 'ar'); }
-  var SHEPHERD_ROUTES = ['home', 'animals', 'females', 'sires', 'newborns', 'animal', 'notes', 'messages', 'sync'];
+  var SHEPHERD_ROUTES = ['sync']; // أونلاين فقط (قرار مالك 2026-12-29): لوحة النت وحدها، لا قاعدة حلال محلية
   function shepherdRouteAllowed(route) { return SHEPHERD_ROUTES.indexOf(route) >= 0; }
+  // أونلاين فقط: مفاتيح بيانات الحلال المحلية التي تُمسح عند دخول الراعي.
+  // الجلسة وعضوية الدخول وحالة القوائم ليست بيانات حلال فتبقى.
+  var SHEPHERD_WIPE_KEYS = [
+    'mrahi_approval_requests', 'mrahi_messages_local', 'mrahi_seen_inbox',
+    'mrahi_count_age', 'mrahi_count_males', 'mrahi_count_sires', 'mrahi_care_reminders',
+    'mrahi_pens', 'mrahi_pen_id_seq', 'mrahi_terms', 'mrahi_contacts', 'mrahi_festivals',
+    'mrahi_external_sires', 'mrahi_fin_cats', 'mrahi_reminders', 'mrahi_animal_alerts',
+    'mrahi_show_uncounted', 'mrahi_tag_colors', 'mrahi_tag_shapes', 'mrahi_last_tag',
+    'mrahi_text_overrides', 'mrahi_text_overrides_bn', 'mrahi_owner_pin_hash',
+    'mrahi_edit_unlock_permanent', 'mrahi_lib_version', 'mrahi_last_open_error',
+    'mrahi_ads_settings', 'mrahi_auto_backup_day', 'mrahi_edit_unlock_until',
+    'mrahi_f_nopen', 'mrahi_f_pen', 'mrahi_f_prod', 'mrahi_f_sale', 'mrahi_f_sex',
+    'mrahi_f_source', 'mrahi_f_unnumbered', 'mrahi_lang', 'mrahi_last_animal',
+    'mrahi_last_pen', 'mrahi_last_save_error', 'mrahi_lib_online_ver',
+    'mrahi_pens_id_migrated', 'mrahi_sort', 'mrahi_sort_dir', 'mrahi_sync_applied',
+    'mrahi_treatment_types_seeded', 'mrahi_types_seeded', 'mrahi_vaccine_types_seeded',
+  ];
+  var SHEPHERD_WIPE_STORES = [
+    'mrahi_animals', 'mrahi_matings', 'mrahi_pregnancies', 'mrahi_births',
+    'mrahi_vaccine_types', 'mrahi_vaccinations', 'mrahi_treatments', 'mrahi_treatment_types',
+    'mrahi_backups', 'mrahi_trash', 'mrahi_tips', 'mrahi_types', 'mrahi_expenses',
+    'mrahi_med_stock', 'mrahi_media', 'mrahi_edit_log', 'mrahi_notes',
+    'mrahi_settings', 'mrahi_counters',
+  ];
   function routeLang(member, route) {
     return member && member.role === 'shepherd' && shepherdRouteAllowed(route) ? memberLang(member) : 'ar';
   }
@@ -2006,12 +2030,12 @@
   }
   // نصوص لوحة الراعي بلغته (الإدارة عربي فقط؛ هذه لصلاحيات الراعي وحده)
   var SHEPHERD_UI = {
-    ar: { dashboard: 'لوحة الراعي — حلال المالك', total: 'مجموع الحلال', pens: 'الحظائر', lastUpdate: 'آخر تحديث', refresh: 'تحديث', newborn: 'إضافة مولود', mother: 'الأم', sex: 'الجنس', male: 'ذكر', female: 'أنثى', type: 'النوع', date: 'التاريخ', send: 'إرسال', note: 'ملاحظة', message: 'رسالة', sent: 'أُرسل ✅ بانتظار اعتماد المالك أو المشرف', sentPlain: 'أُرسل ✅', noAnimals: 'لا حلال ظاهر بعد', writeHere: 'اكتب هنا', camel: 'إبل', sheep: 'غنم', goat: 'ماعز', cattle: 'بقر', signOut: 'تسجيل الخروج' },
-    bn: { dashboard: 'রাখালের পাতা — মালিকের পশু', total: 'মোট পশু', pens: 'খামার', lastUpdate: 'শেষ হালনাগাদ', refresh: 'হালনাগাদ', newborn: 'নবজাতক যোগ করুন', mother: 'মা', sex: 'লিঙ্গ', male: 'নর', female: 'মাদী', type: 'ধরন', date: 'তারিখ', send: 'পাঠান', note: 'নোট', message: 'বার্তা', sent: 'পাঠানো হয়েছে ✅ মালিক বা তত্ত্বাবধায়কের অনুমোদনের অপেক্ষায়', sentPlain: 'পাঠানো হয়েছে ✅', noAnimals: 'এখনও কোনো পশু দেখা যাচ্ছে না', writeHere: 'এখানে লিখুন', camel: 'উট', sheep: 'ভেড়া', goat: 'ছাগল', cattle: 'গরু', signOut: 'লগ আউট' },
-    hi: { dashboard: 'चरवाहा पृष्ठ — मालिक के पशु', total: 'कुल पशु', pens: 'बाड़े', lastUpdate: 'अंतिम अद्यतन', refresh: 'ताज़ा करें', newborn: 'नवजात जोड़ें', mother: 'माँ', sex: 'लिंग', male: 'नर', female: 'मादा', type: 'प्रकार', date: 'तारीख', send: 'भेजें', note: 'नोट', message: 'संदेश', sent: 'भेज दिया गया ✅ मालिक या पर्यवेक्षक की मंज़ूरी की प्रतीक्षा में', sentPlain: 'भेज दिया गया ✅', noAnimals: 'अभी कोई पशु नहीं दिख रहा', writeHere: 'यहाँ लिखें', camel: 'ऊँट', sheep: 'भेड़', goat: 'बकरी', cattle: 'गाय', signOut: 'लॉग आउट' },
-    am: { dashboard: 'የእረኛ ገጽ — የባለቤቱ ከብት', total: 'ጠቅላላ ከብት', pens: 'ጋጣዎች', lastUpdate: 'የመጨረሻ ዝማኔ', refresh: 'አድስ', newborn: 'አዲስ የተወለደ ጨምር', mother: 'እናት', sex: 'ጾታ', male: 'ወንድ', female: 'ሴት', type: 'አይነት', date: 'ቀን', send: 'ላክ', note: 'ማስታወሻ', message: 'መልእክት', sent: 'ተልኳል ✅ የባለቤቱን ወይም የተቆጣጣሪውን ፈቃድ በመጠባበቅ ላይ', sentPlain: 'ተልኳል ✅', noAnimals: 'እስካሁን ከብት አይታይም', writeHere: 'እዚህ ይጻፉ', camel: 'ግመል', sheep: 'በግ', goat: 'ፍየል', cattle: 'ላም', signOut: 'ውጣ' },
-    ur: { dashboard: 'چرواہے کا صفحہ — مالک کے مویشی', total: 'کل مویشی', pens: 'باڑے', lastUpdate: 'آخری تازہ کاری', refresh: 'تازہ کریں', newborn: 'نوزائیدہ شامل کریں', mother: 'ماں', sex: 'جنس', male: 'نر', female: 'مادہ', type: 'قسم', date: 'تاریخ', send: 'بھیجیں', note: 'نوٹ', message: 'پیغام', sent: 'بھیج دیا گیا ✅ مالک یا نگران کی منظوری کے انتظار میں', sentPlain: 'بھیج دیا گیا ✅', noAnimals: 'ابھی کوئی مویشی نظر نہیں آ رہا', writeHere: 'یہاں لکھیں', camel: 'اونٹ', sheep: 'بھیڑ', goat: 'بکری', cattle: 'گائے', signOut: 'لاگ آؤٹ' },
-    so: { dashboard: 'Bogga ari-jirka — xoolaha milkiilaha', total: 'Wadarta xoolaha', pens: 'Xerooyinka', lastUpdate: 'Cusbooneysiintii ugu dambeysay', refresh: 'Cusbooneysii', newborn: 'Ku dar dhalasho', mother: 'Hooyada', sex: 'Jinsiga', male: 'Lab', female: 'Dheddig', type: 'Nooca', date: 'Taariikhda', send: 'Dir', note: 'Qoraal', message: 'Farriin', sent: 'Waa la diray ✅ Sugaya ogolaanshaha milkiilaha ama kormeeraha', sentPlain: 'Waa la diray ✅', noAnimals: 'Weli xoolo ma muuqdaan', writeHere: 'Halkan ku qor', camel: 'Geel', sheep: 'Ido', goat: 'Riyo', cattle: 'Lo', signOut: 'Ka bax' },
+    ar: { dashboard: 'لوحة الراعي — حلال المالك', total: 'مجموع الحلال', pens: 'الحظائر', lastUpdate: 'آخر تحديث', refresh: 'تحديث', newborn: 'إضافة مولود', mother: 'الأم', sex: 'الجنس', male: 'ذكر', female: 'أنثى', type: 'النوع', date: 'التاريخ', send: 'إرسال', note: 'ملاحظة', message: 'رسالة', sent: 'أُرسل ✅ بانتظار اعتماد المالك أو المشرف', sentPlain: 'أُرسل ✅', noAnimals: 'لا حلال ظاهر بعد', writeHere: 'اكتب هنا', camel: 'إبل', sheep: 'غنم', goat: 'ماعز', cattle: 'بقر', offline: 'لا اتصال بالإنترنت — لا بيانات على هذا الجهاز. اتصل بالنت لترى حلال المالك', signOut: 'تسجيل الخروج' },
+    bn: { dashboard: 'রাখালের পাতা — মালিকের পশু', total: 'মোট পশু', pens: 'খামার', lastUpdate: 'শেষ হালনাগাদ', refresh: 'হালনাগাদ', newborn: 'নবজাতক যোগ করুন', mother: 'মা', sex: 'লিঙ্গ', male: 'নর', female: 'মাদী', type: 'ধরন', date: 'তারিখ', send: 'পাঠান', note: 'নোট', message: 'বার্তা', sent: 'পাঠানো হয়েছে ✅ মালিক বা তত্ত্বাবধায়কের অনুমোদনের অপেক্ষায়', sentPlain: 'পাঠানো হয়েছে ✅', noAnimals: 'এখনও কোনো পশু দেখা যাচ্ছে না', writeHere: 'এখানে লিখুন', camel: 'উট', sheep: 'ভেড়া', goat: 'ছাগল', cattle: 'গরু', offline: 'ইন্টারনেট সংযোগ নেই — এই ডিভাইসে কোনো তথ্য নেই। মালিকের পশু দেখতে ইন্টারনেটে সংযুক্ত হোন', signOut: 'লগ আউট' },
+    hi: { dashboard: 'चरवाहा पृष्ठ — मालिक के पशु', total: 'कुल पशु', pens: 'बाड़े', lastUpdate: 'अंतिम अद्यतन', refresh: 'ताज़ा करें', newborn: 'नवजात जोड़ें', mother: 'माँ', sex: 'लिंग', male: 'नर', female: 'मादा', type: 'प्रकार', date: 'तारीख', send: 'भेजें', note: 'नोट', message: 'संदेश', sent: 'भेज दिया गया ✅ मालिक या पर्यवेक्षक की मंज़ूरी की प्रतीक्षा में', sentPlain: 'भेज दिया गया ✅', noAnimals: 'अभी कोई पशु नहीं दिख रहा', writeHere: 'यहाँ लिखें', camel: 'ऊँट', sheep: 'भेड़', goat: 'बकरी', cattle: 'गाय', offline: 'इंटरनेट नहीं है — इस डिवाइस पर कोई डेटा नहीं है। मालिक के पशु देखने के लिए इंटरनेट से जुड़ें', signOut: 'लॉग आउट' },
+    am: { dashboard: 'የእረኛ ገጽ — የባለቤቱ ከብት', total: 'ጠቅላላ ከብት', pens: 'ጋጣዎች', lastUpdate: 'የመጨረሻ ዝማኔ', refresh: 'አድስ', newborn: 'አዲስ የተወለደ ጨምር', mother: 'እናት', sex: 'ጾታ', male: 'ወንድ', female: 'ሴት', type: 'አይነት', date: 'ቀን', send: 'ላክ', note: 'ማስታወሻ', message: 'መልእክት', sent: 'ተልኳል ✅ የባለቤቱን ወይም የተቆጣጣሪውን ፈቃድ በመጠባበቅ ላይ', sentPlain: 'ተልኳል ✅', noAnimals: 'እስካሁን ከብት አይታይም', writeHere: 'እዚህ ይጻፉ', camel: 'ግመል', sheep: 'በግ', goat: 'ፍየል', cattle: 'ላም', offline: 'ኢንተርኔት የለም — በዚህ መሣሪያ ላይ ምንም ውሂብ የለም። የባለቤቱን ከብት ለማየት ከኢንተርኔት ጋር ይገናኙ', signOut: 'ውጣ' },
+    ur: { dashboard: 'چرواہے کا صفحہ — مالک کے مویشی', total: 'کل مویشی', pens: 'باڑے', lastUpdate: 'آخری تازہ کاری', refresh: 'تازہ کریں', newborn: 'نوزائیدہ شامل کریں', mother: 'ماں', sex: 'جنس', male: 'نر', female: 'مادہ', type: 'قسم', date: 'تاریخ', send: 'بھیجیں', note: 'نوٹ', message: 'پیغام', sent: 'بھیج دیا گیا ✅ مالک یا نگران کی منظوری کے انتظار میں', sentPlain: 'بھیج دیا گیا ✅', noAnimals: 'ابھی کوئی مویشی نظر نہیں آ رہا', writeHere: 'یہاں لکھیں', camel: 'اونٹ', sheep: 'بھیڑ', goat: 'بکری', cattle: 'گائے', offline: 'انٹرنیٹ نہیں ہے — اس ڈیوائس پر کوئی ڈیٹا نہیں ہے۔ مالک کے مویشی دیکھنے کے لیے انٹرنیٹ سے جڑیں', signOut: 'لاگ آؤٹ' },
+    so: { dashboard: 'Bogga ari-jirka — xoolaha milkiilaha', total: 'Wadarta xoolaha', pens: 'Xerooyinka', lastUpdate: 'Cusbooneysiintii ugu dambeysay', refresh: 'Cusbooneysii', newborn: 'Ku dar dhalasho', mother: 'Hooyada', sex: 'Jinsiga', male: 'Lab', female: 'Dheddig', type: 'Nooca', date: 'Taariikhda', send: 'Dir', note: 'Qoraal', message: 'Farriin', sent: 'Waa la diray ✅ Sugaya ogolaanshaha milkiilaha ama kormeeraha', sentPlain: 'Waa la diray ✅', noAnimals: 'Weli xoolo ma muuqdaan', writeHere: 'Halkan ku qor', camel: 'Geel', sheep: 'Ido', goat: 'Riyo', cattle: 'Lo', offline: 'Internet ma jiro — qalabkan xog kuma jirto. Ku xir internetka si aad u aragto xoolaha milkiilaha', signOut: 'Ka bax' },
   };
   function shepherdText(lang, key) {
     var l = SHEPHERD_UI[lang] ? lang : 'ar';
@@ -2540,6 +2564,8 @@
     SHEPHERD_PHRASES: SHEPHERD_PHRASES,
     SHEPHERD_ROUTES: SHEPHERD_ROUTES,
     shepherdRouteAllowed: shepherdRouteAllowed,
+    SHEPHERD_WIPE_KEYS: SHEPHERD_WIPE_KEYS,
+    SHEPHERD_WIPE_STORES: SHEPHERD_WIPE_STORES,
     routeLang: routeLang,
     isNewbornInsert: isNewbornInsert,
     normalizeMessages: normalizeMessages,
