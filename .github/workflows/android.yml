@@ -13,6 +13,23 @@ on:
         description: 'versionName الأساسي (مثال 1.0.384)'
         required: false
         default: '1.0.384'
+  push:
+    branches: [ "main" ]
+    paths:
+      - "app.js"
+      - "logic.js"
+      - "texts.js"
+      - "app.css"
+      - "guide.js"
+      - "local-db.js"
+      - "updater.js"
+      - "index.local.html"
+      - "capacitor.config.json"
+      - "package.json"
+      - "scripts/**"
+      - "branding/**"
+      - "plugins/**"
+      - ".github/workflows/android.yml"
 
 permissions:
   contents: write   # لإنشاء الإصدار (Release) ورفع الملفات
