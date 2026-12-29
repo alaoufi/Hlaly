@@ -2214,7 +2214,7 @@ test('تحديث داخلي للتجريبية مالك وراعٍ 1.0.381 بل�
   // سير التجريبية ينشر version.json يشير للأصل الثابت
   assert.match(wf, /releases\/download\/apk-trial\/hlaly-trial\.apk/);
   assert.match(wf, /^\s+version\.json$/m);
-  assert.match(wf, /1\.0\.382/);
+  assert.match(wf, /1.0.383/);
 });
 
 
