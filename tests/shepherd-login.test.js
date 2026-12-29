@@ -142,3 +142,26 @@ test('رسالة رابط التطبيق للراعي بلغته: رابط ثا�
   assert.ok(wf.includes('cp "hlaly-trial-$APP_VERSION.apk" hlaly-trial.apk'));
   assert.ok(wf.includes('tag_name: apk-trial'));
 });
+
+test('جلسة ثابتة بعد أول دخول: حفظ واستعادة وتجديد صامت وبطاقة اتصال واضحة', () => {
+  const now = 1800000000000;
+  const sess = L.normalizeLiveSession({ token: 'a', refresh_token: 'r', expires_in: 3600,
+    member: { client_number: '101', role: 'owner' } }, now);
+  assert.equal(sess.access_token, 'a');
+  assert.equal(sess.refresh_token, 'r');
+  assert.equal(sess.access_expires_at, now + 3600000);
+  assert.equal(L.liveSessionNeedsRefresh(sess, now), false);
+  assert.equal(L.liveSessionNeedsRefresh(sess, now + 3600000), true);
+  assert.equal(L.liveSessionNeedsRefresh({ refresh_token: 'r' }, now), true);
+  assert.equal(L.normalizeLiveSession('{}'), null);
+  assert.equal(L.connectionState({ hasSession: true, enabled: true, online: true, accessValid: true }), 'connected');
+  assert.equal(L.connectionState({ hasSession: true, enabled: true, online: false, accessValid: true }), 'offline-session-kept');
+  assert.equal(L.connectionState({ hasSession: false, enabled: true, online: true }), 'no-session');
+  for (const needle of ['mrahi_live_session', 'restoreLiveSession()', 'refreshLiveSession',
+    '/auth/refresh', '/auth/logout', 'ensureLiveSession()', 'أنت الآن متصل بالإنترنت',
+    'غير متصل الآن — جلستك محفوظة', "addEventListener('online'", "addEventListener('offline'"]) {
+    assert.ok(app.includes(needle), needle);
+  }
+  // الجلسة لا تدخل النسخ: لا ذكر لها في بناء حمولة النسخة
+  assert.ok(!/backup[^]{0,400}mrahi_live_session/.test(app));
+});
