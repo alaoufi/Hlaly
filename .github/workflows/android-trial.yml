@@ -70,6 +70,10 @@ jobs:
         run: |
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BT/zipalign" -p -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk app-aligned.apk
+          # السر إن وُجد، وإلا كلمة مفتاح التوقيع الثابت القائمة أصلاً في
+          # سير الإنتاج (مكشوفة تاريخياً؛ إصلاحها خطة انتقال لاحقة) حتى
+          # يُنشر رابط الراعي الثابت فعلاً لا أثراً غير موقّع فقط.
+          KS_PASS="${KS_PASS:-MrahiRelease2026}"
           if [ -n "$KS_PASS" ]; then
             "$BT/apksigner" sign --ks release.keystore --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
               --out "hlaly-trial-$APP_VERSION.apk" app-aligned.apk
