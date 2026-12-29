@@ -72,7 +72,7 @@
   }
   async function writeTx(store, fn) {
     const db = await openDB();
-    if (!db.objectStoreNames.contains(store)) return null;
+    if (!db.objectStoreNames.contains(store)) throw new Error('جدول قاعدة البيانات المحلية غير موجود: ' + store);
     const tx = db.transaction(store, 'readwrite');
     const os = tx.objectStore(store);
     const done = new Promise((resolve, reject) => {
@@ -187,7 +187,9 @@
         const all = await getAll(store);
         const targets = all.filter(r => matchRow(r, this.filters));
         const kp = KEY_STORES[store] || 'id';
-        if (!targets.length) return { data: null, error: { message: 'السجل غير موجود — لم يُحذف شيء' } };
+        // الحذف عملية idempotent: جدول فارغ أو سجل غائب عند مسح ما قبل الاستعادة
+        // نجاح آمن (المطلوب أصلاً ألا يبقى)، ولا يخفي فشلاً حقيقياً في معاملة الكتابة.
+        if (!targets.length) return { data: [], error: null };
         await writeTx(store, (os) => { for (const r of targets) os.delete(r[kp]); });
         return { data: targets, error: null };
       }
